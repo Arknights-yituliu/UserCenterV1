@@ -1,5 +1,6 @@
 package com.orange.service.impl;
 
+import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
@@ -12,7 +13,6 @@ import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkOperatorStateManualMapper;
 import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
-import com.orange.entity.vo.akoperator.AkAccountVO;
 import org.springframework.transaction.annotation.Transactional;
 import com.orange.service.AkOperatorStateManualService;
 import org.springframework.dao.DuplicateKeyException;
@@ -66,7 +66,7 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
         AkAccountBindingManual binding = new AkAccountBindingManual();
         binding.setOwnerUid(uid);
         binding.setSubaccountUid(profileUid);
-        binding.setSource(source == null ? AkAccountVO.SOURCE_MANUAL : source);
+        binding.setSource(source == null ? AkAccountSource.MANUAL.getValue() : source);
         binding.setNote(note);
         try {
             manualBindingMapper.insert(binding);
@@ -81,7 +81,7 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
         AkProfileUid.validate(uid, profileUid);
         long id = AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, profileUid));
         manualMapper.deleteBySubaccountUid(profileUid);
-        defaults.deleteByTarget(uid, AkAccountVO.SOURCE_MANUAL, profileUid);
+        defaults.deleteByTarget(uid, AkAccountSource.MANUAL.getValue(), profileUid);
         manualBindingMapper.deleteById(id);
     }
 

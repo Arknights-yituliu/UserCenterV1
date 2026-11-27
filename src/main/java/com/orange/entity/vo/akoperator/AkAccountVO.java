@@ -15,12 +15,6 @@ import java.time.LocalDateTime;
  */
 public class AkAccountVO {
 
-    /** 来源：森空岛自动导入 */
-    public static final String SOURCE_SKLAND = "skland";
-
-    /** 来源：用户手动上传 */
-    public static final String SOURCE_MANUAL = "manual";
-
     /** 游戏账号 UID；个人存档使用完整的存档 UID */
     private String akUid;
 

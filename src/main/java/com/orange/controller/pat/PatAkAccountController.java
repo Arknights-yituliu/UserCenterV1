@@ -2,11 +2,11 @@ package com.orange.controller.pat;
 
 import com.orange.common.context.PatContext;
 import com.orange.common.context.UserContext;
+import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.OAuthScope;
 import com.orange.common.util.PatPayloadUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
-import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.service.AkAccountService;
@@ -81,7 +81,7 @@ public class PatAkAccountController {
         if (principal.isPrefixed()) {
             targetAkUid = PatPayloadUtil.requireGameUid(principal.getPayload());
             // 令牌指定的游戏账号使用森空岛绑定校验。
-            source = AkAccountVO.SOURCE_SKLAND;
+            source = AkAccountSource.SKLAND.getValue();
         }
         OperatorListVO data = akAccountService.listOperators(
                 UserContext.requireUid(), targetAkUid, source);

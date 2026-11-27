@@ -3,6 +3,7 @@ package com.orange.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.RateLimitedException;
@@ -188,13 +189,13 @@ public class AkAccountServiceImpl implements AkAccountService {
                     continue;
                 }
                 AkAccountVO account = toAccountVO(binding);
-                account.setDefaultFlag(matchesDefault(defaultSource, account.getSource(), account.getAkUid()));
+                account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.SKLAND, account.getAkUid()));
                 accounts.add(account);
             }
         }
         for (AkAccountBindingManual profile : manualBindingMapper.listByOwner(uid)) {
             AkAccountVO account = toManualAccountVO(profile);
-            account.setDefaultFlag(matchesDefault(defaultSource, account.getSource(), account.getAkUid()));
+            account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.MANUAL, account.getAkUid()));
             accounts.add(account);
         }
         accounts.sort(ACCOUNT_ORDER);
@@ -219,11 +220,11 @@ public class AkAccountServiceImpl implements AkAccountService {
         if (akUid == null || akUid.isEmpty()) {
             return listDefaultOperators(uid, source);
         }
-        if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
+        AkAccountSource accountSource = StringUtils.hasText(source)
+                ? AkAccountSource.fromValue(source)
+                : AkAccountSource.SKLAND;
+        if (accountSource == AkAccountSource.MANUAL) {
             return new OperatorListVO(akUid, manualOperatorService.listManualOperators(uid, akUid));
-        }
-        if (StringUtils.hasText(source) && !AkAccountVO.SOURCE_SKLAND.equals(source)) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
         }
         validateAkUid(akUid);
         requireBinding(akUid, uid);
@@ -271,16 +272,15 @@ public class AkAccountServiceImpl implements AkAccountService {
     @Override
     @Transactional
     public void setDefaultSource(Long uid, String akUid, String source) {
-        if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
+        AkAccountSource accountSource = AkAccountSource.fromValue(source);
+        if (accountSource == AkAccountSource.MANUAL) {
             AkProfileUid.validate(uid, akUid);
             AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, akUid));
-        } else if (AkAccountVO.SOURCE_SKLAND.equals(source)) {
+        } else {
             validateAkUid(akUid);
             requireBinding(akUid, uid);
-        } else {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
         }
-        defaultSourceMapper.upsert(uid, source, akUid);
+        defaultSourceMapper.upsert(uid, accountSource.getValue(), akUid);
     }
 
     /**
@@ -308,9 +308,9 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param akUid         条目归属键
      * @return 是否命中默认来源
      */
-    private boolean matchesDefault(AkDefaultSource defaultSource, String source, String akUid) {
+    private boolean matchesDefault(AkDefaultSource defaultSource, AkAccountSource source, String akUid) {
         return defaultSource != null
-                && source.equals(defaultSource.getSource())
+                && source.matches(defaultSource.getSource())
                 && akUid.equals(defaultSource.getAkUid());
     }
 
@@ -631,8 +631,8 @@ public class AkAccountServiceImpl implements AkAccountService {
     private AkAccountVO toAccountVO(AkAccountBinding binding) {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(binding.getAkUid());
-        vo.setSource(AkAccountVO.SOURCE_SKLAND);
-        vo.setOrigin(AkAccountVO.SOURCE_SKLAND);
+        vo.setSource(AkAccountSource.SKLAND.getValue());
+        vo.setOrigin(AkAccountSource.SKLAND.getValue());
         vo.setCreateTime(binding.getCreateTime());
         vo.setUpdateTime(binding.getUpdateTime());
         vo.setChannelName(emptyIfNull(binding.getChannelName()));
@@ -644,7 +644,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     private AkAccountVO toManualAccountVO(AkAccountBindingManual profile) {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(profile.getSubaccountUid());
-        vo.setSource(AkAccountVO.SOURCE_MANUAL);
+        vo.setSource(AkAccountSource.MANUAL.getValue());
         vo.setOrigin(profile.getSource());
         vo.setNote(profile.getNote());
         vo.setCreateTime(profile.getCreateTime());

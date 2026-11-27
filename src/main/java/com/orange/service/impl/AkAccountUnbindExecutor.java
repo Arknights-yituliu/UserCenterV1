@@ -1,5 +1,6 @@
 package com.orange.service.impl;
 
+import com.orange.common.enums.AkAccountSource;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import org.springframework.stereotype.Component;
@@ -17,9 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 public class AkAccountUnbindExecutor {
-
-    /** 解绑只涉及森空岛自动导入的账号 */
-    private static final String SOURCE_SKLAND = "skland";
 
     private final AkAccountBindingMapper bindingMapper;
     private final AkDefaultSourceMapper defaultSourceMapper;
@@ -45,6 +43,6 @@ public class AkAccountUnbindExecutor {
     @Transactional(rollbackFor = Exception.class)
     public void unbind(Long uid, String akUid) {
         bindingMapper.deleteBinding(akUid, uid);
-        defaultSourceMapper.deleteByTarget(uid, SOURCE_SKLAND, akUid);
+        defaultSourceMapper.deleteByTarget(uid, AkAccountSource.SKLAND.getValue(), akUid);
     }
 }

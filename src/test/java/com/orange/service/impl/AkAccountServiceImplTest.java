@@ -105,7 +105,7 @@ class AkAccountServiceImplTest {
 
         assertThat(accounts).hasSize(1);
         assertThat(accounts.get(0).getAkUid()).isEqualTo(PROFILE);
-        assertThat(accounts.get(0).getSource()).isEqualTo(AkAccountVO.SOURCE_MANUAL);
+        assertThat(accounts.get(0).getSource()).isEqualTo("manual");
         assertThat(accounts.get(0).getCreateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getOrigin()).isEqualTo("import");
         assertThat(accounts.get(0).getNote()).isEqualTo("主号备注");
@@ -174,7 +174,7 @@ class AkAccountServiceImplTest {
         item.setId("char-1");
         when(manualOperatorService.listManualOperators(UID, PROFILE)).thenReturn(List.of(item));
 
-        OperatorListVO result = service().listOperators(UID, PROFILE, AkAccountVO.SOURCE_MANUAL);
+        OperatorListVO result = service().listOperators(UID, PROFILE, "manual");
 
         assertThat(result.getAkUid()).isEqualTo(PROFILE);
         assertThat(result.getItems()).containsExactly(item);
@@ -186,7 +186,7 @@ class AkAccountServiceImplTest {
         String game = "1001_main";
         when(bindingMapper.countBinding(game, UID)).thenReturn(1);
         assertThat(service().listOperators(UID, game, null).getItems()).isEmpty();
-        assertThat(service().listOperators(UID, game, AkAccountVO.SOURCE_SKLAND).getItems()).isEmpty();
+        assertThat(service().listOperators(UID, game, "skland").getItems()).isEmpty();
         verify(manualOperatorService, never()).listManualOperators(UID, game);
     }
 
@@ -230,7 +230,7 @@ class AkAccountServiceImplTest {
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
-        preference.setSource(AkAccountVO.SOURCE_SKLAND);
+        preference.setSource("skland");
         preference.setAkUid("ak-1");
         when(defaultSourceMapper.selectByUid(UID)).thenReturn(preference);
 
@@ -251,7 +251,7 @@ class AkAccountServiceImplTest {
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
-        preference.setSource(AkAccountVO.SOURCE_SKLAND);
+        preference.setSource("skland");
         preference.setAkUid("ak-missing");
         when(defaultSourceMapper.selectByUid(UID)).thenReturn(preference);
 
@@ -265,7 +265,7 @@ class AkAccountServiceImplTest {
     void readsDefaultSourceWhenAkUidIsAbsent() {
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
-        preference.setSource(AkAccountVO.SOURCE_MANUAL);
+        preference.setSource("manual");
         preference.setAkUid(PROFILE);
         when(defaultSourceMapper.selectByUid(UID)).thenReturn(preference);
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
@@ -286,10 +286,22 @@ class AkAccountServiceImplTest {
 
     @Test
     void rejectsSourceWhenAkUidIsAbsent() {
-        assertThatThrownBy(() -> service().listOperators(UID, null, AkAccountVO.SOURCE_MANUAL))
+        assertThatThrownBy(() -> service().listOperators(UID, null, "manual"))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10002);
         verify(bindingMapper, never()).selectByOwnerOrderByUpdateTime(UID);
+    }
+
+    @Test
+    void requiresExactSourceValues() {
+        for (String source : List.of("MANUAL", " skland ", "import")) {
+            assertThatThrownBy(() -> service().listOperators(UID, "ak-1", source))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("code", 10002);
+            assertThatThrownBy(() -> service().setDefaultSource(UID, "ak-1", source))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("code", 10002);
+        }
     }
 
     @Test
@@ -305,16 +317,16 @@ class AkAccountServiceImplTest {
     void setsSklandDefaultAfterOwnershipCheck() {
         when(bindingMapper.countBinding("ak-1", UID)).thenReturn(1);
 
-        service().setDefaultSource(UID, "ak-1", AkAccountVO.SOURCE_SKLAND);
+        service().setDefaultSource(UID, "ak-1", "skland");
 
-        verify(defaultSourceMapper).upsert(UID, AkAccountVO.SOURCE_SKLAND, "ak-1");
+        verify(defaultSourceMapper).upsert(UID, "skland", "ak-1");
     }
 
     @Test
     void rejectsSklandDefaultWhenAccountNotBound() {
         when(bindingMapper.countBinding("ak-1", UID)).thenReturn(0);
 
-        assertThatThrownBy(() -> service().setDefaultSource(UID, "ak-1", AkAccountVO.SOURCE_SKLAND))
+        assertThatThrownBy(() -> service().setDefaultSource(UID, "ak-1", "skland"))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 80008);
         verify(defaultSourceMapper, never()).upsert(eq(UID), anyString(), anyString());
@@ -324,16 +336,16 @@ class AkAccountServiceImplTest {
     void setsManualDefaultWhenManualDataExists() {
         when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
 
-        service().setDefaultSource(UID, PROFILE, AkAccountVO.SOURCE_MANUAL);
+        service().setDefaultSource(UID, PROFILE, "manual");
 
-        verify(defaultSourceMapper).upsert(UID, AkAccountVO.SOURCE_MANUAL, PROFILE);
+        verify(defaultSourceMapper).upsert(UID, "manual", PROFILE);
     }
 
     @Test
     void rejectsManualDefaultWhenManualDataMissing() {
         when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
 
-        assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, AkAccountVO.SOURCE_MANUAL))
+        assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, "manual"))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10002);
         verify(defaultSourceMapper, never()).upsert(eq(UID), anyString(), anyString());
