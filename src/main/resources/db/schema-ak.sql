@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS `ak_account_binding` (
     `channel_name`      VARCHAR(64) NOT NULL DEFAULT '' COMMENT '渠道名称（森空岛 bindingList.channelName，如官服、B服）',
     `channel_master_id` VARCHAR(64) NOT NULL DEFAULT '' COMMENT '渠道主账号标识（森空岛 bindingList.channelMasterId）',
     `nick_name`         VARCHAR(64) NOT NULL DEFAULT '' COMMENT '游戏内角色昵称（森空岛 bindingList.nickName）',
+    `note`              VARCHAR(255) DEFAULT NULL COMMENT '备注',
     `create_time`       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '绑定关系创建时间：首次导入该账号数据时建立绑定并写入',
     `update_time`       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '该账号干员数据最近一次导入时间：账号列表据此倒序，前端默认展示最新导入的数据',
     PRIMARY KEY (`id`),
@@ -100,11 +101,12 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
 
 -- -------------------------------------------------------------
 -- 5. 个人存档及干员明细
-CREATE TABLE IF NOT EXISTS `ak_account_binding_external` (
+CREATE TABLE IF NOT EXISTS `ak_account_binding_manual` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
     `owner_uid` BIGINT NOT NULL COMMENT '所属酸橙云账号',
-    `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_自填后缀',
-    `origin` VARCHAR(32) NOT NULL COMMENT '建档来源',
+    `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_后缀，新建后缀为1至2位半角数字',
+    `source` VARCHAR(32) NOT NULL COMMENT '建档来源',
+    `note` VARCHAR(255) DEFAULT NULL COMMENT '备注',
     `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`id`),

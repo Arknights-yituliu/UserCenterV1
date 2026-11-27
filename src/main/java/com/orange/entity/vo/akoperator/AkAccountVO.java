@@ -48,6 +48,17 @@ public class AkAccountVO {
     /** 建档来源，例如 manual 或第三方平台标识。 */
     private String origin;
 
+    /** 个人存档备注，可为空。 */
+    private String note;
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note;
+    }
+
     public String getOrigin() {
         return origin;
     }

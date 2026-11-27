@@ -8,7 +8,7 @@ import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.po.AkAccountBinding;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkAccountBindingExternal;
+import com.orange.entity.po.AkAccountBindingManual;
 import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
@@ -17,7 +17,7 @@ import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkPlayerInfoMapper;
-import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.service.AkOperatorStateManualService;
 import org.junit.jupiter.api.Test;
@@ -49,7 +49,7 @@ class AkAccountServiceImplTest {
 
     private static final long UID = 1001L;
 
-    private static final String PROFILE = "1001_主号";
+    private static final String PROFILE = "1001_1";
 
     @Mock
     private AkAccountBindingMapper bindingMapper;
@@ -67,7 +67,7 @@ class AkAccountServiceImplTest {
     private com.orange.mapper.ak.AkItemDataMapper itemDataMapper;
 
     @Mock
-    private AkAccountBindingExternalMapper externalBindingMapper;
+    private AkAccountBindingManualMapper manualBindingMapper;
 
     @Mock
     private com.orange.mapper.ak.AkSkinStateMapper skinMapper;
@@ -94,11 +94,12 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void appendsAccountBindingExternalWithOrigin() {
+    void appendsAccountBindingManualWithOriginAndNote() {
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
-        AkAccountBindingExternal profile = new AkAccountBindingExternal(41L, PROFILE, "import", time, time);
-        when(externalBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingManual profile = manualProfile(time);
+        profile.setNote("主号备注");
+        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         List<AkAccountVO> accounts = service().listBoundAccounts(UID);
 
@@ -107,6 +108,7 @@ class AkAccountServiceImplTest {
         assertThat(accounts.get(0).getSource()).isEqualTo(AkAccountVO.SOURCE_MANUAL);
         assertThat(accounts.get(0).getCreateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getOrigin()).isEqualTo("import");
+        assertThat(accounts.get(0).getNote()).isEqualTo("主号备注");
         assertThat(accounts.get(0).getUpdateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getChannelName()).isEmpty();
         assertThat(accounts.get(0).getChannelMasterId()).isEmpty();
@@ -167,7 +169,7 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void readsSelectedAccountBindingExternal() {
+    void readsSelectedAccountBindingManual() {
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
         when(manualOperatorService.listManualOperators(UID, PROFILE)).thenReturn(List.of(item));
@@ -223,8 +225,8 @@ class AkAccountServiceImplTest {
         when(playerInfoMapper.selectByAkUids(anyList())).thenReturn(List.of(info));
 
         LocalDateTime time = LocalDateTime.of(2026, 1, 3, 0, 0);
-        AkAccountBindingExternal profile = new AkAccountBindingExternal(41L, PROFILE, "import", time, time);
-        when(externalBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingManual profile = manualProfile(time);
+        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
@@ -244,8 +246,8 @@ class AkAccountServiceImplTest {
     @Test
     void leavesNoDefaultFlagWhenPreferenceTargetIsMissing() {
         LocalDateTime time = LocalDateTime.of(2026, 1, 3, 0, 0);
-        AkAccountBindingExternal profile = new AkAccountBindingExternal(41L, PROFILE, "import", time, time);
-        when(externalBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingManual profile = manualProfile(time);
+        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
@@ -269,8 +271,8 @@ class AkAccountServiceImplTest {
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
 
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
-        AkAccountBindingExternal profile = new AkAccountBindingExternal(41L, PROFILE, "import", time, time);
-        when(externalBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingManual profile = manualProfile(time);
+        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
@@ -320,7 +322,7 @@ class AkAccountServiceImplTest {
 
     @Test
     void setsManualDefaultWhenManualDataExists() {
-        when(externalBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
+        when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
 
         service().setDefaultSource(UID, PROFILE, AkAccountVO.SOURCE_MANUAL);
 
@@ -329,7 +331,7 @@ class AkAccountServiceImplTest {
 
     @Test
     void rejectsManualDefaultWhenManualDataMissing() {
-        when(externalBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
+        when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
 
         assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, AkAccountVO.SOURCE_MANUAL))
                 .isInstanceOf(BusinessException.class)
@@ -439,9 +441,20 @@ class AkAccountServiceImplTest {
         verify(bindingMapper).upsertBinding("ak-1", UID, null, null, null);
     }
 
+    private AkAccountBindingManual manualProfile(LocalDateTime time) {
+        AkAccountBindingManual profile = new AkAccountBindingManual();
+        profile.setId(41L);
+        profile.setOwnerUid(UID);
+        profile.setSubaccountUid(PROFILE);
+        profile.setSource("import");
+        profile.setCreateTime(time);
+        profile.setUpdateTime(time);
+        return profile;
+    }
+
     private AkAccountServiceImpl service() {
         return new AkAccountServiceImpl(bindingMapper, defaultSourceMapper, playerInfoMapper, operatorMapper,
-                itemDataMapper, skinMapper, externalBindingMapper, manualOperatorService, saveExecutor, unbindExecutor,
+                itemDataMapper, skinMapper, manualBindingMapper, manualOperatorService, saveExecutor, unbindExecutor,
                 stringRedisTemplate, new ObjectMapper());
     }
 }

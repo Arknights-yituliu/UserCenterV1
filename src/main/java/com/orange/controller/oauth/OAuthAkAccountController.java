@@ -161,7 +161,8 @@ public class OAuthAkAccountController {
     @PostMapping("/profiles")
     public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
         UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
-        akOperatorStateManualService.createProfile(UserContext.requireUid(), request.profileUid(), request.origin());
+        akOperatorStateManualService.createProfile(
+                UserContext.requireUid(), request.profileUid(), request.source(), request.note());
         return Result.success();
     }
 

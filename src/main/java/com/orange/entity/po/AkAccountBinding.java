@@ -43,6 +43,9 @@ public class AkAccountBinding {
     /** 游戏内角色昵称（森空岛 bindingList.nickName），未上报时为空串 */
     private String nickName;
 
+    /** 绑定备注，可为空 */
+    private String note;
+
     /** 绑定关系创建时间：首次导入该账号数据时建立绑定并写入 */
     private LocalDateTime createTime;
 
@@ -115,6 +118,14 @@ public class AkAccountBinding {
 
     public void setNickName(String nickName) {
         this.nickName = nickName;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note;
     }
 
     public LocalDateTime getCreateTime() {

@@ -43,7 +43,7 @@ DROP TABLE IF EXISTS `ak_player_info_snapshot`;
 DROP TABLE IF EXISTS `ak_skin_state`;
 DROP TABLE IF EXISTS `ak_item_data`;
 DROP TABLE IF EXISTS `ak_operator_state_manual`;
-DROP TABLE IF EXISTS `ak_account_binding_external`;
+DROP TABLE IF EXISTS `ak_account_binding_manual`;
 DROP TABLE IF EXISTS `ak_operator_state`;
 DROP TABLE IF EXISTS `ak_default_source`;
 DROP TABLE IF EXISTS `ak_player_info`;

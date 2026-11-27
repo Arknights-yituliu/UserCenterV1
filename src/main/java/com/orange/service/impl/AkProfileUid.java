@@ -3,10 +3,23 @@ package com.orange.service.impl;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 
+import java.util.regex.Pattern;
+
 final class AkProfileUid {
+
+    private static final Pattern NUMERIC_SUFFIX = Pattern.compile("[0-9]{1,2}");
 
     private AkProfileUid() {}
 
+    static void validateForCreation(Long uid, String value) {
+        validate(uid, value);
+        String suffix = value.substring(value.indexOf('_') + 1);
+        if (!NUMERIC_SUFFIX.matcher(suffix).matches()) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "profileUid 后缀须为 1 至 2 位半角数字，范围为 0 至 99");
+        }
+    }
+
+    /** 校验所属账号及 UID 格式，以便按原 UID 访问已有存档。 */
     static void validate(Long uid, String value) {
         int split = value == null ? -1 : value.indexOf('_');
         if (split < 1 || value.lastIndexOf('_') != split || split + 1 == value.length()

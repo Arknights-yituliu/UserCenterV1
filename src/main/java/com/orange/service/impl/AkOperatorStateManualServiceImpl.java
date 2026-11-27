@@ -5,11 +5,12 @@ import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
 import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
+import com.orange.entity.po.AkAccountBindingManual;
 import com.orange.entity.po.AkOperatorStateManual;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkOperatorStateManualMapper;
-import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,7 +40,7 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     /** 唯一键冲突/死锁时整事务回滚后的最大重试次数（不含首次执行） */
     private static final int SAVE_MAX_RETRY = 2;
 
-    private final AkAccountBindingExternalMapper externalBindingMapper;
+    private final AkAccountBindingManualMapper manualBindingMapper;
     private final AkDefaultSourceMapper defaults;
     private final AkOperatorStateManualMapper manualMapper;
     private final AkOperatorStateManualSaveExecutor saveExecutor;
@@ -52,18 +53,23 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
      */
     public AkOperatorStateManualServiceImpl(AkOperatorStateManualMapper manualMapper,
                                             AkOperatorStateManualSaveExecutor saveExecutor,
-                                            AkAccountBindingExternalMapper externalBindingMapper, AkDefaultSourceMapper defaults) {
-        this.externalBindingMapper = externalBindingMapper;
+                                            AkAccountBindingManualMapper manualBindingMapper, AkDefaultSourceMapper defaults) {
+        this.manualBindingMapper = manualBindingMapper;
         this.defaults = defaults;
         this.manualMapper = manualMapper;
         this.saveExecutor = saveExecutor;
     }
 
     @Override
-    public void createProfile(Long uid, String profileUid, String origin) {
-        AkProfileUid.validate(uid, profileUid);
+    public void createProfile(Long uid, String profileUid, String source, String note) {
+        AkProfileUid.validateForCreation(uid, profileUid);
+        AkAccountBindingManual binding = new AkAccountBindingManual();
+        binding.setOwnerUid(uid);
+        binding.setSubaccountUid(profileUid);
+        binding.setSource(source == null ? AkAccountVO.SOURCE_MANUAL : source);
+        binding.setNote(note);
         try {
-            externalBindingMapper.create(uid, profileUid, origin == null ? AkAccountVO.SOURCE_MANUAL : origin);
+            manualBindingMapper.insert(binding);
         } catch (DuplicateKeyException e) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "该存档已存在");
         }
@@ -73,10 +79,10 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     @Transactional
     public void deleteProfile(Long uid, String profileUid) {
         AkProfileUid.validate(uid, profileUid);
-        long id = AkProfileUid.requireExisting(externalBindingMapper.lockId(uid, profileUid));
+        long id = AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, profileUid));
         manualMapper.deleteBySubaccountUid(profileUid);
         defaults.deleteByTarget(uid, AkAccountVO.SOURCE_MANUAL, profileUid);
-        externalBindingMapper.delete(id);
+        manualBindingMapper.deleteById(id);
     }
 
     /**
@@ -91,7 +97,7 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     @Override
     public List<OperatorVO> listManualOperators(Long uid, String profileUid) {
         AkProfileUid.validate(uid, profileUid);
-        AkProfileUid.requireExisting(externalBindingMapper.findId(uid, profileUid));
+        AkProfileUid.requireExisting(manualBindingMapper.findId(uid, profileUid));
         List<AkOperatorStateManual> rows = manualMapper.selectBySubaccountUid(profileUid);
         List<OperatorVO> items = new ArrayList<>(rows.size());
         for (AkOperatorStateManual row : rows) {

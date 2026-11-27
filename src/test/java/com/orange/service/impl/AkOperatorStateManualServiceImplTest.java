@@ -7,7 +7,7 @@ import com.orange.entity.po.AkOperatorStateManual;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkOperatorStateManualMapper;
-import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,10 +30,10 @@ class AkOperatorStateManualServiceImplTest {
 
     private static final long UID = 1001L;
 
-    private static final String PROFILE = "1001_主号";
+    private static final String PROFILE = "1001_1";
 
     @Mock
-    private AkAccountBindingExternalMapper externalBindingMapper;
+    private AkAccountBindingManualMapper manualBindingMapper;
     @Mock
     private AkDefaultSourceMapper defaults;
     @Mock
@@ -49,7 +50,7 @@ class AkOperatorStateManualServiceImplTest {
         row.setOperatorId("char_002_amiya");
         row.setOwned(1);
         row.setRarity(null);
-        when(externalBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(manualBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
         when(manualMapper.selectBySubaccountUid(PROFILE)).thenReturn(Collections.singletonList(row));
 
         List<OperatorVO> result = service().listManualOperators(UID, PROFILE);
@@ -74,7 +75,7 @@ class AkOperatorStateManualServiceImplTest {
         unowned.setSubaccountUid(PROFILE);
         unowned.setOperatorId("char_003_kalts");
         unowned.setOwned(0);
-        when(externalBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(manualBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
         when(manualMapper.selectBySubaccountUid(PROFILE)).thenReturn(List.of(owned, unowned));
 
         List<OperatorVO> result = service().listManualOperators(UID, PROFILE);
@@ -123,26 +124,33 @@ class AkOperatorStateManualServiceImplTest {
     }
 
     @Test
+    void createsProfilesWithNumericSuffixes() {
+        for (String value : List.of("1001_0", "1001_02", "1001_99")) {
+            service().createProfile(UID, value, null, null);
+            verify(manualBindingMapper).insert(argThat(binding -> UID == binding.getOwnerUid()
+                    && value.equals(binding.getSubaccountUid()) && "manual".equals(binding.getSource())));
+        }
+    }
+
+    @Test
     void rejectsInvalidIdentifiersBeforeAccessingStorage() {
-        String maxLength = "1001_" + "🌙".repeat(27);
-        AkProfileUid.validate(UID, maxLength);
-        for (String value : List.of("1001", "1001_", "1001_a_b", "1001_ 主号", "1001_主号　",
-                "1001_a\tb", maxLength + "x")) {
-            assertThatThrownBy(() -> service().createProfile(UID, value, null))
+        for (String value : List.of("1001", "1001_", "1001_1_2", "1001_ 1", "1001_1　",
+                "1001_1\t2", "1001_主号", "1001_1a", "1001_１００", "1001_９", "1001_-1", "1001_100", "1001_001")) {
+            assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
         }
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
-        for (String value : List.of("10012_主号", "01001_主号")) {
+        for (String value : List.of("10012_1", "01001_1")) {
             request.setProfileUid(value);
             assertThatThrownBy(() -> service().saveManualOperators(UID, request))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
             assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);
             assertThatThrownBy(() -> service().listManualOperators(UID, value)).isInstanceOf(BusinessException.class);
         }
-        org.mockito.Mockito.verifyNoInteractions(externalBindingMapper, defaults, manualMapper, saveExecutor);
+        org.mockito.Mockito.verifyNoInteractions(manualBindingMapper, defaults, manualMapper, saveExecutor);
     }
 
     private AkOperatorStateManualServiceImpl service() {
-        return new AkOperatorStateManualServiceImpl(manualMapper, saveExecutor, externalBindingMapper, defaults);
+        return new AkOperatorStateManualServiceImpl(manualMapper, saveExecutor, manualBindingMapper, defaults);
     }
 }

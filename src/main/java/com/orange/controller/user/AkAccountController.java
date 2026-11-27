@@ -181,7 +181,8 @@ public class AkAccountController {
     @Operation(summary = "创建个人存档")
     @PostMapping("/profiles")
     public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
-        akOperatorStateManualService.createProfile(UserContext.requireUid(), request.profileUid(), request.origin());
+        akOperatorStateManualService.createProfile(
+                UserContext.requireUid(), request.profileUid(), request.source(), request.note());
         return Result.success();
     }
 

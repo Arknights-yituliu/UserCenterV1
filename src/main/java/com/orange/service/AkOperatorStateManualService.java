@@ -9,7 +9,7 @@ import java.util.List;
 /** 明日方舟个人存档管理和干员读写。 */
 public interface AkOperatorStateManualService {
 
-    void createProfile(Long uid, String profileUid, String origin);
+    void createProfile(Long uid, String profileUid, String source, String note);
 
     void deleteProfile(Long uid, String profileUid);
 

@@ -99,26 +99,33 @@ class OAuthGameDataControllerTest {
         UserContext.setUid(7L);
         UserContext.setScope("arknights-data.read");
         if (prefix.startsWith("/oauth2")) {
-            mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_主号"))
+            mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_1"))
                     .andExpect(jsonPath("$.code").value(80008));
             verify(manual, never()).deleteProfile(any(), any());
         }
         UserContext.setScope("arknights-data.write");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"profileUid\":\"7_主号\",\"origin\":\"import\"}"))
+                        .content("{\"profileUid\":\"7_99\",\"source\":\"import\",\"note\":\"主号\"}"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(manual).createProfile(7L, "7_主号", "import");
+        verify(manual).createProfile(7L, "7_99", "import", "主号");
+        mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"profileUid\":\"7_1\",\"origin\":\"import\"}"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(manual).createProfile(7L, "7_1", "import", null);
+        mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"profileUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
+                .andExpect(jsonPath("$.code").value(10002));
         mvc.perform(post(prefix + "/manual-operators/save").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operators\":[{\"id\":\"amiya\"}]}"))
                 .andExpect(jsonPath("$.code").value(10002));
         verify(manual, never()).saveManualOperators(any(), any());
         mvc.perform(post(prefix + "/default/update").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"source\":\"manual\",\"akUid\":\"7_主号\"}"))
+                        .content("{\"source\":\"manual\",\"akUid\":\"7_1\"}"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(accounts).setDefaultSource(7L, "7_主号", "manual");
-        mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_主号"))
+        verify(accounts).setDefaultSource(7L, "7_1", "manual");
+        mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_1"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(manual).deleteProfile(7L, "7_主号");
+        verify(manual).deleteProfile(7L, "7_1");
     }
 
     private void assertAccountRoutes(Class<?> controllerClass) throws NoSuchMethodException {

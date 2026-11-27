@@ -19,7 +19,7 @@ import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkItemData;
 import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkAccountBindingExternal;
+import com.orange.entity.po.AkAccountBindingManual;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
@@ -33,7 +33,7 @@ import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
 import com.orange.mapper.ak.AkPlayerInfoMapper;
-import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
@@ -112,7 +112,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     private final AkOperatorStateMapper operatorMapper;
     private final AkItemDataMapper itemDataMapper;
     private final AkSkinStateMapper skinMapper;
-    private final AkAccountBindingExternalMapper externalBindingMapper;
+    private final AkAccountBindingManualMapper manualBindingMapper;
     private final AkOperatorStateManualService manualOperatorService;
     private final AkOperatorSaveExecutor saveExecutor;
     private final AkAccountUnbindExecutor unbindExecutor;
@@ -128,7 +128,7 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param operatorMapper        干员数据 Mapper
      * @param itemDataMapper        物品存量 Mapper，读取整份 JSON 快照
      * @param skinMapper            皮肤数据 Mapper，读取账号已拥有皮肤
-     * @param externalBindingMapper          个人存档 Mapper
+     * @param manualBindingMapper          个人存档 Mapper
      * @param manualOperatorService 手动版干员数据服务，读取手动条目时复用其字段映射
      * @param saveExecutor          保存写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param unbindExecutor        解绑写事务执行器（独立 Bean 保证 @Transactional 生效）
@@ -141,7 +141,7 @@ public class AkAccountServiceImpl implements AkAccountService {
                                 AkOperatorStateMapper operatorMapper,
                                 AkItemDataMapper itemDataMapper,
                                 AkSkinStateMapper skinMapper,
-                                AkAccountBindingExternalMapper externalBindingMapper,
+                                AkAccountBindingManualMapper manualBindingMapper,
                                 AkOperatorStateManualService manualOperatorService,
                                 AkOperatorSaveExecutor saveExecutor,
                                 AkAccountUnbindExecutor unbindExecutor,
@@ -153,7 +153,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         this.operatorMapper = operatorMapper;
         this.itemDataMapper = itemDataMapper;
         this.skinMapper = skinMapper;
-        this.externalBindingMapper = externalBindingMapper;
+        this.manualBindingMapper = manualBindingMapper;
         this.manualOperatorService = manualOperatorService;
         this.saveExecutor = saveExecutor;
         this.unbindExecutor = unbindExecutor;
@@ -192,7 +192,7 @@ public class AkAccountServiceImpl implements AkAccountService {
                 accounts.add(account);
             }
         }
-        for (AkAccountBindingExternal profile : externalBindingMapper.listByOwner(uid)) {
+        for (AkAccountBindingManual profile : manualBindingMapper.listByOwner(uid)) {
             AkAccountVO account = toManualAccountVO(profile);
             account.setDefaultFlag(matchesDefault(defaultSource, account.getSource(), account.getAkUid()));
             accounts.add(account);
@@ -273,7 +273,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     public void setDefaultSource(Long uid, String akUid, String source) {
         if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
             AkProfileUid.validate(uid, akUid);
-            AkProfileUid.requireExisting(externalBindingMapper.lockId(uid, akUid));
+            AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, akUid));
         } else if (AkAccountVO.SOURCE_SKLAND.equals(source)) {
             validateAkUid(akUid);
             requireBinding(akUid, uid);
@@ -641,13 +641,14 @@ public class AkAccountServiceImpl implements AkAccountService {
         return vo;
     }
 
-    private AkAccountVO toManualAccountVO(AkAccountBindingExternal profile) {
+    private AkAccountVO toManualAccountVO(AkAccountBindingManual profile) {
         AkAccountVO vo = new AkAccountVO();
-        vo.setAkUid(profile.profileUid());
+        vo.setAkUid(profile.getSubaccountUid());
         vo.setSource(AkAccountVO.SOURCE_MANUAL);
-        vo.setOrigin(profile.origin());
-        vo.setCreateTime(profile.createTime());
-        vo.setUpdateTime(profile.updateTime());
+        vo.setOrigin(profile.getSource());
+        vo.setNote(profile.getNote());
+        vo.setCreateTime(profile.getCreateTime());
+        vo.setUpdateTime(profile.getUpdateTime());
         return vo;
     }
 

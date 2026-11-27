@@ -3,7 +3,7 @@ package com.orange.service.impl;
 import com.orange.entity.po.AkOperatorStateManual;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.mapper.ak.AkOperatorStateManualMapper;
-import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkAccountBindingManualMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +33,7 @@ public class AkOperatorStateManualSaveExecutor {
     /** 批量插入每条 SQL 的行数 */
     private static final int INSERT_BATCH_SIZE = 100;
 
-    private final AkAccountBindingExternalMapper externalBindingMapper;
+    private final AkAccountBindingManualMapper manualBindingMapper;
     private final AkOperatorStateManualMapper manualMapper;
 
     /**
@@ -41,8 +41,8 @@ public class AkOperatorStateManualSaveExecutor {
      *
      * @param manualMapper 手动修改版干员数据 Mapper
      */
-    public AkOperatorStateManualSaveExecutor(AkOperatorStateManualMapper manualMapper, AkAccountBindingExternalMapper externalBindingMapper) {
-        this.externalBindingMapper = externalBindingMapper;
+    public AkOperatorStateManualSaveExecutor(AkOperatorStateManualMapper manualMapper, AkAccountBindingManualMapper manualBindingMapper) {
+        this.manualBindingMapper = manualBindingMapper;
         this.manualMapper = manualMapper;
     }
 
@@ -55,7 +55,7 @@ public class AkOperatorStateManualSaveExecutor {
      */
     @Transactional(rollbackFor = Exception.class)
     public OperatorSaveResultVO save(Long uid, String profileUid, List<AkOperatorStateManual> submitted) {
-        long profileId = AkProfileUid.requireExisting(externalBindingMapper.lockId(uid, profileUid));
+        long profileId = AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, profileUid));
         Map<String, AkOperatorStateManual> existingMap = loadExisting(profileUid, submitted);
         LocalDateTime now = LocalDateTime.now();
         List<AkOperatorStateManual> toInsert = new ArrayList<>();
@@ -87,7 +87,7 @@ public class AkOperatorStateManualSaveExecutor {
             manualMapper.updateManual(record);
         }
         if (!toInsert.isEmpty() || !toUpdate.isEmpty()) {
-            externalBindingMapper.touch(profileId);
+            manualBindingMapper.touch(profileId);
         }
         return new OperatorSaveResultVO(toInsert.size(), toUpdate.size(), unchangedCount);
     }
