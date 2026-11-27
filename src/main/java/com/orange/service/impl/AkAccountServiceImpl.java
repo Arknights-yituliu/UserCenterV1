@@ -19,7 +19,7 @@ import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkItemData;
 import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkOperatorStateManualSummary;
+import com.orange.entity.po.AkAccountBindingExternal;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
@@ -33,7 +33,7 @@ import com.orange.mapper.AkAccountBindingMapper;
 import com.orange.mapper.AkDefaultSourceMapper;
 import com.orange.mapper.AkItemDataMapper;
 import com.orange.mapper.AkPlayerInfoMapper;
-import com.orange.mapper.AkOperatorStateManualMapper;
+import com.orange.mapper.AkAccountBindingExternalMapper;
 import com.orange.mapper.AkOperatorStateMapper;
 import com.orange.mapper.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
@@ -42,6 +42,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -111,7 +112,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     private final AkOperatorStateMapper operatorMapper;
     private final AkItemDataMapper itemDataMapper;
     private final AkSkinStateMapper skinMapper;
-    private final AkOperatorStateManualMapper manualMapper;
+    private final AkAccountBindingExternalMapper externalBindingMapper;
     private final AkOperatorStateManualService manualOperatorService;
     private final AkOperatorSaveExecutor saveExecutor;
     private final AkAccountUnbindExecutor unbindExecutor;
@@ -127,7 +128,7 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param operatorMapper        干员数据 Mapper
      * @param itemDataMapper        物品存量 Mapper，读取整份 JSON 快照
      * @param skinMapper            皮肤数据 Mapper，读取账号已拥有皮肤
-     * @param manualMapper          手动版干员数据 Mapper（仅用于账号列表的汇总时间）
+     * @param externalBindingMapper          个人存档 Mapper
      * @param manualOperatorService 手动版干员数据服务，读取手动条目时复用其字段映射
      * @param saveExecutor          保存写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param unbindExecutor        解绑写事务执行器（独立 Bean 保证 @Transactional 生效）
@@ -140,7 +141,7 @@ public class AkAccountServiceImpl implements AkAccountService {
                                 AkOperatorStateMapper operatorMapper,
                                 AkItemDataMapper itemDataMapper,
                                 AkSkinStateMapper skinMapper,
-                                AkOperatorStateManualMapper manualMapper,
+                                AkAccountBindingExternalMapper externalBindingMapper,
                                 AkOperatorStateManualService manualOperatorService,
                                 AkOperatorSaveExecutor saveExecutor,
                                 AkAccountUnbindExecutor unbindExecutor,
@@ -152,7 +153,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         this.operatorMapper = operatorMapper;
         this.itemDataMapper = itemDataMapper;
         this.skinMapper = skinMapper;
-        this.manualMapper = manualMapper;
+        this.externalBindingMapper = externalBindingMapper;
         this.manualOperatorService = manualOperatorService;
         this.saveExecutor = saveExecutor;
         this.unbindExecutor = unbindExecutor;
@@ -165,8 +166,7 @@ public class AkAccountServiceImpl implements AkAccountService {
      *
      * <p>列表由森空岛自动导入的绑定账号与手动上传条目合并而成。用户设置的默认来源
      * （见 {@code ak_default_source}）标记为 {@code defaultFlag} 并排在最前；未设置或
-     * 默认来源已失效时不做标记，整体回退为按 {@code updateTime} 倒序。手动上传条目没有
-     * 游戏账号，akUid 复用用户中心 UID，且仅在用户存在手动数据时追加。</p>
+     * 默认来源已失效时不做标记，整体回退为按 {@code updateTime} 倒序。每个个人存档单独展示。</p>
      *
      * @param uid 用户中心 UID
      * @return 数据来源列表（含来源、默认标记、创建时间与最近变更时间），默认项在前，无数据时返回空列表
@@ -192,9 +192,8 @@ public class AkAccountServiceImpl implements AkAccountService {
                 accounts.add(account);
             }
         }
-        AkOperatorStateManualSummary manualSummary = manualMapper.selectSummaryByUid(uid);
-        if (manualSummary != null && manualSummary.getUpdateTime() != null) {
-            AkAccountVO account = toManualAccountVO(uid, manualSummary);
+        for (AkAccountBindingExternal profile : externalBindingMapper.listByOwner(uid)) {
+            AkAccountVO account = toManualAccountVO(profile);
             account.setDefaultFlag(matchesDefault(defaultSource, account.getSource(), account.getAkUid()));
             accounts.add(account);
         }
@@ -205,17 +204,14 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 全量读取干员数据，手动条目与自动数据分别走不同数据表
      *
-     * <p>归属：手动数据只读当前登录用户本人那一份，因此 {@code source=manual} 时还要求
-     * {@code akUid} 等于当前用户中心 UID，避免客户端拿别人的 akUid 取回本人手动数据；
-     * {@code source} 为空时按 akUid 自动识别，本人不存在手动记录才回落到绑定关系鉴权的自动数据。
-     * 未传 {@code akUid} 时按用户设置的默认来源读取，未设置或默认来源失效则取最近变更的条目。</p>
+     * <p>个人存档显式传 manual；指定 akUid 并省略来源时读取森空岛。省略两者时读取默认条目。</p>
      *
      * <p>返回口径：只返回已持有（owned=1）的干员，自动导入与手动版一致；owned=0 的记录
      * 仍保留在库中，但不出现在读取结果里。</p>
      *
      * @param uid    用户中心 UID
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据复用用户中心 UID，可为空
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，为空时自动识别
+     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据使用个人存档 UID，可为空
+     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，指定账号时为空读取森空岛
      * @return 对应来源的全部已持有干员数据，无数据时 items 为空数组
      */
     @Override
@@ -223,29 +219,13 @@ public class AkAccountServiceImpl implements AkAccountService {
         if (akUid == null || akUid.isEmpty()) {
             return listDefaultOperators(uid, source);
         }
-        validateAkUid(akUid);
-        // 手动条目没有游戏账号，akUid 复用用户中心 UID
-        String manualAkUid = String.valueOf(uid);
-        if (StringUtils.hasText(source)) {
-            if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
-                if (!manualAkUid.equals(akUid)) {
-                    throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "手动数据来源的 akUid 必须为当前用户中心UID");
-                }
-                return new OperatorListVO(akUid, manualOperatorService.listManualOperators(uid));
-            }
-            if (!AkAccountVO.SOURCE_SKLAND.equals(source)) {
-                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
-            }
-        } else if (manualAkUid.equals(akUid)) {
-            // 未显式指定来源时按 akUid 识别手动条目：只要本人存在手动记录就视为手动来源，
-            // 即使记录全部为 owned=0 也返回空列表，不回落自动数据；不存在手动记录时才回落到
-            // 自动数据，兼容游戏账号 akUid 恰好与用户中心 UID 撞号的情况
-            AkOperatorStateManualSummary manualSummary = manualMapper.selectSummaryByUid(uid);
-            if (manualSummary != null && manualSummary.getUpdateTime() != null) {
-                return new OperatorListVO(akUid, manualOperatorService.listManualOperators(uid));
-            }
+        if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
+            return new OperatorListVO(akUid, manualOperatorService.listManualOperators(uid, akUid));
         }
-
+        if (StringUtils.hasText(source) && !AkAccountVO.SOURCE_SKLAND.equals(source)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
+        }
+        validateAkUid(akUid);
         requireBinding(akUid, uid);
         List<AkOperatorState> rows = operatorMapper.selectByAkUid(akUid);
         List<OperatorVO> items = new ArrayList<>(rows.size());
@@ -281,7 +261,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 设置当前用户的默认数据来源
      *
-     * <p>先校验目标来源归属再落库：manual 只允许指向本人且已有手动数据，skland 只允许
+     * <p>先校验目标来源归属再落库：manual 只允许指向本人已有存档，skland 只允许
      * 指向本人已绑定的游戏账号；偏好按用户唯一，重复设置直接覆盖，不保留历史。</p>
      *
      * @param uid    用户中心 UID
@@ -289,11 +269,13 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param source 数据来源：manual 或 skland
      */
     @Override
+    @Transactional
     public void setDefaultSource(Long uid, String akUid, String source) {
-        validateAkUid(akUid);
         if (AkAccountVO.SOURCE_MANUAL.equals(source)) {
-            requireManualSource(uid, akUid);
+            AkProfileUid.validate(uid, akUid);
+            AkProfileUid.requireExisting(externalBindingMapper.lockId(uid, akUid));
         } else if (AkAccountVO.SOURCE_SKLAND.equals(source)) {
+            validateAkUid(akUid);
             requireBinding(akUid, uid);
         } else {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
@@ -316,22 +298,6 @@ public class AkAccountServiceImpl implements AkAccountService {
         // 未绑定与账号不存在都返回同一权限码，不暴露账号是否存在
         requireBinding(akUid, uid);
         unbindExecutor.unbind(uid, akUid);
-    }
-
-    /**
-     * 校验手动来源的目标：akUid 必须是本人用户中心 UID，且本人已存在手动修改版数据
-     *
-     * @param uid   用户中心 UID
-     * @param akUid 数据条目 UID
-     */
-    private void requireManualSource(Long uid, String akUid) {
-        if (!String.valueOf(uid).equals(akUid)) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "手动数据来源的 akUid 必须为当前用户中心UID");
-        }
-        AkOperatorStateManualSummary summary = manualMapper.selectSummaryByUid(uid);
-        if (summary == null || summary.getUpdateTime() == null) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "手动修改版干员数据不存在");
-        }
     }
 
     /**
@@ -666,6 +632,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(binding.getAkUid());
         vo.setSource(AkAccountVO.SOURCE_SKLAND);
+        vo.setOrigin(AkAccountVO.SOURCE_SKLAND);
         vo.setCreateTime(binding.getCreateTime());
         vo.setUpdateTime(binding.getUpdateTime());
         vo.setChannelName(emptyIfNull(binding.getChannelName()));
@@ -674,21 +641,13 @@ public class AkAccountServiceImpl implements AkAccountService {
         return vo;
     }
 
-    /**
-     * 手动版数据汇总转手动上传条目
-     *
-     * <p>手动数据按用户归属、没有游戏账号，akUid 复用用户中心 UID；手动版没有创建时间，
-     * createTime 留空，updateTime 取该用户手动记录的 MAX(updated_at)。</p>
-     *
-     * @param uid     用户中心 UID
-     * @param summary 手动版数据时间汇总
-     * @return 账号视图对象，source 为 manual
-     */
-    private AkAccountVO toManualAccountVO(Long uid, AkOperatorStateManualSummary summary) {
+    private AkAccountVO toManualAccountVO(AkAccountBindingExternal profile) {
         AkAccountVO vo = new AkAccountVO();
-        vo.setAkUid(String.valueOf(uid));
+        vo.setAkUid(profile.profileUid());
         vo.setSource(AkAccountVO.SOURCE_MANUAL);
-        vo.setUpdateTime(summary.getUpdateTime());
+        vo.setOrigin(profile.origin());
+        vo.setCreateTime(profile.createTime());
+        vo.setUpdateTime(profile.updateTime());
         return vo;
     }
 

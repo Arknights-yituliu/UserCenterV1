@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  *
  * <p>每用户最多一条（uk_default_source_uid），只记录「默认返回哪个来源」的指向，
  * 不复制任何干员数据。{@code source} 取值与接口一致：skland 森空岛自动导入、
- * manual 用户手动上传；{@code akUid} 为对应来源的归属键，manual 存用户中心 UID。</p>
+ * manual 用户手动上传；{@code akUid} 为对应来源的归属键，manual 存个人存档 UID。</p>
  *
  * @author UserCenter
  */
@@ -28,7 +28,7 @@ public class AkDefaultSource {
     /** 数据来源：skland 森空岛自动导入，manual 用户手动上传 */
     private String source;
 
-    /** 对应来源的归属键：skland 为游戏账号 UID，manual 为用户中心 UID */
+    /** 对应来源的归属键：skland 为游戏账号 UID，manual 为个人存档 UID */
     private String akUid;
 
     /** 首次设置默认来源的时间 */
@@ -94,7 +94,7 @@ public class AkDefaultSource {
     /**
      * 获取对应来源的归属键
      *
-     * @return skland 为游戏账号 UID，manual 为用户中心 UID
+     * @return skland 为游戏账号 UID，manual 为个人存档 UID
      */
     public String getAkUid() {
         return akUid;
@@ -103,7 +103,7 @@ public class AkDefaultSource {
     /**
      * 设置对应来源的归属键
      *
-     * @param akUid skland 为游戏账号 UID，manual 为用户中心 UID
+     * @param akUid skland 为游戏账号 UID，manual 为个人存档 UID
      */
     public void setAkUid(String akUid) {
         this.akUid = akUid;

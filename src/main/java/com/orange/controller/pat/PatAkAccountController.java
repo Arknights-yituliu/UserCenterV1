@@ -61,8 +61,7 @@ public class PatAkAccountController {
      * 读取干员数据：账号来源按令牌是否有 {@code tlc_pat_} 前缀分流
      *
      * <p>带前缀的新令牌：账号取自 payload {@code game_uid}，缺失或空白报 10002；显式传
-     * {@code source=skland} 可绕过「akUid 等于本人 uid 时按手动版读取」的撞号兼容分支，
-     * 保证每次都核对绑定关系。</p>
+     * {@code source=skland} ，读取游戏账号前核对绑定关系。</p>
      *
      * <p>无前缀的旧令牌（迁移进 {@code tlc_pat} 的存量令牌，没有 payload 约定）：不指定账号，
      * 交给业务层按「用户默认来源 → 最近变更」选择，与 OAuth 版不传 {@code akUid} 完全一致。</p>
@@ -81,7 +80,7 @@ public class PatAkAccountController {
         PatPrincipal principal = PatContext.require();
         if (principal.isPrefixed()) {
             targetAkUid = PatPayloadUtil.requireGameUid(principal.getPayload());
-            // 传 skland 而非 null：业务层据此跳过手动版撞号分支，强制核对 ak_account_binding
+            // 令牌指定的游戏账号使用森空岛绑定校验。
             source = AkAccountVO.SOURCE_SKLAND;
         }
         OperatorListVO data = akAccountService.listOperators(

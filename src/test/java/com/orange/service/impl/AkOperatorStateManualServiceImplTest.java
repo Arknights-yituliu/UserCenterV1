@@ -7,6 +7,8 @@ import com.orange.entity.po.AkOperatorStateManual;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.AkOperatorStateManualMapper;
+import com.orange.mapper.AkAccountBindingExternalMapper;
+import com.orange.mapper.AkDefaultSourceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +29,12 @@ class AkOperatorStateManualServiceImplTest {
 
     private static final long UID = 1001L;
 
+    private static final String PROFILE = "1001_主号";
+
+    @Mock
+    private AkAccountBindingExternalMapper externalBindingMapper;
+    @Mock
+    private AkDefaultSourceMapper defaults;
     @Mock
     private AkOperatorStateManualMapper manualMapper;
 
@@ -37,37 +45,39 @@ class AkOperatorStateManualServiceImplTest {
     void listsManualOperatorsWithOwnedAndZeroDefaults() {
         AkOperatorStateManual row = new AkOperatorStateManual();
         row.setId(9L);
-        row.setUid(UID);
+        row.setSubaccountUid(PROFILE);
         row.setOperatorId("char_002_amiya");
         row.setOwned(1);
         row.setRarity(null);
-        when(manualMapper.selectByUid(UID)).thenReturn(Collections.singletonList(row));
+        when(externalBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(manualMapper.selectBySubaccountUid(PROFILE)).thenReturn(Collections.singletonList(row));
 
-        List<OperatorVO> result = service().listManualOperators(UID);
+        List<OperatorVO> result = service().listManualOperators(UID, PROFILE);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getId()).isEqualTo("char_002_amiya");
         assertThat(result.get(0).getRecordId()).isEqualTo(9L);
         assertThat(result.get(0).getOwned()).isEqualTo(1);
         assertThat(result.get(0).getRarity()).isZero();
-        verify(manualMapper).selectByUid(UID);
+        verify(manualMapper).selectBySubaccountUid(PROFILE);
     }
 
     @Test
     void filtersOutUnownedOperatorsWhenListing() {
         AkOperatorStateManual owned = new AkOperatorStateManual();
         owned.setId(9L);
-        owned.setUid(UID);
+        owned.setSubaccountUid(PROFILE);
         owned.setOperatorId("char_002_amiya");
         owned.setOwned(1);
         AkOperatorStateManual unowned = new AkOperatorStateManual();
         unowned.setId(10L);
-        unowned.setUid(UID);
+        unowned.setSubaccountUid(PROFILE);
         unowned.setOperatorId("char_003_kalts");
         unowned.setOwned(0);
-        when(manualMapper.selectByUid(UID)).thenReturn(List.of(owned, unowned));
+        when(externalBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(manualMapper.selectBySubaccountUid(PROFILE)).thenReturn(List.of(owned, unowned));
 
-        List<OperatorVO> result = service().listManualOperators(UID);
+        List<OperatorVO> result = service().listManualOperators(UID, PROFILE);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getId()).isEqualTo("char_002_amiya");
@@ -76,21 +86,21 @@ class AkOperatorStateManualServiceImplTest {
 
     @Test
     void normalizesMissingValuesToZeroBeforeSave() {
-        when(saveExecutor.save(eq(UID), org.mockito.ArgumentMatchers.anyList()))
+        when(saveExecutor.save(eq(UID), eq(PROFILE), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn(new OperatorSaveResultVO(1, 0, 0));
 
         OperatorItemRequest item = new OperatorItemRequest();
         item.setId("char_002_amiya");
         item.setOwned(1);
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
+        request.setProfileUid(PROFILE);
         request.setOperators(Collections.singletonList(item));
 
         OperatorSaveResultVO result = service().saveManualOperators(UID, request);
 
         ArgumentCaptor<List<AkOperatorStateManual>> captor = ArgumentCaptor.forClass(List.class);
-        verify(saveExecutor).save(eq(UID), captor.capture());
+        verify(saveExecutor).save(eq(UID), eq(PROFILE), captor.capture());
         AkOperatorStateManual record = captor.getValue().get(0);
-        assertThat(record.getUid()).isEqualTo(UID);
         assertThat(record.getOperatorId()).isEqualTo("char_002_amiya");
         assertThat(record.getOwned()).isEqualTo(1);
         assertThat(record.getLevel()).isZero();
@@ -104,6 +114,7 @@ class AkOperatorStateManualServiceImplTest {
         OperatorItemRequest second = new OperatorItemRequest();
         second.setId("char_002_amiya");
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
+        request.setProfileUid(PROFILE);
         request.setOperators(List.of(first, second));
 
         assertThatThrownBy(() -> service().saveManualOperators(UID, request))
@@ -111,7 +122,27 @@ class AkOperatorStateManualServiceImplTest {
                 .hasFieldOrPropertyWithValue("code", 10002);
     }
 
+    @Test
+    void rejectsInvalidIdentifiersBeforeAccessingStorage() {
+        String maxLength = "1001_" + "🌙".repeat(27);
+        AkProfileUid.validate(UID, maxLength);
+        for (String value : List.of("1001", "1001_", "1001_a_b", "1001_ 主号", "1001_主号　",
+                "1001_a\tb", maxLength + "x")) {
+            assertThatThrownBy(() -> service().createProfile(UID, value, null))
+                    .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+        }
+        OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
+        for (String value : List.of("10012_主号", "01001_主号")) {
+            request.setProfileUid(value);
+            assertThatThrownBy(() -> service().saveManualOperators(UID, request))
+                    .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
+            assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service().listManualOperators(UID, value)).isInstanceOf(BusinessException.class);
+        }
+        org.mockito.Mockito.verifyNoInteractions(externalBindingMapper, defaults, manualMapper, saveExecutor);
+    }
+
     private AkOperatorStateManualServiceImpl service() {
-        return new AkOperatorStateManualServiceImpl(manualMapper, saveExecutor);
+        return new AkOperatorStateManualServiceImpl(manualMapper, saveExecutor, externalBindingMapper, defaults);
     }
 }

@@ -56,14 +56,14 @@ CREATE TABLE IF NOT EXISTS `ak_player_info` (
 -- 与 ak_account_binding（授权关系，多对多、可共享）不同，本表是用户维度的展示偏好：
 -- 每个用户最多一条，用于标记「读取干员数据不传 akUid 时返回哪一个来源」。
 -- source 取值与接口一致：skland 森空岛自动导入、manual 用户手动上传；
--- ak_uid 为对应来源的归属键：skland 存游戏账号 UID，manual 存用户中心 UID。
+-- ak_uid 为对应来源的归属键：skland 存游戏账号 UID，manual 存个人存档 UID。
 -- 偏好只存指向、不复制数据；目标来源失效时读取侧回退到最近变更的条目，不阻断请求。
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ak_default_source` (
     `id`          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `uid`         BIGINT      NOT NULL COMMENT '用户中心UID',
     `source`      VARCHAR(16) NOT NULL COMMENT '来源：skland 森空岛自动导入 / manual 用户手动上传',
-    `ak_uid`      VARCHAR(32) NOT NULL COMMENT '对应来源的归属键：skland 为游戏账号UID，manual 为用户中心UID',
+    `ak_uid`      VARCHAR(32) NOT NULL COMMENT '对应来源的归属键：skland 为游戏账号UID，manual 为个人存档UID',
     `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '首次设置默认来源的时间',
     `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '最近一次修改默认来源的时间',
     PRIMARY KEY (`id`),
@@ -99,15 +99,22 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '游戏账号干员养成状态（含是否持有），一行一个干员';
 
 -- -------------------------------------------------------------
--- 5. 用户手动修改版干员数据（一行一个干员，按 uid 归属，每个用户一份）
---
--- 与 ak_operator_state（游戏账号自动导入、被全部绑定用户共享）不同，本表按用户维度
--- 保存用户手工调整后的干员数据。一个 uid 只能有一份手动修改版，
--- 由唯一键 uk_uid_operator_state_manual 保证，不存在版本号或历史表。
--- -------------------------------------------------------------
+-- 5. 个人存档及干员明细
+CREATE TABLE IF NOT EXISTS `ak_account_binding_external` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `owner_uid` BIGINT NOT NULL COMMENT '所属酸橙云账号',
+    `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_自填后缀',
+    `origin` VARCHAR(32) NOT NULL COMMENT '建档来源',
+    `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_subaccount_uid` (`subaccount_uid`),
+    KEY `idx_owner_profile_update` (`owner_uid`, `update_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '明日方舟个人存档';
+
 CREATE TABLE IF NOT EXISTS `ak_operator_state_manual` (
     `id`               BIGINT          NOT NULL AUTO_INCREMENT COMMENT '主键，响应中称recordId',
-    `uid`              BIGINT          NOT NULL COMMENT '用户中心UID，手动修改版按用户归属',
+    `subaccount_uid`   VARCHAR(32)     NOT NULL COMMENT '子账号UID',
     `operator_id`      VARCHAR(64)     NOT NULL COMMENT '稳定干员编码，对应JSON中的id',
     `owned`            TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否持有：0否，1是',
     `rarity`           TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '干员星级，0表示未提供；业务代码筛选',
@@ -125,9 +132,9 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state_manual` (
     `potential_rank`   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '潜能等级，不是星级',
     `updated_at`       DATETIME(3)     NOT NULL COMMENT '该干员手动版最后一次实际变更时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_uid_operator_state_manual` (`uid`, `operator_id`) COMMENT '一个用户下每个干员编码仅一条手动记录'
+    UNIQUE KEY `uk_subaccount_operator` (`subaccount_uid`, `operator_id`)
 ) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '用户手动修改版干员数据，一行一个干员，每个用户一份';
+  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '用户手动修改版干员数据，按个人存档与干员编码唯一';
 
 -- -------------------------------------------------------------
 -- 6. 游戏账号物品存量（一行一个账号，整份 JSON 文本存储）
