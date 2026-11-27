@@ -124,8 +124,8 @@ class AkOperatorStateManualServiceImplTest {
     }
 
     @Test
-    void createsProfilesWithNumericSuffixes() {
-        for (String value : List.of("1001_0", "1001_02", "1001_99")) {
+    void createsProfilesWithSingleDigitSuffixes() {
+        for (String value : List.of("1001_0", "1001_2", "1001_9")) {
             service().createProfile(UID, value, null, null);
             verify(manualBindingMapper).insert(argThat(binding -> UID == binding.getOwnerUid()
                     && value.equals(binding.getSubaccountUid()) && "manual".equals(binding.getSource())));
@@ -135,7 +135,8 @@ class AkOperatorStateManualServiceImplTest {
     @Test
     void rejectsInvalidIdentifiersBeforeAccessingStorage() {
         for (String value : List.of("1001", "1001_", "1001_1_2", "1001_ 1", "1001_1　",
-                "1001_1\t2", "1001_主号", "1001_1a", "1001_１００", "1001_９", "1001_-1", "1001_100", "1001_001")) {
+                "1001_1\t2", "1001_主号", "1001_1a", "1001_９", "1001_-1",
+                "1001_00", "1001_01", "1001_10", "1001_99", "1001_100")) {
             assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
         }

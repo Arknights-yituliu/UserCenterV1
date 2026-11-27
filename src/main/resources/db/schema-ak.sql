@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
 CREATE TABLE IF NOT EXISTS `ak_account_binding_manual` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
     `owner_uid` BIGINT NOT NULL COMMENT '所属酸橙云账号',
-    `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_后缀，新建后缀为1至2位半角数字',
+    `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_后缀，新建后缀为一位半角数字（0至9）',
     `source` VARCHAR(32) NOT NULL COMMENT '建档来源',
     `note` VARCHAR(255) DEFAULT NULL COMMENT '备注',
     `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),

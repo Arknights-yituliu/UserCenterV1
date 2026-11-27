@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 final class AkProfileUid {
 
-    private static final Pattern NUMERIC_SUFFIX = Pattern.compile("[0-9]{1,2}");
+    private static final Pattern NUMERIC_SUFFIX = Pattern.compile("[0-9]");
 
     private AkProfileUid() {}
 
@@ -15,7 +15,7 @@ final class AkProfileUid {
         validate(uid, value);
         String suffix = value.substring(value.indexOf('_') + 1);
         if (!NUMERIC_SUFFIX.matcher(suffix).matches()) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "profileUid 后缀须为 1 至 2 位半角数字，范围为 0 至 99");
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "profileUid 后缀须为一位半角数字（0 至 9）");
         }
     }
 

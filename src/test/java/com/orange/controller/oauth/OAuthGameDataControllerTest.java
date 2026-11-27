@@ -105,9 +105,9 @@ class OAuthGameDataControllerTest {
         }
         UserContext.setScope("arknights-data.write");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"profileUid\":\"7_99\",\"source\":\"import\",\"note\":\"主号\"}"))
+                        .content("{\"profileUid\":\"7_9\",\"source\":\"import\",\"note\":\"主号\"}"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(manual).createProfile(7L, "7_99", "import", "主号");
+        verify(manual).createProfile(7L, "7_9", "import", "主号");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"profileUid\":\"7_1\",\"origin\":\"import\"}"))
                 .andExpect(jsonPath("$.code").value(200));

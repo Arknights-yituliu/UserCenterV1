@@ -13,6 +13,8 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -38,7 +40,7 @@ import static org.assertj.core.api.Assertions.*;
 class AkAccountBindingManualDatabaseTest {
     private static final long OWNER = 12345L;
     private static final String MAIN = "12345_1";
-    private static final String ALT = "12345_99";
+    private static final String ALT = "12345_9";
     private AnnotationConfigApplicationContext context;
     private AkOperatorStateManualService service;
     private AkAccountBindingManualMapper manualBindingMapper;
@@ -87,9 +89,9 @@ class AkAccountBindingManualDatabaseTest {
         assertThat(manualBindingMapper.selectById(binding.getId()).getNote()).isEqualTo("主号备注");
     }
 
-    @Test
-    void canStillAccessExistingProfilesWithLegacySuffixes() {
-        String legacyProfile = "12345_旧档";
+    @ParameterizedTest
+    @ValueSource(strings = {"12345_旧档", "12345_99"})
+    void canStillAccessExistingProfilesWithLegacySuffixes(String legacyProfile) {
         AkAccountBindingManual binding = new AkAccountBindingManual();
         binding.setOwnerUid(OWNER);
         binding.setSubaccountUid(legacyProfile);
