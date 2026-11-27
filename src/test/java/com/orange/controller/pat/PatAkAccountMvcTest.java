@@ -13,6 +13,8 @@ import com.orange.service.PatService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockServletContext;
@@ -94,7 +96,9 @@ class PatAkAccountMvcTest {
 
     @Test
     void validPatReadsAccountFromPayload() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789")));
+        PatPayload gamePayload = payload("123456789");
+        gamePayload.setSource("script");
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, gamePayload));
         when(akAccountService.listOperators(UID, "123456789", "skland"))
                 .thenReturn(new OperatorListVO("123456789", List.of()));
 
@@ -105,6 +109,26 @@ class PatAkAccountMvcTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value("123456789"))
                 .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"arknights-data.read", "gama-data.read"})
+    void manualPatReadsItsBoundProfileRegardlessOfQueryParameters(String scope) throws Exception {
+        String profileUid = UID + "_1";
+        PatPayload payload = payload(profileUid);
+        payload.setSource("manual");
+        when(patService.resolve(PAT)).thenReturn(principal(scope, payload));
+        when(akAccountService.listOperators(UID, profileUid, "manual"))
+                .thenReturn(new OperatorListVO(profileUid, List.of()));
+
+        mockMvc.perform(get("/pat/ak-accounts/operators")
+                        .param("akUid", UID + "_2").param("source", "skland")
+                        .header("Authorization", "Bearer " + PAT))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.akUid").value(profileUid));
+
+        verify(akAccountService).listOperators(UID, profileUid, "manual");
     }
 
     @Test

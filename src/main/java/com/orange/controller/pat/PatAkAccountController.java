@@ -7,6 +7,7 @@ import com.orange.common.enums.OAuthScope;
 import com.orange.common.util.PatPayloadUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.service.AkAccountService;
@@ -26,8 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
  * PAT 干员数据接口，路径 {@code /pat/**}。
  *
  * <p>凭证由 {@link com.orange.interceptor.PatAuthInterceptor} 解析。读取时，
- * 目标账号不来自请求参数，而按令牌是否有 {@code tlc_pat_} 前缀分流——新令牌取 payload 的
- * {@code game_uid} 并由业务层核对绑定关系；无前缀的旧令牌没有 payload 约定，按「默认来源 →
+ * 目标账号由令牌决定。新令牌用 payload 的 {@code game_uid} 定位账号或手动存档，
+ * 业务层核对对应绑定关系。无前缀的旧令牌按「默认来源 →
  * 最近变更」取数，与 OAuth 版不传 {@code akUid} 一致。</p>
  *
  * <p>响应体与 {@code /oauth2/ak-accounts/operators} 完全一致，共用
@@ -60,8 +61,8 @@ public class PatAkAccountController {
     /**
      * 读取干员数据：账号来源按令牌是否有 {@code tlc_pat_} 前缀分流
      *
-     * <p>带前缀的新令牌：账号取自 payload {@code game_uid}，缺失或空白报 10002；显式传
-     * {@code source=skland} ，读取游戏账号前核对绑定关系。</p>
+     * <p>带前缀的新令牌取 payload 的 {@code game_uid}。{@code source=manual}
+     * 时读取手动存档，否则读取森空岛账号。读取前校验对应绑定关系。</p>
      *
      * <p>无前缀的旧令牌（迁移进 {@code tlc_pat} 的存量令牌，没有 payload 约定）：不指定账号，
      * 交给业务层按「用户默认来源 → 最近变更」选择，与 OAuth 版不传 {@code akUid} 完全一致。</p>
@@ -79,9 +80,10 @@ public class PatAkAccountController {
         String source = null;
         PatPrincipal principal = PatContext.require();
         if (principal.isPrefixed()) {
-            targetAkUid = PatPayloadUtil.requireGameUid(principal.getPayload());
-            // 令牌指定的游戏账号使用森空岛绑定校验。
-            source = AkAccountSource.SKLAND.getValue();
+            PatPayload payload = principal.getPayload();
+            targetAkUid = PatPayloadUtil.requireGameUid(payload);
+            source = (AkAccountSource.MANUAL.matches(payload.getSource())
+                    ? AkAccountSource.MANUAL : AkAccountSource.SKLAND).getValue();
         }
         OperatorListVO data = akAccountService.listOperators(
                 UserContext.requireUid(), targetAkUid, source);

@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  *
  * <p>DB 侧仍是 {@code tlc_pat.payload TEXT}，只存序列化后的 JSON 文本；本类是「用的时候」
  * 反序列化的目标类型。<strong>所有字段都可为空</strong>：调用方可以完全不传 payload、
- * 传 {@code {}}、或只填其中几个字段，签发阶段不做任何必填校验，缺失字段保持 {@code null}。</p>
+ * 传 {@code {}}、或只填其中几个字段，缺失字段保持 {@code null}。</p>
  *
  * <p><strong>宽松反序列化</strong>：{@code @JsonIgnoreProperties(ignoreUnknown = true)} 让
  * DB 里历史数据或更新版本写入的、本类尚未定义的键被静默忽略；本类已定义但 JSON 里没有的
@@ -45,7 +45,7 @@ public class PatPayload {
     public static final String FIELD_SOURCE = "source";
 
     /**
-     * 游戏数据接口要读取的账号 UID（明日方舟账号 UID / 终末地角色 roleId），可空。
+     * 读取目标 UID（明日方舟森空岛账号、手动存档或终末地角色 roleId），可空。
      *
      * <p>另接受驼峰写法 {@code gameUid} 作为反序列化别名；序列化输出固定为 {@code game_uid}。</p>
      */
@@ -66,9 +66,8 @@ public class PatPayload {
     /**
      * 令牌来源标识，可空。
      *
-     * <p>由签发方自行填写，用于区分同一用户名下不同渠道/场景签出的令牌（如 {@code web}、
-     * {@code mini_app}、{@code script}），便于在列表里辨认与后续按来源统计。服务端不校验取值、
-     * 不参与鉴权与取数，仅随签发、列表与消费端解析原样透传；长度由 payload 整体 ≤ 4KB 兜底。</p>
+     * <p>读取明日方舟干员时，{@code manual} 表示手动存档，此时 {@code game_uid} 为完整存档 UID。
+     * 其他值可用作签发渠道标识，例如 {@code web}、{@code mini_app} 或 {@code script}。</p>
      */
     @JsonProperty(FIELD_SOURCE)
     private String source;

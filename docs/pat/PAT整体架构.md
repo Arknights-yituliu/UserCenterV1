@@ -72,7 +72,7 @@
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可能有 | 取 `payload.game_uid`，终末地另取 `server_id`；game_uid 缺失/空白报 `10002`，强制核对绑定关系 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可能有 | 取 `payload.game_uid`，缺失或空白报 `10002`。明日方舟通过 `source=manual` 选择手动存档，终末地另取 `server_id`。读取时核对绑定 |
 | 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 恒为 `null` | 不指定账号；明日方舟按「默认来源 → 最近变更」，终末地读取当前用户已绑定角色中最新保存的数据 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
@@ -86,7 +86,7 @@
 | `game_uid` | String（别名 `gameUid`） | 决定读哪个明日方舟账号 / 终末地角色 |
 | `game_name` | String（别名 `gameName`） | 纯展示，不参与鉴权与取数 |
 | `server_id` | String（别名 `serverId`） | 终末地服务器 ID，与 game_uid 共同定位角色；缺省或空白按空串，明日方舟忽略 |
-| `source` | String | 签发方自填的来源标识（`web`/`mini_app`/`script` 等），不校验、不参与鉴权，仅透传 |
+| `source` | String | 读取明日方舟干员时，`manual` 走手动存档路径。其他值可用作签发渠道标识 |
 
 规则：
 
@@ -176,7 +176,8 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
    ├─ 写 UserContext(uid/clientId/scope) + PatContext(principal)
    ├─ 控制器内 UserContext.requireScope(AK_DATA_READ)        不足 → 80008
    ├─ 分流：
-   │     带前缀   → payload.game_uid（缺失/空白 10002）→ listOperators(uid, gameUid, "skland")
+   │     带前缀 + source=manual → listOperators(uid, gameUid, "manual")
+   │     其他带前缀令牌          → listOperators(uid, gameUid, "skland")
    │     无前缀   → listOperators(uid, null, null)        → 默认来源 → 最近变更
    └─ AkAccountService：绑定关系不通过 → 80008；通过 → 200 + Cache-Control: private, no-cache
 ```
@@ -185,7 +186,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 - **不写缓存**：每次消费一次库查询。PAT 调用量远低于普通接口，缓存、负缓存、单飞都是「出现性能压力再加」的预案。
 - **不写 `last_used_at`**：当前没有回写点，列表里这一列恒为 `null`。
-- **`source` 显式传 `skland`**：绕开业务层「akUid 等于本人 uid 时按手动版读取」的撞号兼容分支，强制核对 `ak_account_binding`。
+- 手动存档逐次核对 `ak_account_binding_manual`，森空岛账号逐次核对 `ak_account_binding`。
 
 终末地共用同一认证链路，控制器检查 `EF_DATA_READ`。新令牌调用 `getPlayerData(uid, game_uid, server_id)`（game_uid trim 后必填），旧令牌调用 `getPlayerData(uid, null, null)`；取数服务按角色与服务器检查 `ef_account_binding`，响应缓存策略一致。
 
