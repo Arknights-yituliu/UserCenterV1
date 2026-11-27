@@ -3,6 +3,7 @@ package com.orange.controller.user;
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
+import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
 import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
@@ -77,8 +78,8 @@ public class AkAccountController {
      * <p>数据来源可由 {@code source} 显式指定；不传 {@code akUid} 时按用户设置的默认来源读取，
      * 未设置默认来源时回退到最近变更的条目。</p>
      *
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据复用用户中心 UID，不传则取默认来源
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，传 akUid 时省略由后端自动识别
+     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据为个人存档 UID，不传则取默认来源
+     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，传 akUid 时省略读取森空岛
      * @return 干员全量数据，响应仅允许私人缓存
      */
     @Operation(summary = "全量读取干员数据")
@@ -175,5 +176,19 @@ public class AkAccountController {
     @PostMapping("/manual-operators/save")
     public Result<OperatorSaveResultVO> saveManualOperators(@Valid @RequestBody OperatorStateManualSaveRequest request) {
         return Result.success(akOperatorStateManualService.saveManualOperators(UserContext.requireUid(), request));
+    }
+
+    @Operation(summary = "创建个人存档")
+    @PostMapping("/profiles")
+    public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
+        akOperatorStateManualService.createProfile(UserContext.requireUid(), request.profileUid(), request.origin());
+        return Result.success();
+    }
+
+    @Operation(summary = "删除个人存档及其干员明细")
+    @DeleteMapping("/profiles")
+    public Result<Void> deleteProfile(@RequestParam(value = "profileUid", required = false) String profileUid) {
+        akOperatorStateManualService.deleteProfile(UserContext.requireUid(), profileUid);
+        return Result.success();
     }
 }

@@ -2,6 +2,7 @@ package com.orange.controller.oauth;
 
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
@@ -9,12 +10,19 @@ import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateManualService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.lang.reflect.Method;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -80,6 +88,39 @@ class OAuthGameDataControllerTest {
         assertAccountRoutes(OAuthAkAccountController.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts", "/oauth2/ak-accounts"})
+    void profileEndpointsValidateUploadsAndUseAuthenticatedOwner(String prefix) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var manual = mock(AkOperatorStateManualService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, manual),
+                        new OAuthAkAccountController(accounts, manual))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(7L);
+        UserContext.setScope("arknights-data.read");
+        if (prefix.startsWith("/oauth2")) {
+            mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_主号"))
+                    .andExpect(jsonPath("$.code").value(80008));
+            verify(manual, never()).deleteProfile(any(), any());
+        }
+        UserContext.setScope("arknights-data.write");
+        mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"profileUid\":\"7_主号\",\"origin\":\"import\"}"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(manual).createProfile(7L, "7_主号", "import");
+        mvc.perform(post(prefix + "/manual-operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"operators\":[{\"id\":\"amiya\"}]}"))
+                .andExpect(jsonPath("$.code").value(10002));
+        verify(manual, never()).saveManualOperators(any(), any());
+        mvc.perform(post(prefix + "/default/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"source\":\"manual\",\"akUid\":\"7_主号\"}"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(accounts).setDefaultSource(7L, "7_主号", "manual");
+        mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_主号"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(manual).deleteProfile(7L, "7_主号");
+    }
+
     private void assertAccountRoutes(Class<?> controllerClass) throws NoSuchMethodException {
         Method read = controllerClass.getDeclaredMethod("listOperators", String.class, String.class);
         Method save = controllerClass.getDeclaredMethod("saveOperators", OperatorSaveRequest.class);
@@ -90,7 +131,7 @@ class OAuthGameDataControllerTest {
         assertEquals("/manual-operators/save", manualSave.getAnnotation(PostMapping.class).value()[0]);
         assertEquals("akUid", read.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("source", read.getParameters()[1].getAnnotation(RequestParam.class).value());
-        // 来源参数可空：不传时后端按 akUid 是否等于当前用户 UID 自动识别
+        // 来源参数可空：指定账号并省略来源时读取森空岛
         assertFalse(read.getParameters()[1].getAnnotation(RequestParam.class).required());
     }
 }

@@ -91,6 +91,7 @@ HTTP `200`：
     {
       "akUid": "123456789",
       "source": "skland",
+      "origin": "skland",
       "defaultFlag": true,
       "createTime": "2026-09-20T10:00:00",
       "updateTime": "2026-09-28T18:30:00",
@@ -99,10 +100,11 @@ HTTP `200`：
       "nickName": "管理员"
     },
     {
-      "akUid": "1234567890123456789",
+      "akUid": "12345_主号",
       "source": "manual",
+      "origin": "manual",
       "defaultFlag": false,
-      "createTime": null,
+      "createTime": "2026-09-26T21:15:00",
       "updateTime": "2026-09-27T21:15:00",
       "channelName": "",
       "channelMasterId": "",
@@ -114,10 +116,11 @@ HTTP `200`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `akUid` | string | 森空岛条目为游戏账号 UID；手动上传条目复用用户中心 UID |
+| `akUid` | string | 森空岛条目为游戏账号 UID；个人存档为完整的 `profileUid` |
 | `source` | string | 数据来源：`skland` 森空岛自动导入，`manual` 用户手动上传 |
+| `origin` | string | 建档来源，个人存档默认为 `manual`，可为第三方平台标识 |
 | `defaultFlag` | boolean | 是否为用户设置的默认数据来源；读取干员数据不传 `akUid` 时默认返回该条目 |
-| `createTime` | string / null | 森空岛为绑定关系创建时间；手动上传条目没有创建时间，固定为 `null` |
+| `createTime` | string / null | 森空岛为绑定关系创建时间；个人存档为建档时间 |
 | `updateTime` | string | 森空岛为该账号最近一次导入时间；手动版为最近一次保存时间 |
 | `channelName` | string | 渠道名称（如官服、B服），取自森空岛绑定列表；手动上传条目固定为空串 |
 | `channelMasterId` | string | 渠道主账号标识；手动上传条目固定为空串 |
@@ -125,7 +128,7 @@ HTTP `200`：
 
 > 空串表示「尚未获取」，不代表昵称或渠道为空。存量账号在升级后首次上报之前会一直是空串（服务端不补拉历史数据），调用方请按「未知」兜底展示，例如回退显示 `akUid` 或「未获取到昵称」。
 
-无森空岛绑定且无手动数据时 `data` 为 `[]`。手动上传条目仅在用户存在手动数据时出现；绑定关系存在但角色信息缺失的账号不会出现在结果中（绑定关系本身仍保留）。调用方需通过 `source` 区分条目：`manual` 条目的干员数据应通过手动版读取接口获取，不能当作游戏账号 `akUid` 使用。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
+无森空岛绑定且无个人存档时 `data` 为 `[]`。个人存档创建后即在列表出现；绑定关系存在但角色信息缺失的账号不会出现在结果中（绑定关系本身仍保留）。调用方需通过 `source` 区分条目：`manual` 条目的干员数据应通过手动版读取接口获取，不能当作游戏账号 `akUid` 使用。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
 
 ### 2.2 失败响应
 
@@ -153,13 +156,13 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `akUid` | string | 是 | 数据条目 UID：`skland` 为游戏账号 UID，`manual` 为当前令牌用户的用户中心 UID，不超过 32 位可见 ASCII 字符 |
+| `akUid` | string | 是 | 数据条目 UID：`skland` 为游戏账号 UID，`manual` 为本人的完整存档 UID，支持中文 |
 | `source` | string | 是 | 数据来源：`skland` 森空岛自动导入，`manual` 用户手动上传 |
 
 设置语义：
 
 - `source=skland` 要求 `akUid` 为当前令牌用户已绑定的游戏账号；
-- `source=manual` 要求 `akUid` 为当前令牌用户的用户中心 UID，且本人已存在手动修改版干员数据；
+- `source=manual` 要求 `akUid` 为本人已创建的完整存档 UID；
 - 设置成功后，该条目在 [2. 游戏账号](#2-游戏账号) 中 `defaultFlag=true` 并排在最前；[3. 干员数据](#3-干员数据) 不传 `akUid` 时返回该条目。
 
 成功响应：
@@ -178,7 +181,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `arknights-data.write`，或游戏账号不在当前令牌用户名下 |
-| `200` | `10002` | `akUid` 格式非法、`source` 不受支持，或手动修改版数据不存在 |
+| `200` | `10002` | `akUid` 格式非法、`source` 不受支持，或个人存档不存在 |
 
 ### 2.4 解除游戏账号绑定
 
@@ -221,15 +224,15 @@ Authorization: Bearer <access_token>
 需要 `arknights-data.read`。返回该数据条目中已持有（`owned=1`）的干员数据，星级筛选由调用方完成。`owned=0` 的记录仍会保存，但不出现在读取结果中。数据来源由 `source` 决定：
 
 - 省略 `akUid`：返回用户设置的默认来源（`defaultFlag=true` 的条目）；未设置或默认来源已失效时取最近变更的条目。此时不能同时传 `source`；
-- 自动导入数据（`source=skland`，或省略 `source` 且未命中手动条目）：`akUid` 必须是当前令牌用户名下的游戏账号；
-- 手动修改版（`source=manual`）：`akUid` 传当前令牌用户的用户中心 UID，读取本人唯一的手动副本，不校验游戏账号绑定关系。
+- 自动导入数据（`source=skland`，或指定 `akUid` 并省略 `source`）：`akUid` 必须是当前令牌用户名下的游戏账号；
+- 手动修改版（`source=manual`）：`akUid` 传列表中所选个人存档的完整 UID，读取该存档，不校验游戏账号绑定关系。
 
 ### 3.1 查询参数
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `akUid` | string | 否 | 数据条目 UID：自动数据为游戏账号 UID，手动数据为用户中心 UID，不超过 32 位可见 ASCII 字符；省略时返回默认来源 |
-| `source` | string | 否 | 数据来源：`manual` 手动修改版、`skland` 森空岛自动导入；省略时按 `akUid` 是否等于当前令牌用户 UID 自动识别，省略 `akUid` 时必须为空 |
+| `akUid` | string | 否 | 数据条目 UID：自动数据为游戏账号 UID，手动数据为完整存档 UID，两者最长 32 个字符；省略时返回默认来源 |
+| `source` | string | 否 | 数据来源：`manual` 手动修改版、`skland` 森空岛自动导入；指定账号并省略时读取森空岛，省略 `akUid` 时必须为空 |
 
 ### 3.2 成功响应
 
@@ -488,9 +491,28 @@ HTTP `200`：
 
 ## 6. 手动修改版干员数据
 
-手动修改版是用户对自己干员数据的个人副本，**每个用户只有一份**，与具体游戏账号（`akUid`）无关；自动导入的干员数据仍按游戏账号共享，两侧互不影响。两侧字段一致，均包含 `owned`（是否持有）；区别仅在缺省值：自动导入缺省按 `1`，手动版缺省按 `0`。两侧读取时均只返回 `owned=1` 的记录。用户身份始终取自 access_token，不能通过请求参数指定。
+每个用户可以新建多份个人存档，每份独立维护干员数据。个人存档和森空岛导入的两侧字段一致，均包含 `owned`（是否持有）；区别仅在缺省值：自动导入缺省按 `1`，手动版缺省按 `0`。两侧读取时均只返回 `owned=1` 的记录。用户身份始终取自 access_token，不能通过请求参数指定。
 
-读取手动修改版统一使用 [3. 干员数据](#3-干员数据)：传入 `source=manual`，`akUid` 取当前令牌用户的用户中心 UID（即 `GET /oauth2/ak-accounts` 返回的手动条目中的 `akUid`），响应结构为 `data.akUid` + `data.items`。
+读取手动修改版统一使用 [3. 干员数据](#3-干员数据)：传入 `source=manual`，`akUid` 取完整的存档 UID（即 `GET /oauth2/ak-accounts` 返回的手动条目中的 `akUid`），响应结构为 `data.akUid` + `data.items`。
+
+**个人存档管理**
+
+| 操作 | 请求示例（当前酸橙云账号为 `12345`） | 成功结果 |
+| --- | --- | --- |
+| 新建 | `POST /oauth2/ak-accounts/profiles`，JSON 请求体 `{"profileUid":"12345_主号","origin":"manual"}` | `code=200`，空存档立即出现在列表中 |
+| 上传 | `POST /oauth2/ak-accounts/manual-operators/save`，JSON 请求体 `{"profileUid":"12345_主号","operators":[{"id":"char_002_amiya","owned":1,"level":10}]}` | 返回新增、更新和未变更数量 |
+| 删除 | `DELETE /oauth2/ak-accounts/profiles?profileUid=12345_主号`（查询参数按 UTF-8 编码） | `code=200`，删除本档明细和指向它的默认偏好 |
+
+前端固定登录账号 UID 和一个半角下划线，用户填写后缀。完整 UID 最长 32 个 Unicode 码点，后缀不能为空、包含第二个下划线、首尾空白或控制字符。服务端对下划线前的字符串和登录账号 UID 做精确比较。可选的 `origin` 只在新建时指定，支持 1 至 32 位字母、数字、下划线或连字符，省略时为 `manual`。
+
+创建、上传和删除都需要 `arknights-data.write`。
+
+| 失败请求示例 | 业务响应 |
+| --- | --- |
+| 再次新建已存在的 `12345_主号` | `10002`，该存档已存在 |
+| 上传至尚未创建的 `12345_小号` | `10002`，个人存档不存在 |
+| 上传时缺少 `profileUid` | `10002`，参数校验失败 |
+| 登录账号 `67890` 上传至 `12345_主号` | `80008`，不能访问其他账号的存档 |
 
 ### 6.1 保存手动修改版
 
@@ -500,10 +522,11 @@ Content-Type: application/json
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.write`。请求体只需要干员数组，结构与 `POST /user/ak-accounts/manual-operators/save` 完全一致：
+需要 `arknights-data.write`。请求体必须提供完整的 `profileUid` 和干员数组，结构与 `POST /user/ak-accounts/manual-operators/save` 完全一致：
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
+| `profileUid` | string | 是 | 本人已创建的完整存档 UID，如 `12345_主号` |
 | `operators` | array | 是 | 干员数组，不能为空 |
 | `operators[].id` | string | 是 | 稳定干员编码，1-64 位可见 ASCII 字符 |
 | `operators[].owned` | integer | 否 | 是否持有，0~1，缺省按 `0` |
