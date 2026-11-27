@@ -2,7 +2,7 @@ package com.orange.service;
 
 import com.orange.common.util.LogUtil;
 import com.orange.event.OAuthClientOriginChangedEvent;
-import com.orange.mapper.OAuthClientOriginMapper;
+import com.orange.mapper.oauth.OAuthClientOriginMapper;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;

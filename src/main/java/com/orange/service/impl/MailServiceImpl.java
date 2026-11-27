@@ -5,7 +5,7 @@ import com.orange.common.exception.BusinessException;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.util.LogUtil;
 import com.orange.entity.po.SmtpConfig;
-import com.orange.mapper.SmtpConfigMapper;
+import com.orange.mapper.mail.SmtpConfigMapper;
 import com.orange.service.MailService;
 import com.tencentcloudapi.common.Credential;
 import com.tencentcloudapi.common.exception.TencentCloudSDKException;

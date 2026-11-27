@@ -14,7 +14,7 @@ import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.po.TlcPat;
 import com.orange.entity.vo.pat.PatIssueVO;
 import com.orange.entity.vo.pat.PatVO;
-import com.orange.mapper.TlcPatMapper;
+import com.orange.mapper.pat.TlcPatMapper;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.PatPrincipal;
 import org.apache.ibatis.builder.MapperBuilderAssistant;

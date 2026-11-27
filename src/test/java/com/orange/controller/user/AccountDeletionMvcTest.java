@@ -10,7 +10,7 @@ import com.orange.common.util.RedisKeyUtil;
 import com.orange.controller.oauth.OAuthController;
 import com.orange.interceptor.*;
 import com.orange.entity.po.UserInfo;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.AccountDeletionService;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.UserService;

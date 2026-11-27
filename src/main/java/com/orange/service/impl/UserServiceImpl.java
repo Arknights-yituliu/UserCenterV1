@@ -15,7 +15,7 @@ import com.orange.entity.dto.user.UpdateProfileRequest;
 import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.SessionVO;
 import com.orange.entity.vo.UserInfoVO;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.EmailCodeService;
 import com.orange.service.RevokeService;
 import com.orange.service.UserService;

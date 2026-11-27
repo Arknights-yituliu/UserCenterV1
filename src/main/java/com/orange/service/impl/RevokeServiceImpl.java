@@ -1,7 +1,7 @@
 package com.orange.service.impl;
 
 import com.orange.common.util.RedisKeyUtil;
-import com.orange.mapper.OAuthGrantMapper;
+import com.orange.mapper.oauth.OAuthGrantMapper;
 import com.orange.service.RevokeService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;

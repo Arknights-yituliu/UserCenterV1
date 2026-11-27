@@ -14,11 +14,11 @@ import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
-import com.orange.mapper.AkAccountBindingMapper;
-import com.orange.mapper.AkDefaultSourceMapper;
-import com.orange.mapper.AkPlayerInfoMapper;
-import com.orange.mapper.AkAccountBindingExternalMapper;
-import com.orange.mapper.AkOperatorStateMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
+import com.orange.mapper.ak.AkDefaultSourceMapper;
+import com.orange.mapper.ak.AkPlayerInfoMapper;
+import com.orange.mapper.ak.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.service.AkOperatorStateManualService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -64,13 +64,13 @@ class AkAccountServiceImplTest {
     private AkOperatorStateMapper operatorMapper;
 
     @Mock
-    private com.orange.mapper.AkItemDataMapper itemDataMapper;
+    private com.orange.mapper.ak.AkItemDataMapper itemDataMapper;
 
     @Mock
     private AkAccountBindingExternalMapper externalBindingMapper;
 
     @Mock
-    private com.orange.mapper.AkSkinStateMapper skinMapper;
+    private com.orange.mapper.ak.AkSkinStateMapper skinMapper;
 
     @Mock
     private AkOperatorStateManualService manualOperatorService;
@@ -427,7 +427,7 @@ class AkAccountServiceImplTest {
         when(operatorMapper.selectByAkUidAndIds(eq("ak-1"), anyList())).thenReturn(Collections.emptyList());
         AkOperatorSaveExecutor executor = new AkOperatorSaveExecutor(bindingMapper, playerInfoMapper,
                 operatorMapper, itemDataMapper, skinMapper,
-                mock(com.orange.mapper.AkPlayerInfoSnapshotMapper.class));
+                mock(com.orange.mapper.ak.AkPlayerInfoSnapshotMapper.class));
         AkOperatorState state = new AkOperatorState();
         state.setAkUid("ak-1");
         state.setOperatorId("char-1");

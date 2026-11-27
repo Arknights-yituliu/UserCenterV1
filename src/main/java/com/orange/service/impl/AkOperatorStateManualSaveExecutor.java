@@ -2,8 +2,8 @@ package com.orange.service.impl;
 
 import com.orange.entity.po.AkOperatorStateManual;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
-import com.orange.mapper.AkOperatorStateManualMapper;
-import com.orange.mapper.AkAccountBindingExternalMapper;
+import com.orange.mapper.ak.AkOperatorStateManualMapper;
+import com.orange.mapper.ak.AkAccountBindingExternalMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 

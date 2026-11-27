@@ -12,7 +12,7 @@ import com.orange.entity.dto.efpool.EfCharacterPoolRecordDTO;
 import com.orange.entity.dto.efpool.EfCharacterPoolRecordResponseDTO;
 import com.orange.entity.dto.efpool.EfEndfieldUserInfoDTO;
 import com.orange.entity.po.EfCharacterPoolRecord;
-import com.orange.mapper.EfCharacterPoolRecordMapper;
+import com.orange.mapper.ef.EfCharacterPoolRecordMapper;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 

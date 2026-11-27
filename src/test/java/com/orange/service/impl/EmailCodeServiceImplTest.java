@@ -4,7 +4,7 @@ import com.orange.common.config.UserAccentProperties;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.RedisKeyUtil;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.MailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -9,7 +9,7 @@ import com.orange.interceptor.OAuthAuthInterceptor;
 import com.orange.interceptor.PatAuthInterceptor;
 import com.orange.interceptor.UserAuthInterceptor;
 import com.orange.interceptor.WebConfig;
-import com.orange.mapper.TlcPatMapper;
+import com.orange.mapper.pat.TlcPatMapper;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.PatService;
 import com.orange.service.impl.PatServiceImpl;

@@ -5,12 +5,12 @@ import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
-import com.orange.mapper.AkAccountBindingMapper;
-import com.orange.mapper.AkItemDataMapper;
-import com.orange.mapper.AkPlayerInfoMapper;
-import com.orange.mapper.AkPlayerInfoSnapshotMapper;
-import com.orange.mapper.AkOperatorStateMapper;
-import com.orange.mapper.AkSkinStateMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
+import com.orange.mapper.ak.AkItemDataMapper;
+import com.orange.mapper.ak.AkPlayerInfoMapper;
+import com.orange.mapper.ak.AkPlayerInfoSnapshotMapper;
+import com.orange.mapper.ak.AkOperatorStateMapper;
+import com.orange.mapper.ak.AkSkinStateMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 

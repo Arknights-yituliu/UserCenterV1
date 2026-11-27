@@ -3,7 +3,7 @@ package com.orange.interceptor;
 import com.orange.common.context.UserContext;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Configuration;

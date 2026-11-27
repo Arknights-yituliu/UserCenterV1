@@ -17,8 +17,8 @@ import com.orange.entity.po.EfPlayerPoolRecordTask;
 import com.orange.entity.po.EfWeaponPoolRecord;
 import com.orange.entity.vo.efpool.EfPoolRecordAccountVO;
 import com.orange.entity.vo.efpool.EfPoolRecordVO;
-import com.orange.mapper.EfAccountBindingMapper;
-import com.orange.mapper.EfPoolRecordTaskMapper;
+import com.orange.mapper.ef.EfAccountBindingMapper;
+import com.orange.mapper.ef.EfPoolRecordTaskMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 

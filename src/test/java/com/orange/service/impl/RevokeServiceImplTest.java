@@ -1,7 +1,7 @@
 package com.orange.service.impl;
 
 import com.orange.common.util.RedisKeyUtil;
-import com.orange.mapper.OAuthGrantMapper;
+import com.orange.mapper.oauth.OAuthGrantMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -1,7 +1,7 @@
 package com.orange.service.impl;
 
-import com.orange.mapper.AkAccountBindingMapper;
-import com.orange.mapper.AkDefaultSourceMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
+import com.orange.mapper.ak.AkDefaultSourceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

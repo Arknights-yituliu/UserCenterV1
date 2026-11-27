@@ -1,10 +1,10 @@
 package com.orange.service.impl;
 
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
-import com.orange.mapper.AccountDeletionMapper;
-import com.orange.mapper.AkAccountBindingMapper;
-import com.orange.mapper.EfAccountBindingMapper;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.AccountDeletionMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
+import com.orange.mapper.ef.EfAccountBindingMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.AccountDeletionService;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.RevokeService;

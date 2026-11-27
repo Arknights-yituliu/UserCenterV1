@@ -1,6 +1,6 @@
 package com.orange.service;
 
-import com.orange.mapper.OAuthClientOriginMapper;
+import com.orange.mapper.oauth.OAuthClientOriginMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

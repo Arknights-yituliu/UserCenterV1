@@ -7,7 +7,7 @@ import com.orange.common.enums.ResultCode;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.RedisRateLimiter;
 import com.orange.entity.po.UserInfo;
-import com.orange.mapper.UserInfoMapper;
+import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.EmailCodeService;
 import com.orange.service.MailService;
 import org.springframework.beans.factory.annotation.Value;
