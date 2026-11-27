@@ -218,20 +218,21 @@ class EfPlayerDataServiceImplTest {
     }
 
     /**
-     * 保存玩家数据时把客户端上报的服务器展示信息透传给绑定 Mapper
+     * 保存玩家数据时把客户端上报的角色展示信息透传给绑定 Mapper
      */
     @Test
-    void passesServerProfileFieldsToBindingMapper() {
+    void passesProfileFieldsToBindingMapper() {
         allowSaveQuota();
         EfPlayerDataSaveRequest request = saveRequest("official", "官服");
+        request.setNickName("山桜");
 
         service().savePlayerData(UID, request);
 
-        verify(bindingMapper).upsertBinding("role-1", "1", UID, "official", "官服");
+        verify(bindingMapper).upsertBinding("role-1", "1", UID, "official", "官服", "山桜");
     }
 
     /**
-     * 未上报服务器展示信息时传 null，由 Mapper 的 COALESCE 沿用旧值
+     * 未上报角色展示信息时传 null，由 Mapper 的 COALESCE 沿用旧值
      */
     @Test
     void forwardsNullProfileFieldsWhenNotReported() {
@@ -240,7 +241,7 @@ class EfPlayerDataServiceImplTest {
 
         service().savePlayerData(UID, request);
 
-        verify(bindingMapper).upsertBinding(eq("role-1"), eq("1"), eq(UID), isNull(), isNull());
+        verify(bindingMapper).upsertBinding(eq("role-1"), eq("1"), eq(UID), isNull(), isNull(), isNull());
     }
 
     /**

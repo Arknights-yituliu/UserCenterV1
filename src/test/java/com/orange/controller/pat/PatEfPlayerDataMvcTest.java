@@ -69,7 +69,7 @@ class PatEfPlayerDataMvcTest {
     private static final String LEGACY_PAT = "0123456789abcdef".repeat(4);
     private static final String SAVE_BODY = """
             {"roleId":"other-role","serverId":"2","serverType":"official","serverName":"官服",
-             "playerData":{"base":{"level":60},"chars":[{"id":"char-1"}]}}
+             "nickName":"山桜","playerData":{"base":{"level":60},"chars":[{"id":"char-1"}]}}
             """;
 
     private AnnotationConfigWebApplicationContext context;
@@ -267,7 +267,7 @@ class PatEfPlayerDataMvcTest {
                 .andExpect(jsonPath("$.data.roleId").value("other-role"))
                 .andExpect(jsonPath("$.data.serverId").value("2"))
                 .andExpect(jsonPath("$.data.updateTime").isString());
-        verify(bindingMapper).upsertBinding("other-role", "2", UID, "official", "官服");
+        verify(bindingMapper).upsertBinding("other-role", "2", UID, "official", "官服", "山桜");
         verify(bindingMapper, never()).countBinding(anyString(), anyString(), any());
         verify(playerDataMapper).upsertPlayerData(eq("other-role"), eq("2"),
                 eq("{\"base\":{\"level\":60},\"chars\":[{\"id\":\"char-1\"}]}"), any(LocalDateTime.class));
@@ -298,7 +298,7 @@ class PatEfPlayerDataMvcTest {
                         .content(SAVE_BODY.replace("\"roleId\":", "\"uid\":9999,\"roleId\":")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
-        verify(bindingMapper).upsertBinding("other-role", "2", UID, "official", "官服");
+        verify(bindingMapper).upsertBinding("other-role", "2", UID, "official", "官服", "山桜");
         verify(bindingMapper, never()).countBinding(anyString(), anyString(), any());
     }
 
@@ -312,7 +312,7 @@ class PatEfPlayerDataMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.serverId").value(""));
-        verify(bindingMapper).upsertBinding("role-1", "", UID, null, null);
+        verify(bindingMapper).upsertBinding("role-1", "", UID, null, null, null);
         verify(playerDataMapper).upsertPlayerData(eq("role-1"), eq(""), eq("{}"), any(LocalDateTime.class));
     }
 

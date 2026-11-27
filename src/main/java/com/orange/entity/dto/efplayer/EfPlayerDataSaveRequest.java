@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
  * <p>玩家数据整份以 JSON 对象上传，服务端不做拆分，序列化后直接作为文本落库。
  * 目标角色由 {@code roleId} + {@code serverId} 定位，当前用户首次上传该角色时直接建立绑定。</p>
  *
- * <p>{@code serverType / serverName} 是客户端上报的服务器展示信息，均为可选：
+ * <p>{@code serverType / serverName / nickName} 是客户端上报的角色展示信息，均为可选：
  * 未上报（缺省或 null）时沿用绑定关系中的已有值，显式传空串表示清空；首次建立绑定
  * 且未上报时落空串。它们只用于角色列表展示，不参与角色定位与归属校验。</p>
  *
@@ -38,6 +38,10 @@ public class EfPlayerDataSaveRequest {
     /** 服务器名称，可选；取自客户端的服务器信息，最长 64 字符 */
     @Size(max = PROFILE_MAX_LENGTH, message = "serverName长度不能超过64字符")
     private String serverName;
+
+    /** 玩家昵称，可选，最长 64 字符 */
+    @Size(max = PROFILE_MAX_LENGTH, message = "nickName长度不能超过64字符")
+    private String nickName;
 
     /** 玩家数据 JSON 对象，不能为空 */
     @NotNull(message = "playerData不能为空")
@@ -73,6 +77,14 @@ public class EfPlayerDataSaveRequest {
 
     public void setServerName(String serverName) {
         this.serverName = serverName;
+    }
+
+    public String getNickName() {
+        return nickName;
+    }
+
+    public void setNickName(String nickName) {
+        this.nickName = nickName;
     }
 
     public JsonNode getPlayerData() {

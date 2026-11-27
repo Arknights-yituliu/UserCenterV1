@@ -184,7 +184,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
      * 保存终末地玩家数据：校验通过后在一次写事务内建立绑定并覆盖写入 JSON 文本
      *
      * @param uid     用户中心 UID
-     * @param request 保存参数（角色标识 + 可选服务器展示信息 + JSON 玩家数据）
+     * @param request 保存参数（角色标识 + 可选角色展示信息 + JSON 玩家数据）
      * @return 本次写入的角色标识与保存时间
      */
     @Override
@@ -200,7 +200,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
 
         LocalDateTime now = LocalDateTime.now();
         bindingMapper.upsertBinding(roleId, serverId, uid,
-                request.getServerType(), request.getServerName());
+                request.getServerType(), request.getServerName(), request.getNickName());
         playerDataMapper.upsertPlayerData(roleId, serverId, playerData, now);
         return new EfPlayerDataSaveResultVO(roleId, serverId, now);
     }

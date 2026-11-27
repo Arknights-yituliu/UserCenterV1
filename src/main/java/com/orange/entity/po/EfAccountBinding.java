@@ -14,8 +14,8 @@ import java.time.LocalDateTime;
  * （鹰角通行证 UID、玩家昵称、是否已导入寻访记录），以及客户端保存玩家数据时
  * 上报的服务器展示信息（类型、名称）。</p>
  *
- * <p>{@code serverType / serverName} 为可选项：未上报时落空串、后续导入沿用旧值，
- * 不参与唯一键与归属校验；{@code nickName} 由寻访记录导入写入。</p>
+ * <p>保存玩家数据时，{@code serverType / serverName / nickName} 均为可选项，缺省时沿用旧值。
+ * 寻访记录导入也会写入对应绑定行的 {@code nickName}。这些字段只用于列表展示。</p>
  *
  * @author UserCenter
  */

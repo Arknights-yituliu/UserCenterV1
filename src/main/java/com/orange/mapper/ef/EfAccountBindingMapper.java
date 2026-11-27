@@ -13,7 +13,7 @@ import java.util.List;
  * 终末地角色绑定关系 Mapper（ef_account_binding）
  *
  * <p>业务唯一性由 {@code uk_ef_owner (role_id, server_id, owner_uid)} 保证，
- * 首次上传时建立绑定，之后每次上传只刷新最近导入时间。
+ * 首次上传时建立绑定，之后刷新本次上报的展示信息和最近导入时间。
  * 所有写入均要求 user_info 中仍存在绑定用户，防止延迟请求或后台任务重建已注销账户的绑定。</p>
  *
  * @author UserCenter
@@ -24,8 +24,8 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
     /**
      * 建立或刷新玩家数据绑定：写入绑定关系并标记该角色已导入过玩家数据（角色详情）
      *
-     * <p>服务器展示信息为可选项：{@code null} 表示本次未上报，插入时落空串、更新时沿用旧值；
-     * 显式传空串表示清空。这样旧客户端不上报这两个字段也不会抹掉已有服务器信息。
+     * <p>角色展示信息为可选项：{@code null} 表示本次未上报，插入时落空串、更新时沿用旧值；
+     * 显式传空串表示清空。
      * 它们按绑定行冗余存放，只用于角色列表展示，不参与唯一键与归属校验。</p>
      *
      * @param roleId     终末地游戏内角色 UID
@@ -33,23 +33,27 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
      * @param ownerUid   用户中心 UID
      * @param serverType 服务器类型，null 表示本次未上报
      * @param serverName 服务器名称，null 表示本次未上报
+     * @param nickName   玩家昵称，null 表示本次未上报
      * @return 影响行数
      */
     @Insert("INSERT INTO ef_account_binding "
-            + "(role_id, server_id, server_type, server_name, owner_uid, player_data_imported) "
+            + "(role_id, server_id, server_type, server_name, nick_name, owner_uid, player_data_imported) "
             + "SELECT #{roleId}, #{serverId}, "
             + "COALESCE(#{serverType,jdbcType=VARCHAR}, ''), "
             + "COALESCE(#{serverName,jdbcType=VARCHAR}, ''), "
+            + "COALESCE(#{nickName,jdbcType=VARCHAR}, ''), "
             + "#{ownerUid}, 1 FROM user_info WHERE uid = #{ownerUid} "
             + "ON DUPLICATE KEY UPDATE "
             + "server_type = COALESCE(#{serverType,jdbcType=VARCHAR}, server_type), "
             + "server_name = COALESCE(#{serverName,jdbcType=VARCHAR}, server_name), "
+            + "nick_name = COALESCE(#{nickName,jdbcType=VARCHAR}, nick_name), "
             + "player_data_imported = 1, update_time = NOW(3)")
     int upsertBinding(@Param("roleId") String roleId,
                       @Param("serverId") String serverId,
                       @Param("ownerUid") Long ownerUid,
                       @Param("serverType") String serverType,
-                      @Param("serverName") String serverName);
+                      @Param("serverName") String serverName,
+                      @Param("nickName") String nickName);
 
     /**
      * 建立或刷新寻访记录绑定：写入角色档案并标记该角色已导入过寻访记录
