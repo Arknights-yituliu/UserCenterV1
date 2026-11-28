@@ -24,18 +24,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * PAT 干员数据接口，路径 {@code /pat/**}。
+ * 使用个人访问令牌（PAT）读取和上传明日方舟干员数据，接口前缀为 {@code /pat/ak-accounts}。
  *
- * <p>凭证由 {@link com.orange.interceptor.PatAuthInterceptor} 解析。读取时，
- * 目标账号由令牌决定。新令牌用 payload 的 {@code game_uid} 定位账号或手动存档，
- * 业务层核对对应绑定关系。无前缀的旧令牌按「默认来源 →
- * 最近变更」取数，与 OAuth 版不传 {@code akUid} 一致。</p>
+ * <p>{@link com.orange.interceptor.PatAuthInterceptor} 验证令牌后，将用户中心 UID 和授权范围写入
+ * {@link UserContext}，并将包含令牌前缀标记和 payload 的主体写入 {@link PatContext}。
+ * 控制器从这些上下文获取身份与授权信息，再根据接口用途确定目标数据。</p>
  *
- * <p>响应体与 {@code /oauth2/ak-accounts/operators} 完全一致，共用
- * {@link AkAccountService#listOperators(Long, String, String)}，不另立一套取数逻辑。</p>
- *
- * <p>上传与 OAuth 版共用请求体和保存服务，目标账号取自 {@code playerInfo.akUid}，
- * 用户身份始终取自 PAT，首次上传由保存服务建立绑定。</p>
+ * <p>读取和上传分别复用 OAuth 对应接口的数据结构和 {@link AkAccountService} 的业务逻辑。</p>
  *
  * @author UserCenter
  */
@@ -44,7 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/pat/ak-accounts")
 public class PatAkAccountController {
 
-    /** 干员全量读取响应只允许私人缓存，且每次都必须回源校验。 */
+    /** {@code private} 仅允许私人缓存，{@code no-cache} 要求复用缓存前向服务端重新验证。 */
     private static final String OPERATOR_CACHE_CONTROL = "private, no-cache";
 
     private final AkAccountService akAccountService;
@@ -59,32 +54,40 @@ public class PatAkAccountController {
     }
 
     /**
-     * 读取干员数据：账号来源按令牌是否有 {@code tlc_pat_} 前缀分流
+     * 读取目标账号或手动存档的全部已持有干员。PAT 须具备 {@code arknights-data.read} 或覆盖它的授权范围。
      *
-     * <p>带前缀的新令牌取 payload 的 {@code game_uid}。{@code source=manual}
-     * 时读取手动存档，否则读取森空岛账号。读取前校验对应绑定关系。</p>
+     * <ul>
+     *   <li>带 {@code tlc_pat_} 前缀的 PAT 从 payload 读取 {@code game_uid}，去除首尾空白后必须有值。
+     *       {@code source} 精确等于 {@code manual} 时将它作为个人存档 UID，否则将它作为森空岛游戏账号 UID。
+     *       服务按对应来源校验该条目与当前用户的绑定关系。</li>
+     *   <li>无前缀的旧 PAT 由服务选取当前用户可用的默认来源。默认来源未设置或已失效时，
+     *       取最近变更的条目。没有可用来源时返回业务错误。</li>
+     * </ul>
      *
-     * <p>无前缀的旧令牌（迁移进 {@code tlc_pat} 的存量令牌，没有 payload 约定）：不指定账号，
-     * 交给业务层按「用户默认来源 → 最近变更」选择，与 OAuth 版不传 {@code akUid} 完全一致。</p>
+     * <p>接口忽略额外的查询参数，目标由 PAT 的配置或当前用户的默认来源规则确定。</p>
      *
-     * <p>接口不声明任何查询参数：账号完全由 PAT 决定，调用方多传的参数由框架忽略、
-     * 不参与取数。因此不要依赖请求参数指定账号。</p>
-     *
-     * @return 干员全量数据，与 OAuth 版同结构
+     * @return 与 OAuth 读取接口结构相同的结果，包含目标条目 UID 和已持有干员列表。
+     *         条目存在但没有已持有干员时，列表为空
      */
     @Operation(summary = "读取 PAT 对应用户的游戏账号干员数据（PAT）")
     @GetMapping("/operators")
     public ResponseEntity<Result<OperatorListVO>> listOperators() {
+        // PAT 拦截器已验证令牌并写入 scope。这里检查该令牌是否获准读取明日方舟数据。
         UserContext.requireScope(OAuthScope.AK_DATA_READ);
+
+        // 旧 PAT 保留两个 null。服务层用这两个空值进入默认来源分支。
         String targetAkUid = null;
         String source = null;
         PatPrincipal principal = PatContext.require();
         if (principal.isPrefixed()) {
+            // game_uid 缺失或为空白时直接报错，防止服务层把空 UID 当作读取默认来源的请求。
             PatPayload payload = principal.getPayload();
             targetAkUid = PatPayloadUtil.requireGameUid(payload);
             source = (AkAccountSource.MANUAL.matches(payload.getSource())
                     ? AkAccountSource.MANUAL : AkAccountSource.SKLAND).getValue();
         }
+
+        // 服务以 PAT 认证得到的用户中心 UID 校验目标账号或手动存档的绑定关系。
         OperatorListVO data = akAccountService.listOperators(
                 UserContext.requireUid(), targetAkUid, source);
         return ResponseEntity.ok()
@@ -93,18 +96,24 @@ public class PatAkAccountController {
     }
 
     /**
-     * 批量保存角色信息与干员数据，与 OAuth 上传接口保持相同的请求及保存语义。
+     * 批量保存游戏角色信息和干员数据。PAT 须具备 {@code arknights-data.write} 或覆盖它的授权范围。
      *
-     * <p>目标账号取自请求体 {@code playerInfo.akUid}，不使用读取接口的 payload 选账号规则。
-     * 新旧 PAT 均须具备写权限，用户身份不可通过请求参数或请求体覆盖。</p>
+     * <p>Spring 在调用方法前校验请求体，要求包含 {@code playerInfo} 和非空的 {@code operators}。
+     * {@code playerInfo.akUid} 指定目标游戏账号，用户中心 UID 来自已认证的 PAT。
+     * 保存服务按游戏账号限流，并在写入事务中为当前用户建立首次上传的绑定。</p>
      *
-     * @param request 保存参数
-     * @return 新增、更新与未变更数量
+     * <p>干员按本次提交的 ID 新增或更新，未提交的干员记录予以保留。可选的 {@code items} 和
+     * {@code skins} 收到非空数组时分别覆盖物品快照和全量对齐皮肤集合，非空 {@code playerData}
+     * 则原样覆盖角色数据镜像。</p>
+     *
+     * @param request 与 OAuth 上传接口共用的保存请求，包含角色信息、干员列表及可选的物品、皮肤和角色数据镜像
+     * @return 干员记录的新增、更新与未变更数量，三项之和等于本次提交的干员记录数
      */
     @Operation(summary = "批量保存角色信息与干员数据（PAT）")
     @PostMapping("/operators/save")
     public Result<OperatorSaveResultVO> saveOperators(@Valid @RequestBody OperatorSaveRequest request) {
         UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        // 写入只从 PAT 取用户身份，目标游戏账号由保存服务从 playerInfo.akUid 读取。
         return Result.success(akAccountService.saveOperators(UserContext.requireUid(), request));
     }
 }

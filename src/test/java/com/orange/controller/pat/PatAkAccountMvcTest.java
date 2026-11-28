@@ -171,8 +171,7 @@ class PatAkAccountMvcTest {
 
     @Test
     void legacyTokenWithoutPrefixFallsBackToDefaultSource() throws Exception {
-        // 旧令牌是 64 位小写 hex、没有 payload 约定：账号交给业务层按「默认来源 → 最近变更」选择，
-        // 与 OAuth 版不传 akUid 的表现一致
+        // 旧令牌是 64 位小写 hex，由业务层按「默认来源 → 最近变更」选择条目。
         String legacy = "0123456789abcdef".repeat(4);
         when(patService.resolve(legacy)).thenReturn(
                 new PatPrincipal(UID, "this_land_cloud", SCOPE, new PatPayload(), false));
