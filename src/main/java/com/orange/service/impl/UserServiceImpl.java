@@ -39,7 +39,6 @@ import java.util.List;
 public class UserServiceImpl implements UserService {
 
     /** 会话 key 扫描模式 */
-    private static final String TOKEN_PATTERN = "uc:token:*";
 
     private final UserInfoMapper userMapper;
     private final EmailCodeService emailCodeService;
@@ -201,7 +200,8 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<SessionVO> listSessions(Long uid) {
         List<SessionVO> sessions = new ArrayList<>();
-        for (String key : scanKeys(TOKEN_PATTERN)) {
+        String tokenPrefix = RedisKeyUtil.token("");
+        for (String key : scanKeys(tokenPrefix + "*")) {
             String sessionJson = stringRedisTemplate.opsForValue().get(key);
             if (sessionJson == null) {
                 continue;
@@ -210,7 +210,7 @@ public class UserServiceImpl implements UserService {
                 SessionInfo session = objectMapper.readValue(sessionJson, SessionInfo.class);
                 if (session != null && uid.equals(session.getUid())) {
                     SessionVO vo = new SessionVO();
-                    vo.setToken(key.substring(RedisKeyUtil.token("").length()));
+                    vo.setToken(key.substring(tokenPrefix.length()));
                     vo.setClientId(session.getClientId());
                     vo.setLoginTime(session.getCreateTime());
                     sessions.add(vo);

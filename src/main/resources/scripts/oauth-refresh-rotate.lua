@@ -7,13 +7,13 @@
 --   - 家族索引（family:{familyId}）登记同族 access/refresh，重放确认后据此整族吊销。
 --
 -- KEYS:
---   KEYS[1] = 旧 refresh 记录 key（uc:oauth:refresh:{R1}）
---   KEYS[2] = 新 access 记录 key（uc:oauth:access:{newAccess}）
---   KEYS[3] = 新 refresh 记录 key（uc:oauth:refresh:{R2}）
---   KEYS[4] = uid -> OAuth token 反向索引 Set（uc:uid:oauth:{uid}）
---   KEYS[5] = 轮转墓碑 key（uc:oauth:refresh:used:{R1}）
---   KEYS[6] = 宽限期幂等副本 key（uc:oauth:refresh:next:{R1}）
---   KEYS[7] = 令牌家族索引 Set（uc:oauth:family:{familyId}）
+--   KEYS[1] = 旧 refresh 记录 key（tcl:oauth:refresh:{R1}）
+--   KEYS[2] = 新 access 记录 key（tcl:oauth:access:{newAccess}）
+--   KEYS[3] = 新 refresh 记录 key（tcl:oauth:refresh:{R2}）
+--   KEYS[4] = uid -> OAuth token 反向索引 Set（tcl:uid:oauth:{uid}）
+--   KEYS[5] = 轮转墓碑 key（tcl:oauth:refresh:used:{R1}）
+--   KEYS[6] = 宽限期幂等副本 key（tcl:oauth:refresh:next:{R1}）
+--   KEYS[7] = 令牌家族索引 Set（tcl:oauth:family:{familyId}）
 -- ARGV:
 --   ARGV[1]  = Java 已校验过的 R1 原始 JSON（快照，用于并发比对）
 --   ARGV[2]  = 新 access 记录 JSON

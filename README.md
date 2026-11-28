@@ -22,7 +22,7 @@ Orange Auth 是一个面向多站点的统一用户认证与授权服务。它�
 | `/oauth2/**` | OAuth2 授权、令牌、用户信息与直连登录 |
 | `/oauth/config/**` | 通过 OAuth 令牌管理用户配置 |
 
-用户会话支持标准 `Authorization: Bearer <token>` 请求头，也兼容 `TCL-Token` 请求头。Redis 的 14 类短期键使用 `tcl:` 前缀；会话、OAuth 令牌及关联索引继续使用历史 `uc:` 前缀，现有 PAT 的 `tlc:` 命名保留。
+用户会话支持标准 `Authorization: Bearer <token>` 请求头，也兼容 `TCL-Token` 请求头。Redis 的 14 类短期键和 9 类会话、OAuth 令牌及关联键均使用 `tcl:` 前缀。PAT 键使用 `tlc:` 前缀。
 
 ## 技术栈
 

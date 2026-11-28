@@ -28,7 +28,7 @@ class UserAuthInterceptorTest {
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(values);
-        when(values.get("uc:token:existing-session")).thenReturn("{\"uid\":9,\"clientId\":\"original-client\"}");
+        when(values.get("tcl:token:existing-session")).thenReturn("{\"uid\":9,\"clientId\":\"original-client\"}");
         UserAuthInterceptor interceptor = new UserAuthInterceptor(redis, new ObjectMapper());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(header, "existing-session");
@@ -36,7 +36,7 @@ class UserAuthInterceptorTest {
         assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
         assertEquals(9L, UserContext.getUid());
         assertEquals("original-client", UserContext.getClientId());
-        verify(values).get("uc:token:existing-session");
+        verify(values).get("tcl:token:existing-session");
     }
 
     @Test

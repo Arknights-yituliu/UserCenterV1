@@ -33,7 +33,7 @@ import java.util.List;
  * <p>管理面：用户自助签发 / 应用侧凭 refresh_token 签发 / 列表 / 撤销 / 全撤销 +
  * 应用视角列表与吊销；消费面：
  * {@link #resolve(String)} 供 {@code /pat/**} 拦截器解析凭证。两条链路都不写 Redis、
- * 不改 OAuth 认证分派——存量 access_token 与 {@code uc:oauth:*} 键零影响。</p>
+ * 不改 OAuth 认证分派——存量 access_token 与 {@code tcl:oauth:*} 键零影响。</p>
  *
  * <p><strong>全链路明文（业务取舍）</strong>：签发与迁移都把令牌明文原样写入 {@code tlc_pat.token}，
  * 校验与应用侧吊销按明文精确匹配，列表接口回传明文。日志只记 id/uid/name 等元数据，

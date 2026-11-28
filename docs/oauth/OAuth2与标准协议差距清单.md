@@ -58,7 +58,7 @@
 
 #### 3.1.4 资源服务器验证方式：共享 Redis，无 introspection
 
-- **现状**：`resolveAccessToken` 直接读 `uc:oauth:access:{token}` key 判断有效性，`OAuthAuthInterceptor` 依赖该结果。令牌为不透明随机串，非 JWT。
+- **现状**：`resolveAccessToken` 直接读 `tcl:oauth:access:{token}` key 判断有效性，`OAuthAuthInterceptor` 依赖该结果。令牌为不透明随机串，非 JWT。
 - **标准**：RFC 7662 定义 introspection 端点；JWT 方案则用本地验签。标准并未强制资源方必须走 introspection。
 - **影响**：授权服务器与资源服务器必须共享同一 Redis（或同一套部署）；第三方资源方无法独立验证令牌。
 - **优先级**：中（取决于是否有资源服务分离部署诉求）。

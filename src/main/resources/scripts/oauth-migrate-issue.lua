@@ -8,10 +8,10 @@
 --     正常登录产生的授权记录
 --
 -- KEYS:
---   KEYS[1] = 当前迁移凭证映射 key（uc:oauth:migrate:current:{clientId}:{uid}）
---   KEYS[2] = 新 access_token 记录 key（uc:oauth:access:{newAccessToken}）
---   KEYS[3] = 新 refresh_token 记录 key（uc:oauth:refresh:{newRefreshToken}）
---   KEYS[4] = uid -> OAuth token 反向索引 Set（uc:uid:oauth:{uid}）
+--   KEYS[1] = 当前迁移凭证映射 key（tcl:oauth:migrate:current:{clientId}:{uid}）
+--   KEYS[2] = 新 access_token 记录 key（tcl:oauth:access:{newAccessToken}）
+--   KEYS[3] = 新 refresh_token 记录 key（tcl:oauth:refresh:{newRefreshToken}）
+--   KEYS[4] = uid -> OAuth token 反向索引 Set（tcl:uid:oauth:{uid}）
 -- ARGV:
 --   ARGV[1]  = 新 access 记录 JSON
 --   ARGV[2]  = 新 refresh 记录 JSON
@@ -19,7 +19,7 @@
 --   ARGV[4]  = 新 refresh TTL（秒）
 --   ARGV[5]  = 新 access 在反向索引中的成员（access:{newAccessToken}）
 --   ARGV[6]  = 新 refresh 在反向索引中的成员（refresh:{newRefreshToken}）
---   ARGV[7]  = refresh 记录 key 前缀（uc:oauth:refresh:），用于定位待撤销的旧记录
+--   ARGV[7]  = refresh 记录 key 前缀（tcl:oauth:refresh:），用于定位待撤销的旧记录
 --   ARGV[8]  = refresh 反向索引成员前缀（refresh:）
 --   ARGV[9]  = 新 refresh_token 明文（写入映射，供下一轮替换时撤销）
 --   ARGV[10] = 映射 key TTL（秒，与 refresh TTL 一致）

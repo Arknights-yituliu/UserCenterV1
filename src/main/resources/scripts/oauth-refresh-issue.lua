@@ -4,9 +4,9 @@
 -- 不删除、不换发 refresh_token。
 --
 -- KEYS:
---   KEYS[1] = refresh_token 记录 key（uc:oauth:refresh:{token}）
---   KEYS[2] = 新 access_token 记录 key（uc:oauth:access:{newToken}）
---   KEYS[3] = uid -> OAuth token 反向索引 Set（uc:uid:oauth:{uid}）
+--   KEYS[1] = refresh_token 记录 key（tcl:oauth:refresh:{token}）
+--   KEYS[2] = 新 access_token 记录 key（tcl:oauth:access:{newToken}）
+--   KEYS[3] = uid -> OAuth token 反向索引 Set（tcl:uid:oauth:{uid}）
 -- ARGV:
 --   ARGV[1] = Java 已校验过的 refresh 原始 JSON（快照，用于并发比对）
 --   ARGV[2] = 新 access 记录 JSON

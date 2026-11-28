@@ -127,7 +127,7 @@ POST /oauth2/token/from-refresh   # 凭证为 refresh_token（协议域，凭证
 
 ### 5.3 共同行为
 
-- 新 `access_token` 写入 Redis，并登记到该用户的令牌反向索引 `uc:uid:oauth:{uid}`。
+- 新 `access_token` 写入 Redis，并登记到该用户的令牌反向索引 `tcl:uid:oauth:{uid}`。
 - 仅 `/oauth2/token/from-refresh` 路径：若刷新令牌带有 `familyId`（客户端开启了 `rotate_refresh_token`），新令牌**加入该令牌家族**：此后该家族被判定泄露或按应用整体撤回授权时，它会被一并作废。
 - **不消费、不轮转凭证**：`refresh_token` 与登录会话在本调用后依然有效，可重复换取。
 - **不写 `oauth_user_scope`**：本端点只做「换发更小范围的令牌」，不修改用户的授权记录。
@@ -416,7 +416,7 @@ Content-Type: application/json
 
 ### 12.3 共同行为
 
-- **吊销令牌**：从 Redis 删除该 `access_token`（`uc:oauth:access:*`），令牌**立即失效**；同时摘除用户令牌反向索引 `uc:uid:oauth:{uid}` 中的对应成员。
+- **吊销令牌**：从 Redis 删除该 `access_token`（`tcl:oauth:access:*`），令牌**立即失效**；同时摘除用户令牌反向索引 `tcl:uid:oauth:{uid}` 中的对应成员。
 - **删除记录**：从 `oauth_custom_token` 表删除该签发记录，使其从第 10 节列表中消失。
 - **执行顺序**：先删 Redis（吊销即时生效），再删 DB 记录，与按应用整体撤销授权（`POST /user/oauth/grants/revoke`）一致。
 - **幂等**：令牌不存在、已过期（Redis 无 key）或记录不存在时，均返回成功，不报错——避免被用来探测令牌有效性。

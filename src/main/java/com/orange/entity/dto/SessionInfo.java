@@ -3,7 +3,7 @@ package com.orange.entity.dto;
 import java.time.LocalDateTime;
 
 /**
- * 用户会话信息（存 Redis uc:token:{token}）
+ * 用户会话信息（存 Redis tcl:token:{token}）
  *
  * <p>createTime 用于设备列表展示登录时间；删除 Redis key 即踢下线</p>
  *

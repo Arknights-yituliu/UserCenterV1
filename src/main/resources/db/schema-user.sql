@@ -281,7 +281,7 @@ CREATE TABLE IF NOT EXISTS `oauth_custom_token` (
 -- 13. 个人访问令牌表（PAT）
 --
 -- 与 oauth_custom_token 的差异：PAT 是独立凭证类，不属于 OAuth access_token 域，
--- 不能被解析为 access_token，也不写 uc:oauth:* 任何键；消费端由 /pat/** 独立校验。
+-- 不能被解析为 access_token，也不写 tcl:oauth:* 任何键；消费端由 /pat/** 独立校验。
 -- 【业务取舍】全链路明文：token 列保存令牌明文本身（新令牌 72 字符 / 迁移旧令牌 64 位 hex），
 -- 不计算摘要；列表接口也回传明文，便于用户回看与旧令牌无感迁移。
 -- 代价：本表是敏感数据源，必须限制数据库账号权限、开启备份加密、TLS 传输，

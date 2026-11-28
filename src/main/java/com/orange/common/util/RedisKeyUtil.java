@@ -9,8 +9,8 @@ package com.orange.common.util;
  */
 public final class RedisKeyUtil {
 
-    /** 会话 key 前缀：uc:token:{token} */
-    private static final String PREFIX_TOKEN = "uc:token:";
+    /** 会话 key 前缀：tcl:token:{token} */
+    private static final String PREFIX_TOKEN = "tcl:token:";
 
     /** 邮箱验证码 key 前缀：tcl:code:{email} */
     private static final String PREFIX_CODE = "tcl:code:";
@@ -30,20 +30,20 @@ public final class RedisKeyUtil {
     /** OAuth 授权码已使用标记 key 前缀：tcl:oauth:code:used:{code} */
     private static final String PREFIX_OAUTH_CODE_USED = "tcl:oauth:code:used:";
 
-    /** OAuth access_token key 前缀：uc:oauth:access:{token} */
-    private static final String PREFIX_OAUTH_ACCESS = "uc:oauth:access:";
+    /** OAuth access_token key 前缀：tcl:oauth:access:{token} */
+    private static final String PREFIX_OAUTH_ACCESS = "tcl:oauth:access:";
 
-    /** OAuth refresh_token key 前缀：uc:oauth:refresh:{token} */
-    private static final String PREFIX_OAUTH_REFRESH = "uc:oauth:refresh:";
+    /** OAuth refresh_token key 前缀：tcl:oauth:refresh:{token} */
+    private static final String PREFIX_OAUTH_REFRESH = "tcl:oauth:refresh:";
 
-    /** OAuth refresh_token 轮转墓碑 key 前缀：uc:oauth:refresh:used:{token}（值为家族信息，用于识别凭证重放） */
-    private static final String PREFIX_OAUTH_REFRESH_USED = "uc:oauth:refresh:used:";
+    /** OAuth refresh_token 轮转墓碑 key 前缀：tcl:oauth:refresh:used:{token}（值为家族信息，用于识别凭证重放） */
+    private static final String PREFIX_OAUTH_REFRESH_USED = "tcl:oauth:refresh:used:";
 
-    /** OAuth refresh_token 宽限期幂等副本 key 前缀：uc:oauth:refresh:next:{token}（值为换发出的新 refresh_token） */
-    private static final String PREFIX_OAUTH_REFRESH_NEXT = "uc:oauth:refresh:next:";
+    /** OAuth refresh_token 宽限期幂等副本 key 前缀：tcl:oauth:refresh:next:{token}（值为换发出的新 refresh_token） */
+    private static final String PREFIX_OAUTH_REFRESH_NEXT = "tcl:oauth:refresh:next:";
 
-    /** OAuth 令牌家族索引 key 前缀：uc:oauth:family:{familyId}（Set，成员为同族 access/refresh） */
-    private static final String PREFIX_OAUTH_FAMILY = "uc:oauth:family:";
+    /** OAuth 令牌家族索引 key 前缀：tcl:oauth:family:{familyId}（Set，成员为同族 access/refresh） */
+    private static final String PREFIX_OAUTH_FAMILY = "tcl:oauth:family:";
 
     /** OAuth 跨站登录票据 key 前缀：tcl:oauth:ticket:{ticket} */
     private static final String PREFIX_OAUTH_TICKET = "tcl:oauth:ticket:";
@@ -57,11 +57,11 @@ public final class RedisKeyUtil {
     /** OAuth 授权确认单已使用标记 key 前缀：tcl:oauth:consent:used:{pendingId} */
     private static final String PREFIX_OAUTH_CONSENT_USED = "tcl:oauth:consent:used:";
 
-    /** 用户会话反向索引 key 前缀：uc:uid:session:{uid}（Set，成员为会话 token） */
-    private static final String PREFIX_UID_SESSION = "uc:uid:session:";
+    /** 用户会话反向索引 key 前缀：tcl:uid:session:{uid}（Set，成员为会话 token） */
+    private static final String PREFIX_UID_SESSION = "tcl:uid:session:";
 
-    /** 用户 OAuth 令牌反向索引 key 前缀：uc:uid:oauth:{uid}（Set，成员为带类型前缀的令牌） */
-    private static final String PREFIX_UID_OAUTH = "uc:uid:oauth:";
+    /** 用户 OAuth 令牌反向索引 key 前缀：tcl:uid:oauth:{uid}（Set，成员为带类型前缀的令牌） */
+    private static final String PREFIX_UID_OAUTH = "tcl:uid:oauth:";
 
     /** 直连登录发起会话 key 前缀：tcl:oauth:direct:channel:{channel}（前端登录的前置凭证） */
     private static final String PREFIX_DIRECT_CHANNEL = "tcl:oauth:direct:channel:";
@@ -75,8 +75,8 @@ public final class RedisKeyUtil {
     /** 迁移兑换请求防重放 key 前缀：tcl:oauth:migrate:nonce:{nonce} */
     private static final String PREFIX_OAUTH_MIGRATE_NONCE = "tcl:oauth:migrate:nonce:";
 
-    /** 迁移凭证当前映射 key 前缀：uc:oauth:migrate:current:{clientId}:{uid}（值为上一轮迁移签发的 refresh_token） */
-    private static final String PREFIX_OAUTH_MIGRATE_CURRENT = "uc:oauth:migrate:current:";
+    /** 迁移凭证当前映射 key 前缀：tcl:oauth:migrate:current:{clientId}:{uid}（值为上一轮迁移签发的 refresh_token） */
+    private static final String PREFIX_OAUTH_MIGRATE_CURRENT = "tcl:oauth:migrate:current:";
 
     /** 个人访问令牌校验缓存 key 前缀：tlc:pat:{token}（阶段二按需启用） */
     private static final String PREFIX_PAT = "tlc:pat:";

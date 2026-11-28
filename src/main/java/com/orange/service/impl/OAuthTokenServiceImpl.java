@@ -1548,7 +1548,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     /**
      * 把新的授权范围同步到该用户在该应用下已签发的令牌（access_token 与 refresh_token）
      *
-     * <p>令牌以明文作为 Redis key，反向索引 uc:uid:oauth:{uid} 记录了该用户全部令牌，
+     * <p>令牌以明文作为 Redis key，反向索引 tcl:uid:oauth:{uid} 记录了该用户全部令牌，
      * 因此可据此定位并逐个改写记录内的 scope。回写时沿用剩余 TTL，避免变相延长授权有效期。</p>
      *
      * @param uid      用户 uid

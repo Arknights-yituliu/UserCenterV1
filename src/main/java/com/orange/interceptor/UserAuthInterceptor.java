@@ -20,7 +20,7 @@ import java.io.IOException;
  * 用户认证拦截器（仅处理用户会话，OAuth 令牌由 {@link OAuthAuthInterceptor} 单独负责）
  *
  * <p>校验请求携带的用户会话凭证（Authorization: Bearer {token} 或 TCL-Token（兼容 UC-Token）），
- * 实时查询 Redis 会话（uc:token:*），保证"踢下线"立即生效；
+ * 实时查询 Redis 会话（tcl:token:*），保证"踢下线"立即生效；
  * 通过后将 uid 与来源 client_id 写入 {@link UserContext}。</p>
  *
  * @author UserCenter

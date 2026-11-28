@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * 个人访问令牌实体（tlc_pat）
  *
  * <p>PAT 是与 OAuth access_token 并列的独立凭证类：不进 {@code /oauth2/**} 的令牌解析链路，
- * 不写 {@code uc:oauth:*} 任何键，消费端由 {@code /pat/**} 独立校验。</p>
+ * 不写 {@code tcl:oauth:*} 任何键，消费端由 {@code /pat/**} 独立校验。</p>
  *
  * <p><strong>全链路明文（业务取舍）</strong>：{@code token} 直接保存令牌明文，不计算摘要；
  * 新签发的 72 字符令牌与迁移进来的 64 位 hex 旧令牌都原样入库，列表接口也回传明文。
