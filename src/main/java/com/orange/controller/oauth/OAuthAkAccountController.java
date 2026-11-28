@@ -2,6 +2,8 @@ package com.orange.controller.oauth;
 
 import com.orange.common.context.UserContext;
 import com.orange.common.enums.OAuthScope;
+import com.orange.common.enums.ResultCode;
+import com.orange.common.exception.BusinessException;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
@@ -18,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,18 +69,24 @@ public class OAuthAkAccountController {
     }
 
     /**
-     * 全量读取干员数据：数据来源可由 source 显式指定，不传 akUid 时按用户设置的默认来源读取。
+     * 按指定账号或个人存档全量读取干员数据。
      *
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据为个人存档 UID，不传则取默认来源
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入
+     * @param akUid  必填，森空岛来源传游戏账号 UID，手动来源传完整的个人存档 UID
+     * @param source 必填，{@code manual} 表示手动版，{@code skland} 表示森空岛自动导入
      * @return 干员全量数据
      */
     @Operation(summary = "全量读取干员数据（OAuth）")
     @GetMapping("/operators")
     public ResponseEntity<Result<OperatorListVO>> listOperators(
-            @RequestParam(value = "akUid", required = false) String akUid,
-            @RequestParam(value = "source", required = false) String source) {
+            @RequestParam("akUid") String akUid,
+            @RequestParam("source") String source) {
         UserContext.requireScope(OAuthScope.AK_DATA_READ);
+        if (!StringUtils.hasText(akUid)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "akUid 不能为空");
+        }
+        if (!StringUtils.hasText(source)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 不能为空");
+        }
         OperatorListVO data = akAccountService.listOperators(UserContext.requireUid(), akUid, source);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
@@ -85,7 +94,7 @@ public class OAuthAkAccountController {
     }
 
     /**
-     * 设置当前 OAuth 用户的默认数据来源：读取干员数据不传 akUid 时返回该条目。
+     * 设置当前 OAuth 用户的默认数据来源，供账号列表优先展示。
      *
      * @param request 设置参数（source + 对应来源的 akUid）
      * @return 操作结果

@@ -6,11 +6,13 @@ import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateManualService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -19,13 +21,15 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -84,8 +88,48 @@ class OAuthGameDataControllerTest {
 
     @Test
     void userAndOauthOperatorReadRoutesUseAkUidQueryParameter() throws NoSuchMethodException {
-        assertAccountRoutes(AkAccountController.class);
-        assertAccountRoutes(OAuthAkAccountController.class);
+        assertAccountRoutes(AkAccountController.class, false);
+        assertAccountRoutes(OAuthAkAccountController.class, true);
+    }
+
+    @Test
+    void oauthOperatorReadRejectsMissingAndBlankQueryParameters() throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var manual = mock(AkOperatorStateManualService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new OAuthAkAccountController(accounts, manual))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(7L);
+        UserContext.setScope("arknights-data.read");
+        String path = "/oauth2/ak-accounts/operators";
+
+        mvc.perform(get(path).param("source", "manual"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002));
+        mvc.perform(get(path).param("akUid", "12345"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002));
+        mvc.perform(get(path).param("akUid", "").param("source", "manual"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002));
+        mvc.perform(get(path).param("akUid", "12345").param("source", "  "))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002));
+
+        verify(accounts, never()).listOperators(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"12345,skland", "7_1,manual"})
+    void oauthOperatorReadUsesExplicitAccountAndSource(String akUid, String source) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var manual = mock(AkOperatorStateManualService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new OAuthAkAccountController(accounts, manual))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(7L);
+        UserContext.setScope("arknights-data.read");
+        when(accounts.listOperators(7L, akUid, source)).thenReturn(new OperatorListVO(akUid, List.of()));
+
+        mvc.perform(get("/oauth2/ak-accounts/operators").param("akUid", akUid).param("source", source))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.akUid").value(akUid));
+        verify(accounts).listOperators(7L, akUid, source);
     }
 
     @ParameterizedTest
@@ -128,7 +172,7 @@ class OAuthGameDataControllerTest {
         verify(manual).deleteProfile(7L, "7_1");
     }
 
-    private void assertAccountRoutes(Class<?> controllerClass) throws NoSuchMethodException {
+    private void assertAccountRoutes(Class<?> controllerClass, boolean queryParametersRequired) throws NoSuchMethodException {
         Method read = controllerClass.getDeclaredMethod("listOperators", String.class, String.class);
         Method save = controllerClass.getDeclaredMethod("saveOperators", OperatorSaveRequest.class);
         Method manualSave = controllerClass.getDeclaredMethod("saveManualOperators", OperatorStateManualSaveRequest.class);
@@ -138,7 +182,7 @@ class OAuthGameDataControllerTest {
         assertEquals("/manual-operators/save", manualSave.getAnnotation(PostMapping.class).value()[0]);
         assertEquals("akUid", read.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("source", read.getParameters()[1].getAnnotation(RequestParam.class).value());
-        // 来源参数可空：指定账号并省略来源时读取森空岛
-        assertFalse(read.getParameters()[1].getAnnotation(RequestParam.class).required());
+        assertEquals(queryParametersRequired, read.getParameters()[0].getAnnotation(RequestParam.class).required());
+        assertEquals(queryParametersRequired, read.getParameters()[1].getAnnotation(RequestParam.class).required());
     }
 }

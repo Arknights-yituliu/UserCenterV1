@@ -12,6 +12,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -87,6 +88,17 @@ public class AkAccountExceptionHandler {
     @ExceptionHandler(BindException.class)
     public Result<Void> handleBindException(BindException e) {
         return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), firstFieldMessage(e));
+    }
+
+    /**
+     * 处理缺失的必填查询参数。
+     *
+     * @param e 缺失查询参数异常
+     * @return HTTP 200 + 业务码 10002
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public Result<Void> handleMissingRequestParameter(MissingServletRequestParameterException e) {
+        return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), e.getParameterName() + " 不能为空");
     }
 
     /**

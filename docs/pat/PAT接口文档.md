@@ -286,7 +286,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | --- | --- |
 | 新令牌，`payload.source=manual` | 用 `payload.game_uid` 读取指定手动存档，每次校验对应的绑定归属 |
 | 其他新令牌（带 `tlc_pat_`） | 用 `payload.game_uid` 读取森空岛账号并校验绑定，未绑定返回 `80008` |
-| 旧令牌（无前缀 64 位 hex） | 不指定账号，按「用户默认来源 → 最近变更」取数，等价于 OAuth 版不传 `akUid` |
+| 旧令牌（无前缀 64 位 hex） | 按「用户默认来源 → 最近变更」取数 |
 
 签发手动存档只读 PAT 时，显式填写 `scope=arknights-data.read`，例如 `"payload": {"game_uid": "12345_1", "source": "manual"}`。权限范围仍按签发接口的原规则处理。
 
@@ -295,7 +295,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | 维度 | `GET /oauth2/ak-accounts/operators` | `GET /pat/ak-accounts/operators` |
 | --- | --- | --- |
 | 凭证 | access_token（Redis，默认 2 小时） | PAT（库内明文，签发时定有效期） |
-| 目标账号 | 请求参数 `akUid` + 可选 `source` | 令牌自身决定，接口不声明查询参数（多余参数被忽略） |
+| 目标账号 | 必填查询参数 `akUid` 和 `source` | 令牌自身决定，接口不声明查询参数（多余参数被忽略） |
 | 响应结构 | `OperatorListVO` | 完全一致 |
 | 缓存头 | `private, no-cache` | 完全一致 |
 

@@ -120,7 +120,7 @@ HTTP `200`：
 | `source` | string | 数据来源：`skland` 森空岛自动导入，`manual` 用户手动上传 |
 | `origin` | string | 建档来源，个人存档默认为 `manual`，可为第三方平台标识 |
 | `note` | string / null | 个人存档备注，未填写时为 `null` |
-| `defaultFlag` | boolean | 是否为用户设置的默认数据来源；读取干员数据不传 `akUid` 时默认返回该条目 |
+| `defaultFlag` | boolean | 是否为用户设置的默认数据来源，默认条目排在列表首位 |
 | `createTime` | string / null | 森空岛为绑定关系创建时间；个人存档为建档时间 |
 | `updateTime` | string | 森空岛为该账号最近一次导入时间；手动版为最近一次保存时间 |
 | `channelName` | string | 渠道名称（如官服、B服），取自森空岛绑定列表；手动上传条目固定为空串 |
@@ -129,7 +129,7 @@ HTTP `200`：
 
 > 空串表示「尚未获取」，不代表昵称或渠道为空。存量账号在升级后首次上报之前会一直是空串（服务端不补拉历史数据），调用方请按「未知」兜底展示，例如回退显示 `akUid` 或「未获取到昵称」。
 
-无森空岛绑定且无个人存档时 `data` 为 `[]`。个人存档创建后即在列表出现；绑定关系存在但角色信息缺失的账号不会出现在结果中（绑定关系本身仍保留）。调用方需通过 `source` 区分条目：`manual` 条目的干员数据应通过手动版读取接口获取，不能当作游戏账号 `akUid` 使用。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
+无森空岛绑定且无个人存档时 `data` 为 `[]`。个人存档创建后即在列表出现；绑定关系存在但角色信息缺失的账号不会出现在结果中（绑定关系本身仍保留）。读取干员数据时传入所选条目的 `akUid` 和 `source`。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
 
 ### 2.2 失败响应
 
@@ -146,7 +146,7 @@ Authorization: Bearer <access_token>
 Content-Type: application/json
 ```
 
-需要 `arknights-data.write`。设置读取干员数据不传 `akUid` 时默认返回的条目。每个用户只保留一条默认偏好，重复设置直接覆盖。
+需要 `arknights-data.write`。设置账号列表优先展示的条目。每个用户只保留一条默认偏好，重复设置直接覆盖。
 
 ```json
 {
@@ -164,7 +164,7 @@ Content-Type: application/json
 
 - `source=skland` 要求 `akUid` 为当前令牌用户已绑定的游戏账号；
 - `source=manual` 要求 `akUid` 为本人已创建的完整存档 UID；
-- 设置成功后，该条目在 [2. 游戏账号](#2-游戏账号) 中 `defaultFlag=true` 并排在最前；[3. 干员数据](#3-干员数据) 不传 `akUid` 时返回该条目。
+- 设置成功后，该条目在账号列表中 `defaultFlag=true` 并排在最前。读取该条目的干员数据时，传入它的 `akUid` 和 `source`。[游戏账号](#2-游戏账号) · [干员数据](#3-干员数据)
 
 成功响应：
 
@@ -200,7 +200,7 @@ Authorization: Bearer <access_token>
 解绑语义：
 
 - 删除当前令牌用户与该账号的绑定关系；
-- 若用户默认来源恰好是该账号，同时清除默认偏好，之后不传 `akUid` 读取会回退到最近变更的条目；
+- 若用户默认来源恰好是该账号，同时清除默认偏好，账号列表恢复按最近变更时间倒序排列；
 - `ak_player_info`、`ak_operator_state`、`ak_item_data` 按 `ak_uid` 由所有绑定用户共享，**解绑不删除这些数据**，其他绑定用户与后续重新导入均不受影响；
 - 解绑后当前令牌用户无法再读取该账号的数据，重新导入会重新建立绑定；
 - 手动修改版数据（`source=manual`）不涉及账号绑定，不受本接口影响。
@@ -224,16 +224,15 @@ Authorization: Bearer <access_token>
 
 需要 `arknights-data.read`。返回该数据条目中已持有（`owned=1`）的干员数据，星级筛选由调用方完成。`owned=0` 的记录仍会保存，但不出现在读取结果中。数据来源由 `source` 决定：
 
-- 省略 `akUid`：返回用户设置的默认来源（`defaultFlag=true` 的条目）；未设置或默认来源已失效时取最近变更的条目。此时不能同时传 `source`；
-- 自动导入数据（`source=skland`，或指定 `akUid` 并省略 `source`）：`akUid` 必须是当前令牌用户名下的游戏账号；
-- 手动修改版（`source=manual`）：`akUid` 传列表中所选个人存档的完整 UID，读取该存档，不校验游戏账号绑定关系。
+- 自动导入数据（`source=skland`）要求 `akUid` 为当前令牌用户已绑定的游戏账号 UID。
+- 手动修改版（`source=manual`）要求 `akUid` 为当前令牌用户的完整个人存档 UID。
 
 ### 3.1 查询参数
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `akUid` | string | 否 | 数据条目 UID：自动数据为游戏账号 UID，手动数据为完整存档 UID，两者最长 32 个字符；省略时返回默认来源 |
-| `source` | string | 否 | 数据来源：`manual` 手动修改版、`skland` 森空岛自动导入；指定账号并省略时读取森空岛，省略 `akUid` 时必须为空 |
+| `akUid` | string | 是 | 数据条目 UID。自动数据传游戏账号 UID，手动数据传完整存档 UID |
+| `source` | string | 是 | `manual` 为手动修改版，`skland` 为森空岛自动导入 |
 
 ### 3.2 成功响应
 
@@ -292,7 +291,7 @@ HTTP `200`，并携带响应头 `Cache-Control: private, no-cache`：
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `arknights-data.read`，或该游戏账号不在当前用户名下 |
-| `200` | `10002` | `akUid` 格式非法、未传 `akUid` 时又指定了 `source`，或当前用户没有任何可用的数据来源 |
+| `200` | `10002` | `akUid` 或 `source` 缺失或空白、`akUid` 格式非法、`source` 不受支持，或本人存档不存在 |
 
 查询他人账号与查询不存在的账号返回同一个 `80008`，服务端不区分、不暴露账号是否存在。
 

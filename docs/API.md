@@ -180,7 +180,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号 + 手动上传，含来源标识）。 |
-| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据：`akUid` 必填，`source` 可选（`manual` / `skland`），不传时按 `akUid` 是否等于当前令牌用户 UID 自动识别手动条目。响应仅允许私人缓存且每次回源校验。 |
+| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，`source` 支持 `manual` 和 `skland`。缺失或空白返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
 | `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 批量保存角色信息、干员数据与物品存量，目标账号取自请求体 playerInfo.akUid。 |
 | `/oauth2/ak-accounts/manual-operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 保存当前令牌用户本人的手动修改版干员数据，有则比较更新，无则新增。 |
 
