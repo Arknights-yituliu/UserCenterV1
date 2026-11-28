@@ -1,91 +1,100 @@
-# UC 前缀现状清单
+﻿# UC 前缀现状清单
 
-核对日期：2026-11-21。当前后端仍识别或读写 **12 项** UC 名称：**2 个 HTTP 请求头、1 个请求参数、9 类 Redis 键**。另有 **2 个浏览器侧名称**见于接入文档。按后端和接入文档合计是 **14 项**，其中浏览器侧实现不在本仓库，无法据此确认外部前端的实际读写。
+核对日期为 2026-11-29。当前后端保留 **3 个 UC 兼容名**。前端令牌已使用 `TCL_ACCESS_TOKEN`，旧键 `UC_ACCESS_TOKEN` 用于迁移和清理。PKCE 指南仍使用 `uc.oauth.pkce`。`RedisKeyUtil` 定义的 **23 个 Redis 键前缀**均为 `tcl:`。
 
-计数按不同的接口名称或 Redis 键模板去重。同一名称在调用方、注释、Lua、测试、文档中的重复引用只计一次。范围覆盖当前工作树的 Java、SQL、Lua、构建文件、测试、项目规则、README、接入文档及归档。YAML 只核对 `application-test.yml`。本地历史方案另列，未检查线上 Redis、外部客户端、构建产物、日志或凭据文件。
+扫描范围为当前工作树中实际存在的 Git 跟踪文件和未忽略的未跟踪文件。本清单自身、Git 历史及其他环境配置不计入扫描。YAML 仅扫描 `application-test.yml`。浏览器侧另核对了本地检出的 `frontend-v2-plus` 令牌实现和 `user-center-frontend-v1` 接入指南。
 
-## 一、文档中的 UC
+## 后端仍接受的兼容名（3 项）
 
-### 接入文档中的浏览器名称（2 项）
+令牌解析优先使用 `Authorization: Bearer`。同一项的新旧名称同时提供且非空值不一致时返回 `10001`。
 
-| 名称 | 所在流程 | 仓库内证据 |
+| 名称 | 原文截取 | 文件位置 |
 | --- | --- | --- |
-| `UC_ACCESS_TOKEN` | 游戏数据接入。文档描述前端本地缺少此令牌时，调用 BackEndV3 兑换接口。 | [OAuth 游戏数据接口文档](oauth/OAuth游戏数据接口文档.md) 第 42 行 |
-| `uc.oauth.pkce` | 无后端 Web 应用发起 OAuth 授权时，示例用作 `sessionStorage` 的键，保存 PKCE 在途状态。 | [无后端 Web 应用 OAuth2 接入文档](oauth/无后端Web应用OAuth2接入文档.md) 第 82 行 |
+| `UC-Token` | `request.getHeader("UC-Token"), "TCL-Token / UC-Token");` | [RequestUtil.java:53](../src/main/java/com/orange/common/util/RequestUtil.java#L53) |
+| `UC-Client-Id` | `request.getHeader("UC-Client-Id"), "TCL-Client-Id / UC-Client-Id");` | [RequestUtil.java:59](../src/main/java/com/orange/common/util/RequestUtil.java#L59) |
+| `uc_ticket` | `request.getParameter("uc_ticket"), "tcl_ticket / uc_ticket");` | [RequestUtil.java:65](../src/main/java/com/orange/common/util/RequestUtil.java#L65) |
 
-### 接口说明、命名规则与历史资料
+## 浏览器存储键
 
-| 来源 | 名称及判断 |
-| --- | --- |
-| 接口说明 | `uc_token` 出现在令牌直签文档第 53、82 行，用于说明请求体无需传这个参数。现有请求解析代码中没有同名字段。[原文](oauth/OAuth令牌直签接口文档.md) |
-| 历史 Redis 名称 | 14 类短期键已切到 `tcl:`。历史 `uc:` 后缀包括 `code:`、`login:fail:`、`lock:`、`rate:`、`oauth:code:`、`oauth:code:used:`、`oauth:ticket:`、`oauth:ticket:used:`、`oauth:consent:`、`oauth:consent:used:`、`oauth:direct:channel:`、`oauth:direct:ticket:`、`oauth:direct:used:`、`oauth:migrate:nonce:`。 |
-| 历史替换文档与现行规则 | Git 历史中的两份替换文档（当前工作树已删除）记录过旧示例名 `UC_BASE_URL`、`UC_SESSION_TOKEN`、`<uc-host>`、旧局部变量 `ucToken`、`ucTicket` 及旧 Redis 名称。根目录 `AGENTS.md` 记录了 9 类保留键的命名约定。历史路径为 `docs/UC缩写替换为TCL清单.md` 和 `docs/UC缩写替换代码明细.md`。[项目规则](../AGENTS.md) |
-| 本机 Git 忽略的历史材料 | `.yama/账户邮箱密码登录方式接入文档.md` 第 56 行有 `UC-App-Id`。其他本地方案还提到 `UC-Access-Token`、`UC-Service-Token`、`UC-Token-Expires-In`、`UC-Token-Scope`、`UC_OAUTH_MIGRATE_VERIFY_KEYS`、`uc_oauth_state`、`uc_oauth_verifier`、`ucBaseUrl`、`ucSessionToken`、`UcMigrateClient`、`UcTokenIntrospector` 和 `uc-test.vue` 等名称。它们可解释全盘搜索结果，当前仓库的后端实现未定义这些名称。 |
-
-### 文档位置
-
-README 和接口文档也会引用后端的兼容名称与 Redis 键。例如，`UC-Token` 同时出现在接口说明和请求解析代码中，按一个名称计数。下表列出相关文档，本清单自身不参与统计。
-
-| 目录 | 文件 |
-| --- | --- |
-| 根目录 | [README.md](../README.md) |
-| docs | [API.md](API.md) |
-| docs/archive | [PAT改造方案-最终版.md](archive/PAT改造方案-最终版.md)、[PAT落地核对报告.md](archive/PAT落地核对报告.md)、[PAT消费端接口设计.md](archive/PAT消费端接口设计.md) |
-| docs/oauth | [无后端Web应用OAuth2接入文档.md](oauth/无后端Web应用OAuth2接入文档.md)、[OAuth2客户端管理文档.md](oauth/OAuth2客户端管理文档.md)、[OAuth2与标准协议差距清单.md](oauth/OAuth2与标准协议差距清单.md)、[OAuth令牌直签接口文档.md](oauth/OAuth令牌直签接口文档.md)、[OAuth用户资料接口文档.md](oauth/OAuth用户资料接口文档.md)、[OAuth游戏数据接口文档.md](oauth/OAuth游戏数据接口文档.md) |
-| docs/pat | [PAT接口文档.md](pat/PAT接口文档.md)、[PAT整体架构.md](pat/PAT整体架构.md) |
-| docs/user | [认证接口文档.md](user/认证接口文档.md)、[用户排班表接口文档.md](user/用户排班表接口文档.md)、[用户配置接口文档.md](user/用户配置接口文档.md)、[用户授权权限管理接口文档.md](user/用户授权权限管理接口文档.md)、[用户授权应用管理接口文档.md](user/用户授权应用管理接口文档.md)、[用户游戏数据接口文档.md](user/用户游戏数据接口文档.md)、[账户注销接口文档.md](user/账户注销接口文档.md)、[终末地玩家数据接口文档.md](user/终末地玩家数据接口文档.md)、[终末地寻访记录接口文档.md](user/终末地寻访记录接口文档.md) |
-
-## 二、代码中的 UC
-
-### 后端接口兼容名（3 项）
-
-| 旧名称 | 现用名称 | 后端使用位置与行为 |
+| 名称 | 原文截取 | 文件位置 |
 | --- | --- | --- |
-| `UC-Token` | `TCL-Token` | 用户会话、OAuth 和 PAT 拦截器共用令牌解析逻辑；退出登录、OAuth 登录用户解析也会调用。优先取 `Authorization: Bearer`，否则读取新旧自定义头。各入口仍按各自规则校验令牌。 |
-| `UC-Client-Id` | `TCL-Client-Id` | 主站注册和登录读取来源客户端 ID，写入新会话。两种头都缺失或为空时，接口返回 `10001`。 |
-| `uc_ticket` | `tcl_ticket` | OAuth 跨站登录兼容的查询或表单参数。授权流程用它解析登录身份，接收旧参数名时仍从 `tcl:` 票据键取值。 |
+| `TCL_ACCESS_TOKEN` | 前端将令牌存入本地 `TCL_ACCESS_TOKEN`，可迁移旧缓存。 | [docs/oauth/OAuth游戏数据接口文档.md:42](oauth/OAuth游戏数据接口文档.md#L42)、`frontend-v2-plus/src/utils/user/tclToken.js:14` |
+| `UC_ACCESS_TOKEN` | `const LEGACY_TOKEN_KEY = "UC_ACCESS_TOKEN";` | `frontend-v2-plus/src/utils/user/tclToken.js:17` |
+| `uc.oauth.pkce` | `sessionStorage.setItem("uc.oauth.pkce", JSON.stringify({` | [docs/oauth/无后端Web应用OAuth2接入文档.md:82](oauth/无后端Web应用OAuth2接入文档.md#L82)、`user-center-frontend-v1/src/pages/account/oauth-web-guide.vue:179`、`user-center-frontend-v1/src/classic-pages/account/oauth-web-guide.vue:179` |
 
-同一项进入新旧名兼容解析时，值会先去除首尾空白。两者均非空且不同，返回 `10001`；只有旧名有值时仍可使用。[兼容解析](../src/main/java/com/orange/common/util/RequestUtil.java) · [注册与登录](../src/main/java/com/orange/controller/user/AuthController.java) · [OAuth 授权入口](../src/main/java/com/orange/controller/oauth/OAuthController.java) · [票据兼容测试](../src/test/java/com/orange/service/impl/OAuthTokenServiceImplTest.java)
+## 接口文档中的兼容说明
 
-### 后端 Redis 键（9 类）
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `UC-Token`、`UC-Client-Id`、`uc_ticket` | 示例统一使用 `TCL-Token`、`TCL-Client-Id`、`tcl_ticket`；对应入口仍接受旧名称 `UC-Token`、`UC-Client-Id`、`uc_ticket`。 | [README.md:3](../README.md#L3)<br>[docs/API.md:3](API.md#L3)<br>[docs/oauth/OAuth2客户端管理文档.md:3](oauth/OAuth2客户端管理文档.md#L3)、[docs/oauth/OAuth2与标准协议差距清单.md:3](oauth/OAuth2与标准协议差距清单.md#L3)、[docs/oauth/OAuth令牌直签接口文档.md:3](oauth/OAuth令牌直签接口文档.md#L3)、[docs/oauth/OAuth用户资料接口文档.md:3](oauth/OAuth用户资料接口文档.md#L3)<br>[docs/pat/PAT接口文档.md:3](pat/PAT接口文档.md#L3)<br>[docs/user/认证接口文档.md:3](user/认证接口文档.md#L3)、[docs/user/用户排班表接口文档.md:3](user/用户排班表接口文档.md#L3)、[docs/user/用户配置接口文档.md:3](user/用户配置接口文档.md#L3)、[docs/user/用户授权权限管理接口文档.md:3](user/用户授权权限管理接口文档.md#L3)、[docs/user/用户授权应用管理接口文档.md:3](user/用户授权应用管理接口文档.md#L3)、[docs/user/用户游戏数据接口文档.md:3](user/用户游戏数据接口文档.md#L3)、[docs/user/终末地玩家数据接口文档.md:3](user/终末地玩家数据接口文档.md#L3)、[docs/user/终末地寻访记录接口文档.md:3](user/终末地寻访记录接口文档.md#L3) |
+| `UC-Token` | 两个接口也支持 `TCL-Token`（兼容 `UC-Token`）。 | [docs/user/账户注销接口文档.md:24](user/账户注销接口文档.md#L24) |
+| `uc_token` | **不需要也不接受** `uc_token` 参数 | [docs/oauth/OAuth令牌直签接口文档.md:82](oauth/OAuth令牌直签接口文档.md#L82) |
 
-| 键模板 | 用途 |
-| --- | --- |
-| `uc:token:{token}` | 主站会话，按 token 查询 UID、来源客户端和创建时间。 |
-| `uc:uid:session:{uid}` | 用户名下的主站会话集合，用于批量踢下线。 |
-| `uc:oauth:access:{token}` | OAuth access token 记录。 |
-| `uc:oauth:refresh:{token}` | OAuth refresh token 记录。 |
-| `uc:uid:oauth:{uid}` | 用户名下的 OAuth access 和 refresh token 集合。 |
-| `uc:oauth:family:{familyId}` | 同一令牌家族的成员集合，用于整族吊销。 |
-| `uc:oauth:refresh:used:{oldToken}` | 旧 refresh token 的轮转记录，用于识别重放。 |
-| `uc:oauth:refresh:next:{oldToken}` | 保存换发出的 refresh token，供宽限期内重试取回。 |
-| `uc:oauth:migrate:current:{clientId}:{uid}` | 按客户端和用户定位上一轮迁移签发的 refresh token，重复兑换时撤销旧凭证。 |
+## 后端注释与提示
 
-`GET /user/sessions` 中写死的扫描模式 `uc:token:*` 对应第一行。Lua 脚本中的键名说明、SQL 的 PAT 注释也都指向已有键族。[统一键定义](../src/main/java/com/orange/common/util/RedisKeyUtil.java) · [会话扫描](../src/main/java/com/orange/service/impl/UserServiceImpl.java) · [刷新轮转脚本](../src/main/resources/scripts/oauth-refresh-rotate.lua) · [迁移兑换脚本](../src/main/resources/scripts/oauth-migrate-issue.lua)
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `UC-Token` | `TCL-Token（兼容 UC-Token）` | [RequestUtil.java:42](../src/main/java/com/orange/common/util/RequestUtil.java#L42)<br>[OAuthController.java:44](../src/main/java/com/orange/controller/oauth/OAuthController.java#L44)、[OAuthController.java:136](../src/main/java/com/orange/controller/oauth/OAuthController.java#L136)、[OAuthController.java:151](../src/main/java/com/orange/controller/oauth/OAuthController.java#L151)、[OAuthController.java:174](../src/main/java/com/orange/controller/oauth/OAuthController.java#L174)<br>[AuthController.java:75](../src/main/java/com/orange/controller/user/AuthController.java#L75)<br>[UserAuthInterceptor.java:22](../src/main/java/com/orange/interceptor/UserAuthInterceptor.java#L22)、[UserAuthInterceptor.java:97](../src/main/java/com/orange/interceptor/UserAuthInterceptor.java#L97)<br>[OAuthTokenServiceImpl.java:154](../src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java#L154)、[OAuthTokenServiceImpl.java:206](../src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java#L206)<br>[OAuthTokenService.java:41](../src/main/java/com/orange/service/OAuthTokenService.java#L41) |
+| `UC-Client-Id` | `/** 解析来源客户端标识，兼容旧 UC-Client-Id 请求头。 */` | [RequestUtil.java:56](../src/main/java/com/orange/common/util/RequestUtil.java#L56) |
+| `UC-Client-Id` | `{@code TCL-Client-Id}（兼容 {@code UC-Client-Id}）` | [AuthController.java:77](../src/main/java/com/orange/controller/user/AuthController.java#L77)、[AuthServiceImpl.java:692](../src/main/java/com/orange/service/impl/AuthServiceImpl.java#L692) |
+| `UC-Client-Id` | `throw new BusinessException(ResultCode.PARAM_ERROR, "缺少来源客户端标识（TCL-Client-Id，兼容 UC-Client-Id）");` | [AuthServiceImpl.java:704](../src/main/java/com/orange/service/impl/AuthServiceImpl.java#L704) |
+| `uc_ticket` | `/** 解析跨站登录票据，兼容旧 uc_ticket 查询/表单参数。 */` | [RequestUtil.java:62](../src/main/java/com/orange/common/util/RequestUtil.java#L62) |
+| `uc_ticket` | `tcl_ticket（兼容 uc_ticket）` | [OAuthController.java:114](../src/main/java/com/orange/controller/oauth/OAuthController.java#L114)、[OAuthController.java:203](../src/main/java/com/orange/controller/oauth/OAuthController.java#L203)、[OAuthTokenServiceImpl.java:141](../src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java#L141)、[OAuthTokenServiceImpl.java:264](../src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java#L264) |
 
-### 测试与配置核对
+## 测试中的旧名称
 
-| 来源 | 名称及判断 |
-| --- | --- |
-| Java 测试 | `RequestUtilTest`、`UserAuthInterceptorTest`、`AuthControllerTest`、`PatEfPlayerDataMvcTest`、`OAuthTokenServiceImplTest` 覆盖旧头、旧参数、会话键或冲突处理。最后一个测试对 `uc:oauth:ticket:…` 使用 `never()`，验证旧票据键不会被读取。 |
-| 数据库、Java 命名、路由与配置 | 已核对的 SQL 中没有 UC 前缀的表或列，Java 中没有 UC 前缀的类或包，也未发现 UC 前缀的接口路径。`pom.xml` 和 `application-test.yml` 未发现 UC 业务配置项。其余环境 YAML 未读取。项目全称 `UserCenter`、库名 `user_center`、既有 `tlc` 标识分别沿用各自拼写。 |
+`uc:oauth:ticket:` 出现在 `never()` 断言中，测试要求代码不读取该旧键。
 
-### 代码位置
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `UC-Token` | `request.addHeader("UC-Token", "old-token");` | [RequestUtilTest.java:39](../src/test/java/com/orange/common/util/RequestUtilTest.java#L39) |
+| `UC-Token` | `mockMvc.perform(get(PATH).header("UC-Token", LEGACY_PAT)` | [PatEfPlayerDataMvcTest.java:219](../src/test/java/com/orange/controller/pat/PatEfPlayerDataMvcTest.java#L219) |
+| `UC-Token` | `@ValueSource(strings = {"TCL-Token", "UC-Token"})` | [UserAuthInterceptorTest.java:25](../src/test/java/com/orange/interceptor/UserAuthInterceptorTest.java#L25) |
+| `UC-Token` | `request.addHeader("UC-Token", "second");` | [UserAuthInterceptorTest.java:48](../src/test/java/com/orange/interceptor/UserAuthInterceptorTest.java#L48) |
+| `UC-Client-Id` | `@ValueSource(strings = {"TCL-Client-Id", "UC-Client-Id"})` | [AuthControllerTest.java:18](../src/test/java/com/orange/controller/user/AuthControllerTest.java#L18) |
+| `UC-Client-Id` | `request.addHeader("UC-Client-Id", "second");` | [AuthControllerTest.java:42](../src/test/java/com/orange/controller/user/AuthControllerTest.java#L42) |
+| `uc_ticket` | `if (legacy != null) request.addParameter("uc_ticket", legacy);` | [RequestUtilTest.java:47](../src/test/java/com/orange/common/util/RequestUtilTest.java#L47) |
+| `uc_ticket` | `@ValueSource(strings = {"tcl_ticket", "uc_ticket"})` | [OAuthTokenServiceImplTest.java:158](../src/test/java/com/orange/service/impl/OAuthTokenServiceImplTest.java#L158) |
+| `uc:oauth:ticket:` | `verify(valueOperations, never()).get("uc:oauth:ticket:incoming-ticket");` | [OAuthTokenServiceImplTest.java:173](../src/test/java/com/orange/service/impl/OAuthTokenServiceImplTest.java#L173) |
+| `uc:oauth:ticket:` | `verify(valueOperations, never()).get("uc:oauth:ticket:old-ticket");` | [OAuthTokenServiceImplTest.java:187](../src/test/java/com/orange/service/impl/OAuthTokenServiceImplTest.java#L187) |
+| `UC-Token`、`UC-Client-Id` | `if (legacy != null) request.addHeader("UC-" + suffix, legacy);` | [RequestUtilTest.java:52](../src/test/java/com/orange/common/util/RequestUtilTest.java#L52) |
 
-| 目录 | 文件 |
-| --- | --- |
-| src/main/java/com/orange/common/util | [RedisKeyUtil.java](../src/main/java/com/orange/common/util/RedisKeyUtil.java)、[RequestUtil.java](../src/main/java/com/orange/common/util/RequestUtil.java) |
-| src/main/java/com/orange/controller/oauth | [OAuthController.java](../src/main/java/com/orange/controller/oauth/OAuthController.java) |
-| src/main/java/com/orange/controller/user | [AuthController.java](../src/main/java/com/orange/controller/user/AuthController.java) |
-| src/main/java/com/orange/entity/dto | [SessionInfo.java](../src/main/java/com/orange/entity/dto/SessionInfo.java) |
-| src/main/java/com/orange/entity/po | [TlcPat.java](../src/main/java/com/orange/entity/po/TlcPat.java) |
-| src/main/java/com/orange/interceptor | [UserAuthInterceptor.java](../src/main/java/com/orange/interceptor/UserAuthInterceptor.java) |
-| src/main/java/com/orange/service | [OAuthTokenService.java](../src/main/java/com/orange/service/OAuthTokenService.java) |
-| src/main/java/com/orange/service/impl | [AuthServiceImpl.java](../src/main/java/com/orange/service/impl/AuthServiceImpl.java)、[OAuthTokenServiceImpl.java](../src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java)、[PatServiceImpl.java](../src/main/java/com/orange/service/impl/PatServiceImpl.java)、[UserServiceImpl.java](../src/main/java/com/orange/service/impl/UserServiceImpl.java) |
-| src/main/resources/db | [schema-user.sql](../src/main/resources/db/schema-user.sql) |
-| src/main/resources/scripts | [oauth-migrate-issue.lua](../src/main/resources/scripts/oauth-migrate-issue.lua)、[oauth-refresh-issue.lua](../src/main/resources/scripts/oauth-refresh-issue.lua)、[oauth-refresh-rotate.lua](../src/main/resources/scripts/oauth-refresh-rotate.lua) |
-| src/test/java/com/orange/common/util | [RequestUtilTest.java](../src/test/java/com/orange/common/util/RequestUtilTest.java) |
-| src/test/java/com/orange/controller/pat | [PatEfPlayerDataMvcTest.java](../src/test/java/com/orange/controller/pat/PatEfPlayerDataMvcTest.java) |
-| src/test/java/com/orange/controller/user | [AuthControllerTest.java](../src/test/java/com/orange/controller/user/AuthControllerTest.java) |
-| src/test/java/com/orange/interceptor | [UserAuthInterceptorTest.java](../src/test/java/com/orange/interceptor/UserAuthInterceptorTest.java) |
-| src/test/java/com/orange/service/impl | [OAuthTokenServiceImplTest.java](../src/test/java/com/orange/service/impl/OAuthTokenServiceImplTest.java) |
+## 文档中的历史 Redis 前缀
+
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `uc:oauth:access:` | `uc:oauth:access:{token}` | [docs/pat/PAT整体架构.md:105](pat/PAT整体架构.md#L105) |
+| `uc:uid:oauth:`、`uc:oauth:family:` | `SREM uc:uid:oauth:{uid}`，未改写 PAT 侧或 `uc:oauth:family:*` | [docs/pat/PAT整体架构.md:346](pat/PAT整体架构.md#L346) |
+
+## 现行 Redis 前缀 · 会话与 OAuth 凭证（9 类）
+
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `tcl:token:{token}` | `private static final String PREFIX_TOKEN = "tcl:token:";` | [RedisKeyUtil.java:13](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L13) |
+| `tcl:uid:session:{uid}` | `private static final String PREFIX_UID_SESSION = "tcl:uid:session:";` | [RedisKeyUtil.java:61](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L61) |
+| `tcl:oauth:access:{token}` | `private static final String PREFIX_OAUTH_ACCESS = "tcl:oauth:access:";` | [RedisKeyUtil.java:34](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L34) |
+| `tcl:oauth:refresh:{token}` | `private static final String PREFIX_OAUTH_REFRESH = "tcl:oauth:refresh:";` | [RedisKeyUtil.java:37](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L37) |
+| `tcl:uid:oauth:{uid}` | `private static final String PREFIX_UID_OAUTH = "tcl:uid:oauth:";` | [RedisKeyUtil.java:64](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L64) |
+| `tcl:oauth:family:{familyId}` | `private static final String PREFIX_OAUTH_FAMILY = "tcl:oauth:family:";` | [RedisKeyUtil.java:46](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L46) |
+| `tcl:oauth:refresh:used:{token}` | `private static final String PREFIX_OAUTH_REFRESH_USED = "tcl:oauth:refresh:used:";` | [RedisKeyUtil.java:40](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L40) |
+| `tcl:oauth:refresh:next:{token}` | `private static final String PREFIX_OAUTH_REFRESH_NEXT = "tcl:oauth:refresh:next:";` | [RedisKeyUtil.java:43](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L43) |
+| `tcl:oauth:migrate:current:{clientId}:{uid}` | `private static final String PREFIX_OAUTH_MIGRATE_CURRENT = "tcl:oauth:migrate:current:";` | [RedisKeyUtil.java:79](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L79) |
+
+## 现行 Redis 前缀 · 短期键（14 类）
+
+| 名称 | 原文截取 | 文件位置 |
+| --- | --- | --- |
+| `tcl:code:{email}` | `private static final String PREFIX_CODE = "tcl:code:";` | [RedisKeyUtil.java:16](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L16) |
+| `tcl:login:fail:{account}` | `private static final String PREFIX_LOGIN_FAIL = "tcl:login:fail:";` | [RedisKeyUtil.java:19](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L19) |
+| `tcl:lock:{account}` | `private static final String PREFIX_LOGIN_LOCK = "tcl:lock:";` | [RedisKeyUtil.java:22](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L22) |
+| `tcl:rate:{biz}:{target}` | `private static final String PREFIX_RATE = "tcl:rate:";` | [RedisKeyUtil.java:25](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L25) |
+| `tcl:oauth:code:{code}` | `private static final String PREFIX_OAUTH_CODE = "tcl:oauth:code:";` | [RedisKeyUtil.java:28](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L28) |
+| `tcl:oauth:code:used:{code}` | `private static final String PREFIX_OAUTH_CODE_USED = "tcl:oauth:code:used:";` | [RedisKeyUtil.java:31](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L31) |
+| `tcl:oauth:ticket:{ticket}` | `private static final String PREFIX_OAUTH_TICKET = "tcl:oauth:ticket:";` | [RedisKeyUtil.java:49](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L49) |
+| `tcl:oauth:ticket:used:{ticket}` | `private static final String PREFIX_OAUTH_TICKET_USED = "tcl:oauth:ticket:used:";` | [RedisKeyUtil.java:52](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L52) |
+| `tcl:oauth:consent:{pendingId}` | `private static final String PREFIX_OAUTH_CONSENT = "tcl:oauth:consent:";` | [RedisKeyUtil.java:55](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L55) |
+| `tcl:oauth:consent:used:{pendingId}` | `private static final String PREFIX_OAUTH_CONSENT_USED = "tcl:oauth:consent:used:";` | [RedisKeyUtil.java:58](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L58) |
+| `tcl:oauth:direct:channel:{channel}` | `private static final String PREFIX_DIRECT_CHANNEL = "tcl:oauth:direct:channel:";` | [RedisKeyUtil.java:67](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L67) |
+| `tcl:oauth:direct:ticket:{ticket}` | `private static final String PREFIX_DIRECT_TICKET = "tcl:oauth:direct:ticket:";` | [RedisKeyUtil.java:70](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L70) |
+| `tcl:oauth:direct:used:{ticket}` | `private static final String PREFIX_DIRECT_USED = "tcl:oauth:direct:used:";` | [RedisKeyUtil.java:73](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L73) |
+| `tcl:oauth:migrate:nonce:{nonce}` | `private static final String PREFIX_OAUTH_MIGRATE_NONCE = "tcl:oauth:migrate:nonce:";` | [RedisKeyUtil.java:76](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L76) |

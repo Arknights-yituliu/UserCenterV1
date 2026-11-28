@@ -50,7 +50,7 @@ POST /oauth2/token/from-refresh   # 凭证为 refresh_token（协议域，凭证
 
 两个端点的认证方式**完全不同**：
 
-- `/user/oauth/custom-tokens`：注册在 `UserAuthInterceptor` 覆盖范围内（`/user/**`），**必须携带登录会话请求头**（`Authorization: Bearer` / `TCL-Token`，与项目其他 `/user` 接口一致）。拦截器解析会话后把 `uid`、来源 `clientId` 注入 `UserContext`，因此**请求体中不需要传 `uc_token`**。
+- `/user/oauth/custom-tokens`：注册在 `UserAuthInterceptor` 覆盖范围内（`/user/**`），**必须携带登录会话请求头**（`Authorization: Bearer` / `TCL-Token`，与项目其他 `/user` 接口一致）。拦截器解析会话后把 `uid`、来源 `clientId` 注入 `UserContext`，因此**请求体中不需要传 `tcl_token`**。
 - `/oauth2/token/from-refresh`：**不注册任何拦截器**，HTTP 层不校验会话，认证完全由请求体中的 `refresh_token` 承担。
 
 两者都**不需要 `client_secret`**。凭证不得出现在 URL 查询串、日志或监控中。
