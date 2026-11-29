@@ -49,10 +49,10 @@ class AkOperatorStateCustomServiceImplTest {
         row.setOperatorId("char_002_amiya");
         row.setOwned(1);
         row.setRarity(null);
-        when(customBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(customBindingMapper.findSource(UID, PROFILE)).thenReturn("custom");
         when(customOperatorMapper.selectBySubaccountUid(PROFILE)).thenReturn(Collections.singletonList(row));
 
-        List<OperatorVO> result = service().listCustomOperators(UID, PROFILE);
+        List<OperatorVO> result = service().listCustomOperators(UID, PROFILE, "custom");
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getId()).isEqualTo("char_002_amiya");
@@ -74,10 +74,10 @@ class AkOperatorStateCustomServiceImplTest {
         unowned.setSubaccountUid(PROFILE);
         unowned.setOperatorId("char_003_kalts");
         unowned.setOwned(0);
-        when(customBindingMapper.findId(UID, PROFILE)).thenReturn(41L);
+        when(customBindingMapper.findSource(UID, PROFILE)).thenReturn("custom");
         when(customOperatorMapper.selectBySubaccountUid(PROFILE)).thenReturn(List.of(owned, unowned));
 
-        List<OperatorVO> result = service().listCustomOperators(UID, PROFILE);
+        List<OperatorVO> result = service().listCustomOperators(UID, PROFILE, "custom");
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getId()).isEqualTo("char_002_amiya");
@@ -134,7 +134,7 @@ class AkOperatorStateCustomServiceImplTest {
             assertThatThrownBy(() -> service().saveCustomOperators(UID, value, List.of()))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
             assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);
-            assertThatThrownBy(() -> service().listCustomOperators(UID, value))
+            assertThatThrownBy(() -> service().listCustomOperators(UID, value, "custom"))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
         }
         org.mockito.Mockito.verifyNoInteractions(customBindingMapper, defaults, customOperatorMapper, saveExecutor);
@@ -149,6 +149,16 @@ class AkOperatorStateCustomServiceImplTest {
             verify(customBindingMapper).findByOwnerAndSubaccountUid(UID, value);
         }
         org.mockito.Mockito.verifyNoMoreInteractions(customBindingMapper);
+    }
+
+    @Test
+    void rejectsMismatchedPlatformSourceBeforeLoadingOperators() {
+        when(customBindingMapper.findSource(UID, PROFILE)).thenReturn("third_party");
+
+        assertThatThrownBy(() -> service().listCustomOperators(UID, PROFILE, "custom"))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+
+        org.mockito.Mockito.verifyNoInteractions(customOperatorMapper);
     }
 
     private AkOperatorStateCustomServiceImpl service() {

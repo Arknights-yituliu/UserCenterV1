@@ -1,8 +1,6 @@
 package com.orange.common.enums;
 
-import com.orange.common.exception.BusinessException;
-
-/** 明日方舟账号的取数来源。 */
+/** 明日方舟账号的存储类型。 */
 public enum AkAccountSource {
 
     SKLAND("skland"),
@@ -22,12 +20,8 @@ public enum AkAccountSource {
         return value.equals(candidate);
     }
 
-    public static AkAccountSource fromValue(String value) {
-        for (AkAccountSource source : values()) {
-            if (source.matches(value)) {
-                return source;
-            }
-        }
-        throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 custom 或 skland");
+    /** 历史存档可能用了保留值 skland，对外按 custom 读取。 */
+    public static String customProfileSource(String storedSource) {
+        return SKLAND.matches(storedSource) ? CUSTOM.getValue() : storedSource;
     }
 }

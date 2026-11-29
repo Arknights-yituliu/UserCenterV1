@@ -205,14 +205,14 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 全量读取干员数据，个人存档与自动数据分别走不同数据表
      *
-     * <p>个人存档显式传 custom；指定 akUid 并省略来源时读取森空岛。省略两者时读取默认条目。</p>
+     * <p>个人存档显式传账号列表返回的建档来源。指定 akUid 并省略来源时读取森空岛。省略两者时读取默认条目。</p>
      *
      * <p>返回口径：只返回已持有（owned=1）的干员，自动导入与个人存档一致；owned=0 的记录
      * 仍保留在库中，但不出现在读取结果里。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，可为空
-     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，指定账号时为空读取森空岛
+     * @param source 数据来源，个人存档传账号列表返回的值，森空岛传 skland，指定账号时为空读取森空岛
      * @return 对应来源的全部已持有干员数据，无数据时 items 为空数组
      */
     @Override
@@ -220,11 +220,8 @@ public class AkAccountServiceImpl implements AkAccountService {
         if (akUid == null || akUid.isEmpty()) {
             return listDefaultOperators(uid, source);
         }
-        AkAccountSource accountSource = StringUtils.hasText(source)
-                ? AkAccountSource.fromValue(source)
-                : AkAccountSource.SKLAND;
-        if (accountSource == AkAccountSource.CUSTOM) {
-            return new OperatorListVO(akUid, customOperatorService.listCustomOperators(uid, akUid));
+        if (StringUtils.hasText(source) && !AkAccountSource.SKLAND.matches(source)) {
+            return new OperatorListVO(akUid, customOperatorService.listCustomOperators(uid, akUid, source));
         }
         validateAkUid(akUid);
         requireBinding(akUid, uid);
@@ -262,25 +259,27 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 设置当前用户的默认数据来源
      *
-     * <p>先校验目标来源归属再落库：custom 只允许指向本人已有存档，skland 只允许
-     * 指向本人已绑定的游戏账号；偏好按用户唯一，重复设置直接覆盖，不保留历史。</p>
+     * <p>按账号列表的来源和 UID 校验归属，将存储类型和目标 UID 保存为默认偏好。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID
-     * @param source 数据来源：custom 或 skland
+     * @param source 账号列表返回的来源
      */
     @Override
     @Transactional
     public void setDefaultSource(Long uid, String akUid, String source) {
-        AkAccountSource accountSource = AkAccountSource.fromValue(source);
-        if (accountSource == AkAccountSource.CUSTOM) {
-            AkSubaccountUid.validate(uid, akUid);
-            AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, akUid));
-        } else {
+        if (!StringUtils.hasText(source)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "数据来源不能为空");
+        }
+        if (AkAccountSource.SKLAND.matches(source)) {
             validateAkUid(akUid);
             requireBinding(akUid, uid);
+            defaultSourceMapper.upsert(uid, AkAccountSource.SKLAND.getValue(), akUid);
+        } else {
+            AkSubaccountUid.validate(uid, akUid);
+            AkSubaccountUid.requireMatchingSource(source, customBindingMapper.lockSource(uid, akUid));
+            defaultSourceMapper.upsert(uid, AkAccountSource.CUSTOM.getValue(), akUid);
         }
-        defaultSourceMapper.upsert(uid, accountSource.getValue(), akUid);
     }
 
     /**
@@ -647,7 +646,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     private AkAccountVO toCustomAccountVO(AkAccountBindingCustom profile) {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(profile.getSubaccountUid());
-        vo.setSource(AkAccountSource.CUSTOM.getValue());
+        vo.setSource(AkAccountSource.customProfileSource(profile.getSource()));
         vo.setNote(profile.getNote());
         vo.setCreateTime(profile.getCreateTime());
         vo.setUpdateTime(profile.getUpdateTime());

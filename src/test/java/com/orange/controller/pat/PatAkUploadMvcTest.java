@@ -14,6 +14,7 @@ import com.orange.interceptor.PatAuthInterceptor;
 import com.orange.interceptor.UserAuthInterceptor;
 import com.orange.interceptor.WebConfig;
 import com.orange.service.AkAccountService;
+import com.orange.service.AkOperatorStateCustomService;
 import com.orange.service.PatPrincipal;
 import com.orange.service.PatService;
 import org.junit.jupiter.api.AfterEach;
@@ -276,7 +277,7 @@ class PatAkUploadMvcTest {
 
         @Bean
         PatAkAccountController patAkAccountController(AkAccountService akAccountService) {
-            return new PatAkAccountController(akAccountService);
+            return new PatAkAccountController(akAccountService, mock(AkOperatorStateCustomService.class));
         }
 
         @Bean

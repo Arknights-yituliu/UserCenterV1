@@ -1,5 +1,6 @@
 package com.orange.service.impl;
 
+import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 
@@ -48,11 +49,18 @@ final class AkSubaccountUid {
         };
     }
 
-    static long requireExisting(Long profileId) {
-        if (profileId == null) {
+    static <T> T requireExisting(T value) {
+        if (value == null) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "个人存档不存在");
         }
-        return profileId;
+        return value;
+    }
+
+    static void requireMatchingSource(String requestedSource, String storedSource) {
+        String profileSource = AkAccountSource.customProfileSource(requireExisting(storedSource));
+        if (requestedSource != null && !requestedSource.equals(profileSource)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 与个人存档来源不一致");
+        }
     }
 
     private static BusinessException invalid() {

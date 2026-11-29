@@ -11,6 +11,7 @@ import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.service.AkAccountService;
+import com.orange.service.AkOperatorStateCustomService;
 import com.orange.service.PatPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,14 +44,12 @@ public class PatAkAccountController {
     private static final String OPERATOR_CACHE_CONTROL = "private, no-cache";
 
     private final AkAccountService akAccountService;
+    private final AkOperatorStateCustomService customOperatorService;
 
-    /**
-     * 构造器注入服务
-     *
-     * @param akAccountService 游戏账号与干员数据服务
-     */
-    public PatAkAccountController(AkAccountService akAccountService) {
+    public PatAkAccountController(AkAccountService akAccountService,
+                                  AkOperatorStateCustomService customOperatorService) {
         this.akAccountService = akAccountService;
+        this.customOperatorService = customOperatorService;
     }
 
     /**
@@ -58,7 +57,7 @@ public class PatAkAccountController {
      *
      * <ul>
      *   <li>带 {@code tlc_pat_} 前缀的 PAT 从 payload 读取 {@code game_uid}，去除首尾空白后必须有值。
-     *       {@code source} 精确等于 {@code custom} 时将它作为个人存档 UID，否则将它作为森空岛游戏账号 UID。
+     *       {@code source} 精确等于 {@code skland} 时将它作为森空岛游戏账号 UID，其他值或省略时作为个人存档 UID。
      *       服务按对应来源校验该条目与当前用户的绑定关系。</li>
      *   <li>无前缀的旧 PAT 由服务选取当前用户可用的默认来源。默认来源未设置或已失效时，
      *       取最近变更的条目。没有可用来源时返回业务错误。</li>
@@ -75,21 +74,18 @@ public class PatAkAccountController {
         // PAT 拦截器已验证令牌并写入 scope。这里检查该令牌是否获准读取明日方舟数据。
         UserContext.requireScope(OAuthScope.AK_DATA_READ);
 
-        // 旧 PAT 保留两个 null。服务层用这两个空值进入默认来源分支。
-        String targetAkUid = null;
-        String source = null;
+        Long uid = UserContext.requireUid();
         PatPrincipal principal = PatContext.require();
+        OperatorListVO data;
         if (principal.isPrefixed()) {
-            // game_uid 缺失或为空白时直接报错，防止服务层把空 UID 当作读取默认来源的请求。
             PatPayload payload = principal.getPayload();
-            targetAkUid = PatPayloadUtil.requireGameUid(payload);
-            source = (AkAccountSource.CUSTOM.matches(payload.getSource())
-                    ? AkAccountSource.CUSTOM : AkAccountSource.SKLAND).getValue();
+            String targetAkUid = PatPayloadUtil.requireGameUid(payload);
+            data = AkAccountSource.SKLAND.matches(payload.getSource())
+                    ? akAccountService.listOperators(uid, targetAkUid, AkAccountSource.SKLAND.getValue())
+                    : new OperatorListVO(targetAkUid, customOperatorService.listCustomOperators(uid, targetAkUid, null));
+        } else {
+            data = akAccountService.listOperators(uid, null, null);
         }
-
-        // 服务以 PAT 认证得到的用户中心 UID 校验目标账号或个人存档的绑定关系。
-        OperatorListVO data = akAccountService.listOperators(
-                UserContext.requireUid(), targetAkUid, source);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
                 .body(Result.success(data));

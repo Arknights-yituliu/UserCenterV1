@@ -5,26 +5,24 @@ import jakarta.validation.constraints.NotBlank;
 /**
  * 设置默认数据来源请求参数
  *
- * <p>{@code source} 与读取接口一致：custom 表示个人存档，此时 {@code akUid}
- * 必须为本人的个人存档 UID；skland 表示森空岛自动导入，此时 {@code akUid} 必须是
- * 当前用户已绑定的游戏账号。来源与归属键的归属校验由服务层完成。</p>
+ * <p>请求使用账号列表返回的 {@code akUid} 和 {@code source}。服务层校验目标的来源和归属。</p>
  *
  * @author UserCenter
  */
 public class AkDefaultSourceRequest {
 
-    /** 数据条目的归属键：skland 为游戏账号 UID，custom 为个人存档 UID */
+    /** 数据条目的归属键：森空岛为游戏账号 UID，个人存档为完整存档 UID */
     @NotBlank(message = "游戏账号UID不能为空")
     private String akUid;
 
-    /** 数据来源：skland 森空岛自动导入，custom 个人存档 */
+    /** 账号列表返回的来源：skland 或个人存档的建档来源 */
     @NotBlank(message = "数据来源不能为空")
     private String source;
 
     /**
      * 获取数据条目的归属键
      *
-     * @return skland 为游戏账号 UID，custom 为个人存档 UID
+     * @return 游戏账号 UID 或完整存档 UID
      */
     public String getAkUid() {
         return akUid;
@@ -33,7 +31,7 @@ public class AkDefaultSourceRequest {
     /**
      * 设置数据条目的归属键
      *
-     * @param akUid skland 为游戏账号 UID，custom 为个人存档 UID
+     * @param akUid 游戏账号 UID 或完整存档 UID
      */
     public void setAkUid(String akUid) {
         this.akUid = akUid;
@@ -42,7 +40,7 @@ public class AkDefaultSourceRequest {
     /**
      * 获取数据来源
      *
-     * @return skland 或 custom
+     * @return 账号列表返回的来源
      */
     public String getSource() {
         return source;
@@ -51,7 +49,7 @@ public class AkDefaultSourceRequest {
     /**
      * 设置数据来源
      *
-     * @param source skland 或 custom
+     * @param source 账号列表返回的来源
      */
     public void setSource(String source) {
         this.source = source;

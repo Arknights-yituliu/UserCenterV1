@@ -72,7 +72,7 @@ public class OAuthAkAccountController {
      * 按指定账号或个人存档全量读取干员数据。
      *
      * @param akUid  必填，森空岛来源传游戏账号 UID，个人存档传完整存档 UID
-     * @param source 必填，{@code custom} 表示个人存档，{@code skland} 表示森空岛自动导入
+     * @param source 必填，账号列表返回的来源
      * @return 干员全量数据
      */
     @Operation(summary = "全量读取干员数据（OAuth）")

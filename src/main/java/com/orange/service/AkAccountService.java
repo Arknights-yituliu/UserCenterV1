@@ -32,13 +32,13 @@ public interface AkAccountService {
     /**
      * 全量读取干员数据，读取前必须通过绑定关系鉴权
      *
-     * <p>数据来源由 {@code source} 显式指定：{@code custom} 读本人的个人存档，
+     * <p>数据来源由 {@code source} 指定：个人存档使用账号列表返回的建档来源，
      * {@code skland} 读森空岛自动导入数据；指定账号时省略来源也读森空岛。
      * {@code akUid} 为空时先取用户设置的默认来源，未设置或已失效则回退到最近变更的条目。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，可为空
-     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，指定账号时为空读取森空岛
+     * @param source 数据来源，指定账号时可省略并读取森空岛，个人存档使用账号列表返回的值
      * @return 对应来源的全部干员数据
      */
     OperatorListVO listOperators(Long uid, String akUid, String source);
@@ -46,11 +46,11 @@ public interface AkAccountService {
     /**
      * 设置当前用户的默认数据来源
      *
-     * <p>每个用户只保留一条默认偏好：custom 来源要求 {@code akUid} 指向本人已有的个人存档；skland 来源要求 {@code akUid} 为本人已绑定的游戏账号。</p>
+     * <p>每个用户只保留一条默认偏好：个人存档使用列表返回的存档 UID 和建档来源，森空岛使用本人已绑定的游戏账号 UID 和 skland。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID
-     * @param source 数据来源：custom 或 skland
+     * @param source 账号列表返回的来源
      */
     void setDefaultSource(Long uid, String akUid, String source);
 

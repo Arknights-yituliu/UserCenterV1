@@ -66,8 +66,8 @@ public class PatPayload {
     /**
      * 令牌来源标识，可空。
      *
-     * <p>读取明日方舟干员时，{@code custom} 表示个人存档，此时 {@code game_uid} 为完整存档 UID。
-     * 其他值可用作签发渠道标识，例如 {@code web}、{@code mini_app} 或 {@code script}。</p>
+     * <p>读取明日方舟干员时，精确等于 {@code skland} 表示森空岛游戏账号。其他值或省略时读取个人存档，
+     * 此时 {@code game_uid} 为完整存档 UID。</p>
      */
     @JsonProperty(FIELD_SOURCE)
     private String source;

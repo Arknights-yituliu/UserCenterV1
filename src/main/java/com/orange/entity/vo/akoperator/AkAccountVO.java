@@ -18,7 +18,7 @@ public class AkAccountVO {
     /** 游戏账号 UID；个人存档使用完整的存档 UID */
     private String akUid;
 
-    /** 数据来源：skland 森空岛自动导入，custom 个人存档 */
+    /** 数据来源：森空岛为 skland，个人存档为建档来源 */
     private String source;
 
     /** 数据创建时间：森空岛为绑定关系创建时间；个人存档为建档时间 */

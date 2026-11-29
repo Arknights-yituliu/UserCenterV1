@@ -8,12 +8,14 @@ import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.interceptor.PatAuthInterceptor;
 import com.orange.service.AkAccountService;
+import com.orange.service.AkOperatorStateCustomService;
 import com.orange.service.PatPrincipal;
 import com.orange.service.PatService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -59,6 +61,7 @@ class PatAkAccountMvcTest {
     private PatService patService;
 
     private AkAccountService akAccountService;
+    private AkOperatorStateCustomService customOperatorService;
 
     private MockMvc mockMvc;
 
@@ -70,6 +73,7 @@ class PatAkAccountMvcTest {
         context.refresh();
         patService = context.getBean(PatService.class);
         akAccountService = context.getBean(AkAccountService.class);
+        customOperatorService = context.getBean(AkOperatorStateCustomService.class);
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 
@@ -96,8 +100,7 @@ class PatAkAccountMvcTest {
 
     @Test
     void validPatReadsAccountFromPayload() throws Exception {
-        PatPayload gamePayload = payload("123456789");
-        gamePayload.setSource("script");
+        PatPayload gamePayload = payload("123456789", "skland");
         when(patService.resolve(PAT)).thenReturn(principal(SCOPE, gamePayload));
         when(akAccountService.listOperators(UID, "123456789", "skland"))
                 .thenReturn(new OperatorListVO("123456789", List.of()));
@@ -109,17 +112,18 @@ class PatAkAccountMvcTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value("123456789"))
                 .andExpect(jsonPath("$.data.items").isEmpty());
+
+        verify(customOperatorService, never()).listCustomOperators(any(), any(), any());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"arknights-data.read", "gama-data.read"})
-    void customPatReadsItsBoundProfileRegardlessOfQueryParameters(String scope) throws Exception {
+    @NullAndEmptySource
+    @ValueSource(strings = {"custom", "manual", "third_party", "script", "SKLAND", " skland "})
+    void nonSklandPatReadsItsBoundProfileRegardlessOfQueryParameters(String source) throws Exception {
         String subaccountUid = UID + "_1";
-        PatPayload payload = payload(subaccountUid);
-        payload.setSource("custom");
-        when(patService.resolve(PAT)).thenReturn(principal(scope, payload));
-        when(akAccountService.listOperators(UID, subaccountUid, "custom"))
-                .thenReturn(new OperatorListVO(subaccountUid, List.of()));
+        PatPayload payload = payload(subaccountUid, source);
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.read", payload));
+        when(customOperatorService.listCustomOperators(UID, subaccountUid, null)).thenReturn(List.of());
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
                         .param("akUid", UID + "_2").param("source", "skland")
@@ -128,7 +132,8 @@ class PatAkAccountMvcTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value(subaccountUid));
 
-        verify(akAccountService).listOperators(UID, subaccountUid, "custom");
+        verify(customOperatorService).listCustomOperators(UID, subaccountUid, null);
+        verify(akAccountService, never()).listOperators(any(), any(), any());
     }
 
     @Test
@@ -156,7 +161,7 @@ class PatAkAccountMvcTest {
 
     @Test
     void queryParamsAreIgnoredAndAccountStillComesFromPat() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789")));
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
         when(akAccountService.listOperators(UID, "123456789", "skland"))
                 .thenReturn(new OperatorListVO("123456789", List.of()));
 
@@ -213,7 +218,7 @@ class PatAkAccountMvcTest {
 
     @Test
     void accountNotOwnedIsRejectedWith80008() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("999")));
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("999", "skland")));
         when(akAccountService.listOperators(UID, "999", "skland"))
                 .thenThrow(new BusinessException(ResultCode.FORBIDDEN));
 
@@ -223,13 +228,33 @@ class PatAkAccountMvcTest {
                 .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
     }
 
+    @Test
+    void nonSklandPatCannotReadAnotherUsersProfile() throws Exception {
+        String subaccountUid = "9000_1";
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload(subaccountUid, "third_party")));
+        when(customOperatorService.listCustomOperators(UID, subaccountUid, null))
+                .thenThrow(new BusinessException(ResultCode.FORBIDDEN));
+
+        mockMvc.perform(get("/pat/ak-accounts/operators")
+                        .header("Authorization", "Bearer " + PAT))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
+
+        verify(akAccountService, never()).listOperators(any(), any(), any());
+    }
+
     private PatPrincipal principal(String scope, PatPayload payload) {
         return new PatPrincipal(UID, "this_land_cloud", scope, payload, true);
     }
 
     private PatPayload payload(String gameUid) {
+        return payload(gameUid, null);
+    }
+
+    private PatPayload payload(String gameUid, String source) {
         PatPayload payload = new PatPayload();
         payload.setGameUid(gameUid);
+        payload.setSource(source);
         return payload;
     }
 
@@ -253,8 +278,14 @@ class PatAkAccountMvcTest {
         }
 
         @Bean
-        PatAkAccountController patAkAccountController(AkAccountService akAccountService) {
-            return new PatAkAccountController(akAccountService);
+        AkOperatorStateCustomService customOperatorService() {
+            return mock(AkOperatorStateCustomService.class);
+        }
+
+        @Bean
+        PatAkAccountController patAkAccountController(AkAccountService akAccountService,
+                                                      AkOperatorStateCustomService customOperatorService) {
+            return new PatAkAccountController(akAccountService, customOperatorService);
         }
 
         @Bean

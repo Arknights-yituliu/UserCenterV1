@@ -79,7 +79,7 @@ public class AkAccountController {
      * 未设置默认来源时回退到最近变更的条目。</p>
      *
      * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，不传则取默认来源
-     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，传 akUid 时省略读取森空岛
+     * @param source 账号列表返回的来源，指定 akUid 时省略来源会读取森空岛
      * @return 干员全量数据，响应仅允许私人缓存
      */
     @Operation(summary = "全量读取干员数据")

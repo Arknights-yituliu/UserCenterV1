@@ -24,6 +24,7 @@ import com.orange.service.AkOperatorStateCustomService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -98,11 +99,13 @@ class AkAccountServiceImplTest {
         verify(bindingMapper).selectByOwnerOrderByUpdateTime(UID);
     }
 
-    @Test
-    void appendsCustomAccountWithSourceAndNote() {
+    @ParameterizedTest
+    @CsvSource({"import,import", "skland,custom"})
+    void appendsCustomAccountWithSourceAndNote(String storedSource, String listedSource) {
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
         AkAccountBindingCustom profile = customProfile(time);
+        profile.setSource(storedSource);
         profile.setNote("主号备注");
         when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
@@ -110,7 +113,7 @@ class AkAccountServiceImplTest {
 
         assertThat(accounts).hasSize(1);
         assertThat(accounts.get(0).getAkUid()).isEqualTo(PROFILE);
-        assertThat(accounts.get(0).getSource()).isEqualTo("custom");
+        assertThat(accounts.get(0).getSource()).isEqualTo(listedSource);
         assertThat(accounts.get(0).getCreateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getNote()).isEqualTo("主号备注");
         assertThat(accounts.get(0).getUpdateTime()).isEqualTo(time);
@@ -176,9 +179,9 @@ class AkAccountServiceImplTest {
     void readsSelectedCustomAccountBinding() {
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
-        when(customOperatorService.listCustomOperators(UID, PROFILE)).thenReturn(List.of(item));
+        when(customOperatorService.listCustomOperators(UID, PROFILE, "import")).thenReturn(List.of(item));
 
-        OperatorListVO result = service().listOperators(UID, PROFILE, "custom");
+        OperatorListVO result = service().listOperators(UID, PROFILE, "import");
 
         assertThat(result.getAkUid()).isEqualTo(PROFILE);
         assertThat(result.getItems()).containsExactly(item);
@@ -191,7 +194,7 @@ class AkAccountServiceImplTest {
         when(bindingMapper.countBinding(game, UID)).thenReturn(1);
         assertThat(service().listOperators(UID, game, null).getItems()).isEmpty();
         assertThat(service().listOperators(UID, game, "skland").getItems()).isEmpty();
-        verify(customOperatorService, never()).listCustomOperators(UID, game);
+        verifyNoInteractions(customOperatorService);
     }
 
     @Test
@@ -280,7 +283,7 @@ class AkAccountServiceImplTest {
 
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
-        when(customOperatorService.listCustomOperators(UID, PROFILE)).thenReturn(List.of(item));
+        when(customOperatorService.listCustomOperators(UID, PROFILE, "import")).thenReturn(List.of(item));
 
         OperatorListVO result = service().listOperators(UID, null, null);
 
@@ -297,15 +300,14 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void requiresExactSourceValues() {
-        for (String source : List.of("manual", "CUSTOM", " skland ", "import")) {
-            assertThatThrownBy(() -> service().listOperators(UID, "ak-1", source))
-                    .isInstanceOf(BusinessException.class)
-                    .hasFieldOrPropertyWithValue("code", 10002);
-            assertThatThrownBy(() -> service().setDefaultSource(UID, "ak-1", source))
+    void requiresMatchingProfileSourceWhenSettingDefault() {
+        when(customBindingMapper.lockSource(UID, PROFILE)).thenReturn("import");
+        for (String source : List.of("custom", "IMPORT", " import ")) {
+            assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, source))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("code", 10002);
         }
+        verifyNoInteractions(defaultSourceMapper);
     }
 
     @Test
@@ -337,17 +339,17 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void setsDefaultWhenCustomProfileExists() {
-        when(customBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
+    void setsDefaultStorageTypeWhenPlatformSourceMatches() {
+        when(customBindingMapper.lockSource(UID, PROFILE)).thenReturn("import");
 
-        service().setDefaultSource(UID, PROFILE, "custom");
+        service().setDefaultSource(UID, PROFILE, "import");
 
         verify(defaultSourceMapper).upsert(UID, "custom", PROFILE);
     }
 
     @Test
     void rejectsDefaultWhenCustomProfileIsMissing() {
-        when(customBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
+        when(customBindingMapper.lockSource(UID, PROFILE)).thenReturn(null);
 
         assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, "custom"))
                 .isInstanceOf(BusinessException.class)

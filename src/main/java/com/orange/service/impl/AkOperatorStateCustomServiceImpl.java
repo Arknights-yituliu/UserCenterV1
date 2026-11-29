@@ -68,6 +68,9 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
         AkAccountBindingCustom binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
         if (binding == null) {
             AkSubaccountUid.validateForCreation(uid, subaccountUid);
+            if (AkAccountSource.SKLAND.matches(source)) {
+                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "skland 是森空岛保留来源");
+            }
             binding = new AkAccountBindingCustom();
             binding.setOwnerUid(uid);
             binding.setSubaccountUid(subaccountUid);
@@ -103,12 +106,13 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
      * 但不参与读取结果，避免调用方拿到大量未持有条目。</p>
      *
      * @param uid 用户中心 UID
+     * @param source 账号列表返回的存档来源，PAT 按存档 UID 读取时传 null
      * @return 个人存档已持有干员列表，无数据时返回空列表
      */
     @Override
-    public List<OperatorVO> listCustomOperators(Long uid, String subaccountUid) {
+    public List<OperatorVO> listCustomOperators(Long uid, String subaccountUid, String source) {
         AkSubaccountUid.validate(uid, subaccountUid);
-        AkSubaccountUid.requireExisting(customBindingMapper.findId(uid, subaccountUid));
+        AkSubaccountUid.requireMatchingSource(source, customBindingMapper.findSource(uid, subaccountUid));
         List<AkOperatorStateCustom> rows = customOperatorMapper.selectBySubaccountUid(subaccountUid);
         List<OperatorVO> items = new ArrayList<>(rows.size());
         for (AkOperatorStateCustom row : rows) {

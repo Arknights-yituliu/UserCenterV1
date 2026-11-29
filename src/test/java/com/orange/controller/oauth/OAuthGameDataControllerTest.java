@@ -74,12 +74,12 @@ class OAuthGameDataControllerTest {
         UserContext.setScope("arknights-data.read");
         var profile = new AkAccountVO();
         profile.setAkUid("7_1");
-        profile.setSource("custom");
+        profile.setSource("third_party");
         when(accounts.listBoundAccounts(7L)).thenReturn(List.of(profile));
 
         mvc.perform(get(path))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].source").value("custom"))
+                .andExpect(jsonPath("$.data[0].source").value("third_party"))
                 .andExpect(jsonPath("$.data[0].origin").doesNotHaveJsonPath());
     }
 
@@ -203,7 +203,7 @@ class OAuthGameDataControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"12345,skland", "7_1,custom"})
+    @CsvSource({"12345,skland", "7_1,custom", "7_1,third_party"})
     void oauthOperatorReadUsesExplicitAccountAndSource(String akUid, String source) throws Exception {
         var accounts = mock(AkAccountService.class);
         var customService = mock(AkOperatorStateCustomService.class);
@@ -256,9 +256,9 @@ class OAuthGameDataControllerTest {
                         .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(jsonPath("$.code").value(10002));
         mvc.perform(post(prefix + "/default/update").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"source\":\"custom\",\"akUid\":\"7_1\"}"))
+                        .content("{\"source\":\"third_party\",\"akUid\":\"7_1\"}"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(accounts).setDefaultSource(7L, "7_1", "custom");
+        verify(accounts).setDefaultSource(7L, "7_1", "third_party");
         mvc.perform(delete(prefix + "/profiles").param("subaccountUid", "7_1"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(customService).deleteProfile(7L, "7_1");
