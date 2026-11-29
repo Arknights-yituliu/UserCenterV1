@@ -91,13 +91,12 @@ public interface AkAccountService {
     SkinListVO listSkins(Long uid, String akUid);
 
     /**
-     * 批量保存某游戏账号的角色信息、干员数据、物品存量与皮肤数据：有则按属性比较后更新，无则新增，未传入的记录不处理
+     * 按来源增量保存森空岛账号或个人存档的干员数据
      *
-     * <p>皮肤语义与其他数据不同：携带 {@code skins} 时按本次提交全量对齐，未提交的旧皮肤会被删除；
-     * 省略时不改动已有皮肤数据。</p>
+     * <p>森空岛上传可同时保存账号信息、物品、皮肤和 player/info 快照。非空皮肤数组按完整集合保存。</p>
      *
      * @param uid     用户中心 UID
-     * @param request 保存参数（角色信息 + 干员数组 + 可选物品数组 + 可选皮肤数组），目标游戏账号取自 request.playerInfo.akUid
+     * @param request 保存参数，森空岛目标为 playerInfo.akUid，个人存档目标为 subaccountInfo.subaccountUid
      * @return 新增/更新/未变更条数统计（仅统计干员）
      */
     OperatorSaveResultVO saveOperators(Long uid, OperatorSaveRequest request);

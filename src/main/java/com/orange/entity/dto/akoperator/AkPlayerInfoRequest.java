@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * 游戏角色信息请求参数（保存接口每次必须携带）
+ * 森空岛干员上传的游戏角色信息
  *
  * <p>其中的 {@code akUid} 即保存接口的目标游戏账号；数据库行 id 与 create_time 不由客户端指定。
  * {@code channelName / channelMasterId / nickName} 是森空岛绑定列表里的账号展示信息，均为可选：

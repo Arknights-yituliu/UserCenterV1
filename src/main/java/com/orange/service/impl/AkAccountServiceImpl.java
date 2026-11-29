@@ -130,7 +130,7 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param itemDataMapper        物品存量 Mapper，读取整份 JSON 快照
      * @param skinMapper            皮肤数据 Mapper，读取账号已拥有皮肤
      * @param customBindingMapper          个人存档 Mapper
-     * @param customOperatorService 个人存档干员数据服务，读取个人存档时复用其字段映射
+     * @param customOperatorService 个人存档干员数据读写服务
      * @param saveExecutor          保存写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param unbindExecutor        解绑写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param stringRedisTemplate   Redis 客户端，用于跨实例的原子限流
@@ -363,15 +363,19 @@ public class AkAccountServiceImpl implements AkAccountService {
     }
 
     /**
-     * 批量保存某游戏账号的角色信息、干员数据、物品存量与皮肤数据
+     * 按来源保存森空岛账号资料及干员，或保存已有个人存档的干员
      *
      * @param uid     用户中心 UID
-     * @param request 保存参数（角色信息 + 干员数组 + 可选物品数组 + 可选皮肤数组 + 可选 player/info 文本），
-     *                目标游戏账号取自 request.playerInfo.akUid；账号展示信息取自 playerInfo 的三个可选字段
+     * @param request 保存参数，森空岛目标为 playerInfo.akUid，个人存档目标为 subaccountInfo.subaccountUid
      * @return 新增/更新/未变更条数统计（仅统计干员），三项之和等于传入干员记录数
      */
     @Override
     public OperatorSaveResultVO saveOperators(Long uid, OperatorSaveRequest request) {
+        if (!request.isSklandUpload()) {
+            return customOperatorService.saveCustomOperators(
+                    uid, request.getSubaccountInfo().getSubaccountUid(), request.getOperators());
+        }
+
         AkPlayerInfoRequest playerInfo = request.getPlayerInfo();
         String akUid = playerInfo.getAkUid();
         validateAkUid(akUid);

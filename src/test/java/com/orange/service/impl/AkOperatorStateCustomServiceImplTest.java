@@ -1,7 +1,6 @@
 package com.orange.service.impl;
 
 import com.orange.common.exception.BusinessException;
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkOperatorStateCustom;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
@@ -92,18 +91,13 @@ class AkOperatorStateCustomServiceImplTest {
 
         OperatorItemRequest item = new OperatorItemRequest();
         item.setId("char_002_amiya");
-        item.setOwned(1);
-        OperatorStateCustomSaveRequest request = new OperatorStateCustomSaveRequest();
-        request.setSubaccountUid(PROFILE);
-        request.setOperators(Collections.singletonList(item));
-
-        OperatorSaveResultVO result = service().saveCustomOperators(UID, request);
+        OperatorSaveResultVO result = service().saveCustomOperators(UID, PROFILE, List.of(item));
 
         ArgumentCaptor<List<AkOperatorStateCustom>> captor = ArgumentCaptor.forClass(List.class);
         verify(saveExecutor).save(eq(UID), eq(PROFILE), captor.capture());
         AkOperatorStateCustom record = captor.getValue().get(0);
         assertThat(record.getOperatorId()).isEqualTo("char_002_amiya");
-        assertThat(record.getOwned()).isEqualTo(1);
+        assertThat(record.getOwned()).isZero();
         assertThat(record.getLevel()).isZero();
         assertThat(result.getCreatedCount()).isEqualTo(1);
     }
@@ -114,11 +108,7 @@ class AkOperatorStateCustomServiceImplTest {
         first.setId("char_002_amiya");
         OperatorItemRequest second = new OperatorItemRequest();
         second.setId("char_002_amiya");
-        OperatorStateCustomSaveRequest request = new OperatorStateCustomSaveRequest();
-        request.setSubaccountUid(PROFILE);
-        request.setOperators(List.of(first, second));
-
-        assertThatThrownBy(() -> service().saveCustomOperators(UID, request))
+        assertThatThrownBy(() -> service().saveCustomOperators(UID, PROFILE, List.of(first, second)))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10002);
     }
@@ -138,13 +128,14 @@ class AkOperatorStateCustomServiceImplTest {
             assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
         }
-        OperatorStateCustomSaveRequest request = new OperatorStateCustomSaveRequest();
         for (String value : List.of("10012_1", "01001_1")) {
-            request.setSubaccountUid(value);
-            assertThatThrownBy(() -> service().saveCustomOperators(UID, request))
+            assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
+                    .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
+            assertThatThrownBy(() -> service().saveCustomOperators(UID, value, List.of()))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
             assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);
-            assertThatThrownBy(() -> service().listCustomOperators(UID, value)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service().listCustomOperators(UID, value))
+                    .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
         }
         org.mockito.Mockito.verifyNoInteractions(customBindingMapper, defaults, customOperatorMapper, saveExecutor);
     }

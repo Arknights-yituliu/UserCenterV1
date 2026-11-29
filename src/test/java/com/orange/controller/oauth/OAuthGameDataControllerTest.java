@@ -4,7 +4,6 @@ import com.orange.common.context.UserContext;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.controller.user.AkAccountController;
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
@@ -123,17 +122,56 @@ class OAuthGameDataControllerTest {
         verify(accounts).saveOperators(eq(7L), argThat(request -> "skland".equals(request.getSource())));
     }
 
-    @Test
-    void customOperatorWriteRequiresGameDataWriteScope() {
-        AkAccountService accountService = mock(AkAccountService.class);
-        AkOperatorStateCustomService customService = mock(AkOperatorStateCustomService.class);
-        OAuthAkAccountController controller = new OAuthAkAccountController(accountService, customService);
+    @ParameterizedTest
+    @CsvSource({
+            "/user/ak-accounts,custom", "/user/ak-accounts,third_party",
+            "/oauth2/ak-accounts,custom", "/oauth2/ak-accounts,third_party"
+    })
+    void customUploadValidatesOnlyItsTargetAndRejectsExtraData(String prefix, String source) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var customService = mock(AkOperatorStateCustomService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
+                        new OAuthAkAccountController(accounts, customService))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
         UserContext.setUid(7L);
-        UserContext.setScope("gama-data.write");
+        UserContext.setScope("arknights-data.write");
+        String path = prefix + "/operators/save";
+        String body = """
+                {"source":"%s","operators":[{"id":"amiya"}]}
+                """.formatted(source).trim();
+        String targetedBody = "{\"subaccountInfo\":{\"subaccountUid\":\"7_1\"}," + body.substring(1);
 
-        assertDoesNotThrow(() -> controller.saveCustomOperators(new OperatorStateCustomSaveRequest()));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.msg").value("subaccountInfo.subaccountUid 不能为空"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"playerData\":\"not-empty\"," + targetedBody.substring(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(10002));
+        verify(accounts, never()).saveOperators(any(), any());
 
-        verify(customService).saveCustomOperators(eq(7L), any(OperatorStateCustomSaveRequest.class));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"playerInfo\":{},\"items\":[],\"skins\":[],\"playerData\":\"\","
+                                + targetedBody.substring(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+        verify(accounts).saveOperators(eq(7L), argThat(request -> source.equals(request.getSource())
+                && "7_1".equals(request.getSubaccountInfo().getSubaccountUid())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts", "/oauth2/ak-accounts"})
+    void standaloneCustomUploadIsRemoved(String prefix) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var customService = mock(AkOperatorStateCustomService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
+                new OAuthAkAccountController(accounts, customService)).build();
+
+        mvc.perform(post(prefix + "/custom-operators/save")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subaccountUid\":\"7_1\",\"operators\":[{\"id\":\"amiya\"}]}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -184,7 +222,7 @@ class OAuthGameDataControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/user/ak-accounts", "/oauth2/ak-accounts"})
-    void profileEndpointsValidateUploadsAndUseAuthenticatedOwner(String prefix) throws Exception {
+    void profileEndpointsValidateRequestsAndUseAuthenticatedOwner(String prefix) throws Exception {
         var accounts = mock(AkAccountService.class);
         var customService = mock(AkOperatorStateCustomService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
@@ -217,15 +255,6 @@ class OAuthGameDataControllerTest {
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(jsonPath("$.code").value(10002));
-        mvc.perform(post(prefix + "/custom-operators/save").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"operators\":[{\"id\":\"amiya\"}]}"))
-                .andExpect(jsonPath("$.code").value(10002));
-        verify(customService, never()).saveCustomOperators(any(), any());
-        mvc.perform(post(prefix + "/custom-operators/save").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"subaccountUid\":\"7_1\",\"operators\":[{\"id\":\"amiya\"}]}"))
-                .andExpect(jsonPath("$.code").value(200));
-        verify(customService).saveCustomOperators(eq(7L),
-                argThat(request -> "7_1".equals(request.getSubaccountUid())));
         mvc.perform(post(prefix + "/default/update").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"source\":\"custom\",\"akUid\":\"7_1\"}"))
                 .andExpect(jsonPath("$.code").value(200));
@@ -238,11 +267,9 @@ class OAuthGameDataControllerTest {
     private void assertAccountRoutes(Class<?> controllerClass, boolean queryParametersRequired) throws NoSuchMethodException {
         Method read = controllerClass.getDeclaredMethod("listOperators", String.class, String.class);
         Method save = controllerClass.getDeclaredMethod("saveOperators", OperatorSaveRequest.class);
-        Method customSave = controllerClass.getDeclaredMethod("saveCustomOperators", OperatorStateCustomSaveRequest.class);
 
         assertEquals("/operators", read.getAnnotation(GetMapping.class).value()[0]);
         assertEquals("/operators/save", save.getAnnotation(PostMapping.class).value()[0]);
-        assertEquals("/custom-operators/save", customSave.getAnnotation(PostMapping.class).value()[0]);
         assertEquals("akUid", read.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("source", read.getParameters()[1].getAnnotation(RequestParam.class).value());
         assertEquals(queryParametersRequired, read.getParameters()[0].getAnnotation(RequestParam.class).required());

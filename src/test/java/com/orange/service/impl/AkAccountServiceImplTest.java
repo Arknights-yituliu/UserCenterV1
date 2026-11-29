@@ -5,6 +5,7 @@ import com.orange.common.exception.BusinessException;
 import com.orange.entity.dto.akoperator.AkPlayerInfoRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.dto.akoperator.AkSubaccountInfoRequest;
 import com.orange.entity.po.AkAccountBinding;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkOperatorState;
@@ -22,6 +23,8 @@ import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.service.AkOperatorStateCustomService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -37,11 +40,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -424,6 +429,7 @@ class AkAccountServiceImplTest {
         OperatorItemRequest operator = new OperatorItemRequest();
         operator.setId("char-1");
         OperatorSaveRequest request = new OperatorSaveRequest();
+        request.setSource("skland");
         request.setPlayerInfo(playerInfo);
         request.setOperators(List.of(operator));
         when(saveExecutor.save(eq("ak-1"), eq(UID), anyList(), isNull(), isNull(), isNull(),
@@ -433,6 +439,33 @@ class AkAccountServiceImplTest {
 
         assertThat(result).isNotNull();
         assertThat(result.getCreatedCount()).isEqualTo(1);
+        verify(saveExecutor).save(eq("ak-1"), eq(UID),
+                argThat(operators -> operators.size() == 1 && operators.get(0).getOwned() == 1),
+                isNull(), isNull(), isNull(), eq("官服"), eq("1001"), eq("管理员"));
+        verifyNoInteractions(customOperatorService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"custom", "third_party", "SKLAND"})
+    void savesOtherSourcesToTheSelectedCustomProfile(String source) {
+        var request = new OperatorSaveRequest();
+        request.setSource(source);
+        var subaccountInfo = new AkSubaccountInfoRequest();
+        subaccountInfo.setSubaccountUid(PROFILE);
+        request.setSubaccountInfo(subaccountInfo);
+        var playerInfo = new AkPlayerInfoRequest();
+        playerInfo.setAkUid("ak-1");
+        request.setPlayerInfo(playerInfo);
+        var operator = new OperatorItemRequest();
+        operator.setId("char-1");
+        request.setOperators(List.of(operator));
+        var result = new OperatorSaveResultVO(0, 1, 0);
+        when(customOperatorService.saveCustomOperators(UID, PROFILE, request.getOperators())).thenReturn(result);
+
+        assertThat(service().saveOperators(UID, request)).isSameAs(result);
+
+        verify(customOperatorService).saveCustomOperators(UID, PROFILE, request.getOperators());
+        verifyNoInteractions(saveExecutor, stringRedisTemplate);
     }
 
     @Test

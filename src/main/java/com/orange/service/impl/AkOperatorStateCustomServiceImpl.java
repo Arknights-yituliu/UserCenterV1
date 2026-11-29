@@ -4,7 +4,6 @@ import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkOperatorStateCustom;
@@ -125,15 +124,14 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
      * 保存当前用户的个人存档干员数据
      *
      * @param uid     用户中心 UID
-     * @param request 保存参数（干员数组）
+     * @param subaccountUid 个人存档 UID
+     * @param operators 干员列表
      * @return 新增/更新/未变更条数统计，三项之和等于传入记录数
      */
     @Override
-    public OperatorSaveResultVO saveCustomOperators(Long uid, OperatorStateCustomSaveRequest request) {
-        // 先归一化（缺省/null/空字符串补 0）再校验重复 ID，保证比较语义与落库值一致
-        String subaccountUid = request.getSubaccountUid();
+    public OperatorSaveResultVO saveCustomOperators(Long uid, String subaccountUid, List<OperatorItemRequest> operators) {
         AkSubaccountUid.validate(uid, subaccountUid);
-        List<AkOperatorStateCustom> records = normalizeOperators(request.getOperators());
+        List<AkOperatorStateCustom> records = normalizeOperators(operators);
         return saveWithRetry(uid, subaccountUid, records);
     }
 

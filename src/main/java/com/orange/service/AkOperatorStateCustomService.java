@@ -1,6 +1,6 @@
 package com.orange.service;
 
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
+import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
@@ -26,8 +26,9 @@ public interface AkOperatorStateCustomService {
      * 保存当前用户的个人存档干员数据：有则按属性比较后更新，无则新增，未传入的记录不处理
      *
      * @param uid     用户中心 UID
-     * @param request 保存参数（干员数组）
+     * @param subaccountUid 个人存档 UID
+     * @param operators 干员列表
      * @return 新增/更新/未变更条数统计
      */
-    OperatorSaveResultVO saveCustomOperators(Long uid, OperatorStateCustomSaveRequest request);
+    OperatorSaveResultVO saveCustomOperators(Long uid, String subaccountUid, List<OperatorItemRequest> operators);
 }

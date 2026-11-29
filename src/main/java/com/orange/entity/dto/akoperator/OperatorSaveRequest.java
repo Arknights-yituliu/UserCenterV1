@@ -1,22 +1,24 @@
 package com.orange.entity.dto.akoperator;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.orange.common.enums.AkAccountSource;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
 /**
  * 干员数据批量保存请求参数
  *
- * <p>每次请求都必须包含 {@code source}、{@code playerInfo} 与非空干员数组；传入的干员 ID 有则按属性比较后更新，
- * 无则新增，没传的 ID 不处理也不删除。可同时携带物品存量数组 {@code items}，语义与干员一致：
- * 已存在的物品按数量比较后更新，未传入的物品不处理也不删除。可同时携带皮肤数组 {@code skins}，
- * 语义不同：皮肤是账号维度的完整集合，携带时按本次提交全量对齐（补新增、改时间、删未提交）。
- * 还可携带 player/info 文本 {@code playerData}，原样落库、不解析不校验结构，每次携带即整段覆盖。
- * 当前用户首次上传该游戏账号时直接建立绑定关系。</p>
+ * <p>{@code source} 为 skland 时，上传目标由 {@code playerInfo} 指定，可携带物品、皮肤和
+ * player/info 快照。其他来源按 {@code subaccountInfo} 定位已有个人存档，仅保存干员。</p>
+ *
+ * <p>两种来源均按干员 ID 增量保存，未提交的干员保留。</p>
  *
  * @author UserCenter
  */
@@ -29,10 +31,11 @@ public class OperatorSaveRequest {
     @NotBlank(message = "source 不能为空")
     private String source;
 
-    /** 本次上传对应的游戏角色信息（完整状态） */
-    @NotNull(message = "playerInfo不能为空")
-    @Valid
+    /** 森空岛上传的游戏角色信息 */
     private AkPlayerInfoRequest playerInfo;
+
+    /** 个人存档上传的目标信息 */
+    private AkSubaccountInfoRequest subaccountInfo;
 
     /** 干员数组，空数组拒绝 */
     @NotEmpty(message = "干员数据不能为空")
@@ -54,6 +57,43 @@ public class OperatorSaveRequest {
     @Size(max = PLAYER_DATA_MAX_LENGTH, message = "playerData长度不能超过2000000字符")
     private String playerData;
 
+    @JsonIgnore
+    public boolean isSklandUpload() {
+        return AkAccountSource.SKLAND.matches(source);
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "playerInfo不能为空")
+    public boolean isPlayerInfoPresent() {
+        return !isSklandUpload() || playerInfo != null;
+    }
+
+    /** 仅在森空岛上传时级联校验角色信息。 */
+    @JsonIgnore
+    @Valid
+    public AkPlayerInfoRequest getSklandPlayerInfoForValidation() {
+        return isSklandUpload() ? playerInfo : null;
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "subaccountInfo.subaccountUid 不能为空")
+    public boolean isSubaccountUidPresent() {
+        return !isCustomUpload()
+                || (subaccountInfo != null && StringUtils.hasText(subaccountInfo.getSubaccountUid()));
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "个人存档上传仅支持干员数据，不能携带非空 items、skins 或 playerData")
+    public boolean isExtraDataSupported() {
+        return !isCustomUpload()
+                || (CollectionUtils.isEmpty(items) && CollectionUtils.isEmpty(skins)
+                    && !StringUtils.hasLength(playerData));
+    }
+
+    private boolean isCustomUpload() {
+        return StringUtils.hasText(source) && !isSklandUpload();
+    }
+
     public String getSource() {
         return source;
     }
@@ -68,6 +108,14 @@ public class OperatorSaveRequest {
 
     public void setPlayerInfo(AkPlayerInfoRequest playerInfo) {
         this.playerInfo = playerInfo;
+    }
+
+    public AkSubaccountInfoRequest getSubaccountInfo() {
+        return subaccountInfo;
+    }
+
+    public void setSubaccountInfo(AkSubaccountInfoRequest subaccountInfo) {
+        this.subaccountInfo = subaccountInfo;
     }
 
     public List<OperatorItemRequest> getOperators() {

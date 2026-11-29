@@ -4,7 +4,6 @@ import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
@@ -156,27 +155,15 @@ public class AkAccountController {
     }
 
     /**
-     * 批量保存某游戏账号的角色信息与干员数据：传入的干员 ID 有则按属性比较后更新，无则新增，未传入的记录不处理
+     * 按来源保存森空岛账号或个人存档中的干员数据
      *
-     * @param request 保存参数（角色信息 + 非空干员数组），目标游戏账号取自 playerInfo.akUid
+     * @param request 保存参数，森空岛使用 playerInfo.akUid，个人存档使用 subaccountInfo.subaccountUid
      * @return 新增/更新/未变更条数统计
      */
-    @Operation(summary = "批量保存角色信息与干员数据")
+    @Operation(summary = "按来源保存干员数据")
     @PostMapping("/operators/save")
     public Result<OperatorSaveResultVO> saveOperators(@Valid @RequestBody OperatorSaveRequest request) {
         return Result.success(akAccountService.saveOperators(UserContext.requireUid(), request));
-    }
-
-    /**
-     * 保存当前用户个人存档的干员数据：传入的干员 ID 有则按属性比较后更新，无则新增，未传入的记录不处理
-     *
-     * @param request 保存参数（非空干员数组）
-     * @return 新增/更新/未变更条数统计
-     */
-    @Operation(summary = "保存个人存档的干员数据")
-    @PostMapping("/custom-operators/save")
-    public Result<OperatorSaveResultVO> saveCustomOperators(@Valid @RequestBody OperatorStateCustomSaveRequest request) {
-        return Result.success(akOperatorStateCustomService.saveCustomOperators(UserContext.requireUid(), request));
     }
 
     @Operation(summary = "创建或获取个人存档")

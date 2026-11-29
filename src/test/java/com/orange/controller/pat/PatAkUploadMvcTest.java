@@ -53,6 +53,7 @@ class PatAkUploadMvcTest {
     private static final String BODY = """
             {
               "source": "skland",
+              "subaccountInfo": {"subaccountUid": "7001_1"},
               "playerInfo": {"akUid": "other-account", "channelName": "官服",
                              "channelMasterId": "1001", "nickName": "博士"},
               "operators": [{"id": "char_002_amiya", "level": 80}],
@@ -158,6 +159,7 @@ class PatAkUploadMvcTest {
         verify(akAccountService).saveOperators(eq(UID), captor.capture());
         OperatorSaveRequest request = captor.getValue();
         assertThat(request.getSource()).isEqualTo("skland");
+        assertThat(request.getSubaccountInfo().getSubaccountUid()).isEqualTo("7001_1");
         assertThat(request.getPlayerInfo().getAkUid()).isEqualTo("other-account");
         assertThat(request.getPlayerInfo().getChannelName()).isEqualTo("官服");
         assertThat(request.getPlayerInfo().getChannelMasterId()).isEqualTo("1001");
@@ -189,6 +191,12 @@ class PatAkUploadMvcTest {
             "{\"source\":\"  \",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[]}",
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\" \"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"skland\",\"subaccountInfo\":{\"subaccountUid\":\"7001_1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"custom\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"custom\",\"subaccountInfo\":{\"subaccountUid\":\" \"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"custom\",\"subaccountInfo\":{\"subaccountUid\":\"7001_1\"},\"operators\":[{\"id\":\"amiya\"}],\"items\":[{\"itemId\":\"3001\",\"count\":1}]}",
+            "{\"source\":\"custom\",\"subaccountInfo\":{\"subaccountUid\":\"7001_1\"},\"operators\":[{\"id\":\"amiya\"}],\"skins\":[{\"skinId\":\"skin_1\"}]}",
+            "{\"source\":\"custom\",\"subaccountInfo\":{\"subaccountUid\":\"7001_1\"},\"operators\":[{\"id\":\"amiya\"}],\"playerData\":\" \"}",
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\",\"level\":-1}]}",
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"items\":[{\"itemId\":\"3001\",\"count\":-1}]}",
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"skins\":[{\"skinId\":\"\"}]}"
@@ -200,6 +208,26 @@ class PatAkUploadMvcTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(10002));
         verifyNoInteractions(akAccountService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"custom", "third_party"})
+    void acceptsCustomProfileTargetWithoutPlayerInfo(String source) throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", null, true));
+        when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
+        String body = """
+                {"source":"%s","subaccountInfo":{"subaccountUid":"7001_1"},"operators":[{"id":"amiya"}]}
+                """.formatted(source);
+
+        mockMvc.perform(post(PATH).header("Authorization", "Bearer " + PAT)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.createdCount").value(1));
+        var captor = ArgumentCaptor.forClass(OperatorSaveRequest.class);
+        verify(akAccountService).saveOperators(eq(UID), captor.capture());
+        assertThat(captor.getValue().getSource()).isEqualTo(source);
+        assertThat(captor.getValue().getSubaccountInfo().getSubaccountUid()).isEqualTo("7001_1");
     }
 
     @Test

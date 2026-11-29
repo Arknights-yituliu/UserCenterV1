@@ -96,24 +96,18 @@ public class PatAkAccountController {
     }
 
     /**
-     * 批量保存游戏角色信息和干员数据。PAT 须具备 {@code arknights-data.write} 或覆盖它的授权范围。
+     * 按来源保存干员。PAT 须具备 {@code arknights-data.write} 或覆盖它的授权范围。
      *
-     * <p>Spring 在调用方法前校验请求体，要求包含 {@code playerInfo} 和非空的 {@code operators}。
-     * {@code playerInfo.akUid} 指定目标游戏账号，用户中心 UID 来自已认证的 PAT。
-     * 保存服务按游戏账号限流，并在写入事务中为当前用户建立首次上传的绑定。</p>
+     * <p>{@code source} 为 skland 时以 {@code playerInfo.akUid} 为目标，其他来源以
+     * {@code subaccountInfo.subaccountUid} 定位 PAT 用户本人的已有存档。</p>
      *
-     * <p>干员按本次提交的 ID 新增或更新，未提交的干员记录予以保留。可选的 {@code items} 和
-     * {@code skins} 收到非空数组时分别覆盖物品快照和全量对齐皮肤集合，非空 {@code playerData}
-     * 则原样覆盖角色数据镜像。</p>
-     *
-     * @param request 与 OAuth 上传接口共用的保存请求，包含角色信息、干员列表及可选的物品、皮肤和角色数据镜像
+     * @param request 与 OAuth 上传接口共用的保存请求
      * @return 干员记录的新增、更新与未变更数量，三项之和等于本次提交的干员记录数
      */
-    @Operation(summary = "批量保存角色信息与干员数据（PAT）")
+    @Operation(summary = "按来源保存干员数据（PAT）")
     @PostMapping("/operators/save")
     public Result<OperatorSaveResultVO> saveOperators(@Valid @RequestBody OperatorSaveRequest request) {
         UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
-        // 写入只从 PAT 取用户身份，目标游戏账号由保存服务从 playerInfo.akUid 读取。
         return Result.success(akAccountService.saveOperators(UserContext.requireUid(), request));
     }
 }

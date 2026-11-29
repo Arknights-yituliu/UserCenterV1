@@ -3,7 +3,6 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.orange.common.exception.BusinessException;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
-import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
@@ -105,10 +104,11 @@ class AkAccountBindingCustomDatabaseTest {
         binding.setSource("custom");
         customBindingMapper.insert(binding);
 
-        assertThat(service.saveCustomOperators(OWNER, request(legacyProfile, 1)).getCreatedCount()).isOne();
+        assertThat(service.createProfile(OWNER, legacyProfile, "external", null))
+                .isEqualTo(new AkProfileCreateResultVO(legacyProfile, "custom"));
+        assertThat(service.saveCustomOperators(OWNER, legacyProfile, List.of(operator(1))).getCreatedCount()).isOne();
         assertThat(service.listCustomOperators(OWNER, legacyProfile)).hasSize(1);
         service.deleteProfile(OWNER, legacyProfile);
-        assertThat(customBindingMapper.findId(OWNER, legacyProfile)).isNull();
     }
 
     @Test
@@ -119,10 +119,10 @@ class AkAccountBindingCustomDatabaseTest {
                 .extracting(AkAccountBindingCustom::getSubaccountUid, AkAccountBindingCustom::getSource,
                         AkAccountBindingCustom::getNote)
                 .containsExactlyInAnyOrder(tuple(MAIN, "external", "主号备注"), tuple(ALT, "custom", null));
-        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 1)).getCreatedCount()).isOne();
-        assertThat(service.saveCustomOperators(OWNER, request(ALT, 2)).getCreatedCount()).isOne();
-        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 1)).getUnchangedCount()).isOne();
-        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 3)).getUpdatedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, MAIN, List.of(operator(1))).getCreatedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, ALT, List.of(operator(2))).getCreatedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, MAIN, List.of(operator(1))).getUnchangedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, MAIN, List.of(operator(3))).getUpdatedCount()).isOne();
         assertThat(service.listCustomOperators(OWNER, MAIN).get(0).getLevel()).isEqualTo(3);
         assertThat(service.listCustomOperators(OWNER, ALT).get(0).getLevel()).isEqualTo(2);
         assertThat(jdbc.queryForList("SELECT subaccount_uid FROM ak_operator_state_custom", String.class))
@@ -131,7 +131,7 @@ class AkAccountBindingCustomDatabaseTest {
         service.deleteProfile(OWNER, MAIN);
         assertThat(defaults.selectByUid(OWNER).getAkUid()).isEqualTo(ALT);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isOne();
-        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, request(MAIN, 4)))
+        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, MAIN, List.of(operator(4))))
                 .isInstanceOf(BusinessException.class);
         service.deleteProfile(OWNER, ALT);
         assertThat(defaults.selectByUid(OWNER)).isNull();
@@ -141,14 +141,12 @@ class AkAccountBindingCustomDatabaseTest {
     @Test
     void rollsBackInsertWhenUpdatingAnExistingOperatorFails() {
         service.createProfile(OWNER, MAIN, null, null);
-        service.saveCustomOperators(OWNER, request(MAIN, 1));
+        service.saveCustomOperators(OWNER, MAIN, List.of(operator(1)));
         var originalTime = customBindingMapper.listByOwner(OWNER).get(0).getUpdateTime();
         jdbc.execute("ALTER TABLE ak_operator_state_custom ADD CHECK (level < 10)");
-        var request = request(MAIN, 12);
         var extra = new OperatorItemRequest();
         extra.setId("another");
-        request.setOperators(List.of(extra, request.getOperators().get(0)));
-        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, request))
+        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, MAIN, List.of(extra, operator(12))))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isOne();
         assertThat(service.listCustomOperators(OWNER, MAIN).get(0).getLevel()).isOne();
@@ -181,15 +179,12 @@ class AkAccountBindingCustomDatabaseTest {
         }
     }
 
-    private OperatorStateCustomSaveRequest request(String subaccountUid, int level) {
+    private OperatorItemRequest operator(int level) {
         var operator = new OperatorItemRequest();
         operator.setId("same-operator");
         operator.setOwned(1);
         operator.setLevel(level);
-        var request = new OperatorStateCustomSaveRequest();
-        request.setSubaccountUid(subaccountUid);
-        request.setOperators(List.of(operator));
-        return request;
+        return operator;
     }
 
     @TestConfiguration
