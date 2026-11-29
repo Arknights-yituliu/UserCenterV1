@@ -274,8 +274,8 @@ public class AkAccountServiceImpl implements AkAccountService {
     public void setDefaultSource(Long uid, String akUid, String source) {
         AkAccountSource accountSource = AkAccountSource.fromValue(source);
         if (accountSource == AkAccountSource.MANUAL) {
-            AkProfileUid.validate(uid, akUid);
-            AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, akUid));
+            AkSubaccountUid.validate(uid, akUid);
+            AkSubaccountUid.requireExisting(manualBindingMapper.lockId(uid, akUid));
         } else {
             validateAkUid(akUid);
             requireBinding(akUid, uid);

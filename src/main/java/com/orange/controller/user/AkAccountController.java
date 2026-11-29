@@ -182,14 +182,14 @@ public class AkAccountController {
     @PostMapping("/profiles")
     public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
         akOperatorStateManualService.createProfile(
-                UserContext.requireUid(), request.profileUid(), request.source(), request.note());
+                UserContext.requireUid(), request.subaccountUid(), request.source(), request.note());
         return Result.success();
     }
 
     @Operation(summary = "删除个人存档及其干员明细")
     @DeleteMapping("/profiles")
-    public Result<Void> deleteProfile(@RequestParam(value = "profileUid", required = false) String profileUid) {
-        akOperatorStateManualService.deleteProfile(UserContext.requireUid(), profileUid);
+    public Result<Void> deleteProfile(@RequestParam(value = "subaccountUid", required = false) String subaccountUid) {
+        akOperatorStateManualService.deleteProfile(UserContext.requireUid(), subaccountUid);
         return Result.success();
     }
 }

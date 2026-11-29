@@ -94,7 +94,7 @@ class AkOperatorStateManualServiceImplTest {
         item.setId("char_002_amiya");
         item.setOwned(1);
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
-        request.setProfileUid(PROFILE);
+        request.setSubaccountUid(PROFILE);
         request.setOperators(Collections.singletonList(item));
 
         OperatorSaveResultVO result = service().saveManualOperators(UID, request);
@@ -115,7 +115,7 @@ class AkOperatorStateManualServiceImplTest {
         OperatorItemRequest second = new OperatorItemRequest();
         second.setId("char_002_amiya");
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
-        request.setProfileUid(PROFILE);
+        request.setSubaccountUid(PROFILE);
         request.setOperators(List.of(first, second));
 
         assertThatThrownBy(() -> service().saveManualOperators(UID, request))
@@ -142,7 +142,7 @@ class AkOperatorStateManualServiceImplTest {
         }
         OperatorStateManualSaveRequest request = new OperatorStateManualSaveRequest();
         for (String value : List.of("10012_1", "01001_1")) {
-            request.setProfileUid(value);
+            request.setSubaccountUid(value);
             assertThatThrownBy(() -> service().saveManualOperators(UID, request))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
             assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);

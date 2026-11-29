@@ -61,11 +61,11 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     }
 
     @Override
-    public void createProfile(Long uid, String profileUid, String source, String note) {
-        AkProfileUid.validateForCreation(uid, profileUid);
+    public void createProfile(Long uid, String subaccountUid, String source, String note) {
+        AkSubaccountUid.validateForCreation(uid, subaccountUid);
         AkAccountBindingManual binding = new AkAccountBindingManual();
         binding.setOwnerUid(uid);
-        binding.setSubaccountUid(profileUid);
+        binding.setSubaccountUid(subaccountUid);
         binding.setSource(source == null ? AkAccountSource.MANUAL.getValue() : source);
         binding.setNote(note);
         try {
@@ -77,11 +77,11 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
 
     @Override
     @Transactional
-    public void deleteProfile(Long uid, String profileUid) {
-        AkProfileUid.validate(uid, profileUid);
-        long id = AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, profileUid));
-        manualMapper.deleteBySubaccountUid(profileUid);
-        defaults.deleteByTarget(uid, AkAccountSource.MANUAL.getValue(), profileUid);
+    public void deleteProfile(Long uid, String subaccountUid) {
+        AkSubaccountUid.validate(uid, subaccountUid);
+        long id = AkSubaccountUid.requireExisting(manualBindingMapper.lockId(uid, subaccountUid));
+        manualMapper.deleteBySubaccountUid(subaccountUid);
+        defaults.deleteByTarget(uid, AkAccountSource.MANUAL.getValue(), subaccountUid);
         manualBindingMapper.deleteById(id);
     }
 
@@ -95,10 +95,10 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
      * @return 手动版已持有干员列表，无数据时返回空列表
      */
     @Override
-    public List<OperatorVO> listManualOperators(Long uid, String profileUid) {
-        AkProfileUid.validate(uid, profileUid);
-        AkProfileUid.requireExisting(manualBindingMapper.findId(uid, profileUid));
-        List<AkOperatorStateManual> rows = manualMapper.selectBySubaccountUid(profileUid);
+    public List<OperatorVO> listManualOperators(Long uid, String subaccountUid) {
+        AkSubaccountUid.validate(uid, subaccountUid);
+        AkSubaccountUid.requireExisting(manualBindingMapper.findId(uid, subaccountUid));
+        List<AkOperatorStateManual> rows = manualMapper.selectBySubaccountUid(subaccountUid);
         List<OperatorVO> items = new ArrayList<>(rows.size());
         for (AkOperatorStateManual row : rows) {
             if (!Integer.valueOf(1).equals(row.getOwned())) {
@@ -119,10 +119,10 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     @Override
     public OperatorSaveResultVO saveManualOperators(Long uid, OperatorStateManualSaveRequest request) {
         // 先归一化（缺省/null/空字符串补 0）再校验重复 ID，保证比较语义与落库值一致
-        String profileUid = request.getProfileUid();
-        AkProfileUid.validate(uid, profileUid);
+        String subaccountUid = request.getSubaccountUid();
+        AkSubaccountUid.validate(uid, subaccountUid);
         List<AkOperatorStateManual> records = normalizeOperators(request.getOperators());
-        return saveWithRetry(uid, profileUid, records);
+        return saveWithRetry(uid, subaccountUid, records);
     }
 
     /**
@@ -132,10 +132,10 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
      * @param records 本次提交的手动版干员记录（已归一化）
      * @return 新增/更新/未变更条数统计
      */
-    private OperatorSaveResultVO saveWithRetry(Long uid, String profileUid, List<AkOperatorStateManual> records) {
+    private OperatorSaveResultVO saveWithRetry(Long uid, String subaccountUid, List<AkOperatorStateManual> records) {
         for (int attempt = 0; ; attempt++) {
             try {
-                return saveExecutor.save(uid, profileUid, records);
+                return saveExecutor.save(uid, subaccountUid, records);
             } catch (DuplicateKeyException | PessimisticLockingFailureException e) {
                 if (attempt >= SAVE_MAX_RETRY) {
                     LogUtil.warn(AkOperatorStateManualServiceImpl.class,

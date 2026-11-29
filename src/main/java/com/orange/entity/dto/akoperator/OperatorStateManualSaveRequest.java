@@ -9,22 +9,22 @@ import java.util.List;
 /**
  * 手动修改版干员数据保存请求参数
  *
- * <p>profileUid 指向本人的个人存档。
+ * <p>subaccountUid 指向本人的个人存档。
  * 传入的干员 ID 已存在则按属性比较后更新，不存在则新增；没传的 ID 不处理也不删除。</p>
  *
  * @author UserCenter
  */
 public class OperatorStateManualSaveRequest {
 
-    @NotBlank(message = "profileUid 不能为空")
-    private String profileUid;
+    @NotBlank(message = "subaccountUid 不能为空")
+    private String subaccountUid;
 
-    public String getProfileUid() {
-        return profileUid;
+    public String getSubaccountUid() {
+        return subaccountUid;
     }
 
-    public void setProfileUid(String profileUid) {
-        this.profileUid = profileUid;
+    public void setSubaccountUid(String subaccountUid) {
+        this.subaccountUid = subaccountUid;
     }
 
     /** 干员数组，空数组拒绝 */

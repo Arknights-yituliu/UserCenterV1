@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -143,31 +144,36 @@ class OAuthGameDataControllerTest {
         UserContext.setUid(7L);
         UserContext.setScope("arknights-data.read");
         if (prefix.startsWith("/oauth2")) {
-            mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_1"))
+            mvc.perform(delete(prefix + "/profiles").param("subaccountUid", "7_1"))
                     .andExpect(jsonPath("$.code").value(80008));
             verify(manual, never()).deleteProfile(any(), any());
         }
         UserContext.setScope("arknights-data.write");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"profileUid\":\"7_9\",\"source\":\"import\",\"note\":\"主号\"}"))
+                        .content("{\"subaccountUid\":\"7_9\",\"source\":\"import\",\"note\":\"主号\"}"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(manual).createProfile(7L, "7_9", "import", "主号");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"profileUid\":\"7_1\",\"origin\":\"import\"}"))
+                        .content("{\"subaccountUid\":\"7_1\",\"origin\":\"import\"}"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(manual).createProfile(7L, "7_1", "import", null);
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"profileUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
+                        .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(jsonPath("$.code").value(10002));
         mvc.perform(post(prefix + "/manual-operators/save").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operators\":[{\"id\":\"amiya\"}]}"))
                 .andExpect(jsonPath("$.code").value(10002));
         verify(manual, never()).saveManualOperators(any(), any());
+        mvc.perform(post(prefix + "/manual-operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subaccountUid\":\"7_1\",\"operators\":[{\"id\":\"amiya\"}]}"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(manual).saveManualOperators(eq(7L),
+                argThat(request -> "7_1".equals(request.getSubaccountUid())));
         mvc.perform(post(prefix + "/default/update").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"source\":\"manual\",\"akUid\":\"7_1\"}"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(accounts).setDefaultSource(7L, "7_1", "manual");
-        mvc.perform(delete(prefix + "/profiles").param("profileUid", "7_1"))
+        mvc.perform(delete(prefix + "/profiles").param("subaccountUid", "7_1"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(manual).deleteProfile(7L, "7_1");
     }

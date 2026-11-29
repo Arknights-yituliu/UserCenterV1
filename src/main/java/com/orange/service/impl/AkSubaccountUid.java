@@ -5,17 +5,17 @@ import com.orange.common.exception.BusinessException;
 
 import java.util.regex.Pattern;
 
-final class AkProfileUid {
+final class AkSubaccountUid {
 
     private static final Pattern NUMERIC_SUFFIX = Pattern.compile("[0-9]");
 
-    private AkProfileUid() {}
+    private AkSubaccountUid() {}
 
     static void validateForCreation(Long uid, String value) {
         validate(uid, value);
         String suffix = value.substring(value.indexOf('_') + 1);
         if (!NUMERIC_SUFFIX.matcher(suffix).matches()) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "profileUid 后缀须为一位半角数字（0 至 9）");
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "subaccountUid 后缀须为一位半角数字（0 至 9）");
         }
     }
 
@@ -31,7 +31,7 @@ final class AkProfileUid {
         }
         String suffix = value.substring(split + 1);
         if (isSpace(suffix.codePointAt(0)) || isSpace(suffix.codePointBefore(suffix.length()))
-                || suffix.codePoints().anyMatch(AkProfileUid::invalidCharacter)) {
+                || suffix.codePoints().anyMatch(AkSubaccountUid::invalidCharacter)) {
             throw invalid();
         }
     }
@@ -56,6 +56,6 @@ final class AkProfileUid {
     }
 
     private static BusinessException invalid() {
-        return new BusinessException(ResultCode.PARAM_VALID_ERROR, "profileUid 须为当前账号UID_自填后缀，最长32个字符");
+        return new BusinessException(ResultCode.PARAM_VALID_ERROR, "subaccountUid 须为当前账号UID_自填后缀，最长32个字符");
     }
 }

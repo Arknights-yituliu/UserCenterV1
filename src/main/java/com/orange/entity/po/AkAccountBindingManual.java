@@ -17,7 +17,7 @@ public class AkAccountBindingManual {
     /** 所属酸橙云账号 UID */
     private Long ownerUid;
 
-    /** 完整子账号 UID，对外称 profileUid */
+    /** 完整子账号 UID */
     private String subaccountUid;
 
     /** 建档来源 */

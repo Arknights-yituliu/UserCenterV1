@@ -9,9 +9,9 @@ import java.util.List;
 /** 明日方舟个人存档管理和干员读写。 */
 public interface AkOperatorStateManualService {
 
-    void createProfile(Long uid, String profileUid, String source, String note);
+    void createProfile(Long uid, String subaccountUid, String source, String note);
 
-    void deleteProfile(Long uid, String profileUid);
+    void deleteProfile(Long uid, String subaccountUid);
 
     /**
      * 读取当前用户的手动修改版干员数据
@@ -19,7 +19,7 @@ public interface AkOperatorStateManualService {
      * @param uid 用户中心 UID
      * @return 手动版干员列表，无数据时返回空列表
      */
-    List<OperatorVO> listManualOperators(Long uid, String profileUid);
+    List<OperatorVO> listManualOperators(Long uid, String subaccountUid);
 
     /**
      * 保存当前用户的手动修改版干员数据：有则按属性比较后更新，无则新增，未传入的记录不处理

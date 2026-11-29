@@ -174,13 +174,13 @@ class AkAccountBindingManualDatabaseTest {
         }
     }
 
-    private OperatorStateManualSaveRequest request(String profileUid, int level) {
+    private OperatorStateManualSaveRequest request(String subaccountUid, int level) {
         var operator = new OperatorItemRequest();
         operator.setId("same-operator");
         operator.setOwned(1);
         operator.setLevel(level);
         var request = new OperatorStateManualSaveRequest();
-        request.setProfileUid(profileUid);
+        request.setSubaccountUid(subaccountUid);
         request.setOperators(List.of(operator));
         return request;
     }

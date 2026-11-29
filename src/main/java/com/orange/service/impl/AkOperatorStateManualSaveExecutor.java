@@ -54,16 +54,16 @@ public class AkOperatorStateManualSaveExecutor {
      * @return 新增/更新/未变更条数统计
      */
     @Transactional(rollbackFor = Exception.class)
-    public OperatorSaveResultVO save(Long uid, String profileUid, List<AkOperatorStateManual> submitted) {
-        long profileId = AkProfileUid.requireExisting(manualBindingMapper.lockId(uid, profileUid));
-        Map<String, AkOperatorStateManual> existingMap = loadExisting(profileUid, submitted);
+    public OperatorSaveResultVO save(Long uid, String subaccountUid, List<AkOperatorStateManual> submitted) {
+        long profileId = AkSubaccountUid.requireExisting(manualBindingMapper.lockId(uid, subaccountUid));
+        Map<String, AkOperatorStateManual> existingMap = loadExisting(subaccountUid, submitted);
         LocalDateTime now = LocalDateTime.now();
         List<AkOperatorStateManual> toInsert = new ArrayList<>();
         List<AkOperatorStateManual> toUpdate = new ArrayList<>();
         int unchangedCount = 0;
 
         for (AkOperatorStateManual item : submitted) {
-            item.setSubaccountUid(profileUid);
+            item.setSubaccountUid(subaccountUid);
             AkOperatorStateManual existing = existingMap.get(item.getOperatorId());
             if (existing == null) {
                 item.setUpdatedAt(now);
