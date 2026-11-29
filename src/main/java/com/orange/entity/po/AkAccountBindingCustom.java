@@ -7,8 +7,8 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import java.time.LocalDateTime;
 
 /** 明日方舟个人存档实体。 */
-@TableName("ak_account_binding_manual")
-public class AkAccountBindingManual {
+@TableName("ak_account_binding_custom")
+public class AkAccountBindingCustom {
 
     /** 数据库自增主键 */
     @TableId(type = IdType.AUTO)

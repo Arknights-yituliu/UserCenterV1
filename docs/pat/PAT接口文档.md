@@ -48,7 +48,7 @@ curl https://<host>/pat/ak-accounts/operators -H 'Authorization: Bearer <PAT明�
 
 | 代际 | 形态 | 来源 | 目标账号如何决定 |
 | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 取 `payload.game_uid`，明日方舟按 `source` 选择森空岛账号或手动存档，终末地另取 `server_id`。读取时校验对应绑定 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 取 `payload.game_uid`，明日方舟按 `source` 选择森空岛账号或个人存档，终末地另取 `server_id`。读取时校验对应绑定 |
 | 旧令牌 | 纯 **64 位小写 hex**，无前缀 | 由存量自定义令牌迁移进 `tlc_pat` | 忽略 payload；明日方舟按「用户默认来源 → 最近变更」，终末地取当前用户已绑定角色中最近保存的玩家数据 |
 
 > 旧令牌迁移时**原样保留明文**写入新表，不换形态、不重算任何值。已经发出去多年的凭证，调用方无需更换字符串，只需把请求打到 `/pat/**`。
@@ -133,10 +133,10 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `game_uid` | string / null | 明日方舟游戏账号 UID、手动存档完整 UID 或终末地角色 `roleId`，可空。也接受驼峰别名 `gameUid` |
+| `game_uid` | string / null | 明日方舟游戏账号 UID、个人存档完整 UID 或终末地角色 `roleId`，可空。也接受驼峰别名 `gameUid` |
 | `game_name` | string / null | 游戏名称，可空；当前不参与鉴权与取数，仅随签发与列表透传；也接受驼峰别名 `gameName` |
 | `server_id` | string / null | 终末地服务器 ID，也接受驼峰别名 `serverId`；读取时 trim，省略或空白按 `""` 精确定位，不自动选择其它服务器；明日方舟接口忽略此字段 |
-| `source` | string / null | 读取明日方舟干员时，`manual` 表示读取手动存档，`game_uid` 填完整存档 UID。其他值可用作签发渠道标识，例如 `web`、`mini_app` 或 `script` |
+| `source` | string / null | 读取明日方舟干员时，`custom` 表示读取个人存档，`game_uid` 填完整存档 UID。其他值可用作签发渠道标识，例如 `web`、`mini_app` 或 `script` |
 
 四个字段都**允许全空或部分为空**：不传 payload、传 `{}`、或只填其中任意几个都合法。`game_name` / `source` / `server_id` 单独存在时 `payload` 不算空，会正常落库与回显，但新令牌调用读取接口时仍会因缺 `game_uid` 返回 `10002`；上传接口不要求 payload。后续新增字段不需要迁移存量数据，缺字段的历史行自动为 `null`。
 
@@ -284,11 +284,11 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 
 | 令牌 | 行为 |
 | --- | --- |
-| 新令牌，`payload.source=manual` | 用 `payload.game_uid` 读取指定手动存档，每次校验对应的绑定归属 |
+| 新令牌，`payload.source=custom` | 用 `payload.game_uid` 读取指定个人存档，每次校验对应的绑定归属 |
 | 其他新令牌（带 `tlc_pat_`） | 用 `payload.game_uid` 读取森空岛账号并校验绑定，未绑定返回 `80008` |
 | 旧令牌（无前缀 64 位 hex） | 按「用户默认来源 → 最近变更」取数 |
 
-签发手动存档只读 PAT 时，显式填写 `scope=arknights-data.read`，例如 `"payload": {"game_uid": "12345_1", "source": "manual"}`。权限范围仍按签发接口的原规则处理。
+签发个人存档只读 PAT 时，显式填写 `scope=arknights-data.read`，例如 `"payload": {"game_uid": "12345_1", "source": "custom"}`。权限范围仍按签发接口的原规则处理。
 
 ### 7.3 明日方舟与 OAuth 版的差异速查
 

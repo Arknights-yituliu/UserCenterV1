@@ -1,32 +1,32 @@
 package com.orange.service;
 
-import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
+import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 
 import java.util.List;
 
 /** 明日方舟个人存档管理和干员读写。 */
-public interface AkOperatorStateManualService {
+public interface AkOperatorStateCustomService {
 
     void createProfile(Long uid, String subaccountUid, String source, String note);
 
     void deleteProfile(Long uid, String subaccountUid);
 
     /**
-     * 读取当前用户的手动修改版干员数据
+     * 读取当前用户的个人存档干员数据
      *
      * @param uid 用户中心 UID
-     * @return 手动版干员列表，无数据时返回空列表
+     * @return 个人存档干员列表，无数据时返回空列表
      */
-    List<OperatorVO> listManualOperators(Long uid, String subaccountUid);
+    List<OperatorVO> listCustomOperators(Long uid, String subaccountUid);
 
     /**
-     * 保存当前用户的手动修改版干员数据：有则按属性比较后更新，无则新增，未传入的记录不处理
+     * 保存当前用户的个人存档干员数据：有则按属性比较后更新，无则新增，未传入的记录不处理
      *
      * @param uid     用户中心 UID
      * @param request 保存参数（干员数组）
      * @return 新增/更新/未变更条数统计
      */
-    OperatorSaveResultVO saveManualOperators(Long uid, OperatorStateManualSaveRequest request);
+    OperatorSaveResultVO saveCustomOperators(Long uid, OperatorStateCustomSaveRequest request);
 }

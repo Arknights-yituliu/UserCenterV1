@@ -32,13 +32,13 @@ public interface AkAccountService {
     /**
      * 全量读取干员数据，读取前必须通过绑定关系鉴权
      *
-     * <p>数据来源由 {@code source} 显式指定：{@code manual} 读本人手动修改版，
+     * <p>数据来源由 {@code source} 显式指定：{@code custom} 读本人的个人存档，
      * {@code skland} 读森空岛自动导入数据；指定账号时省略来源也读森空岛。
      * {@code akUid} 为空时先取用户设置的默认来源，未设置或已失效则回退到最近变更的条目。</p>
      *
      * @param uid    用户中心 UID
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据为个人存档 UID，可为空
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，指定账号时为空读取森空岛
+     * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，可为空
+     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，指定账号时为空读取森空岛
      * @return 对应来源的全部干员数据
      */
     OperatorListVO listOperators(Long uid, String akUid, String source);
@@ -46,11 +46,11 @@ public interface AkAccountService {
     /**
      * 设置当前用户的默认数据来源
      *
-     * <p>每个用户只保留一条默认偏好：manual 来源要求 {@code akUid} 指向本人已有的个人存档；skland 来源要求 {@code akUid} 为本人已绑定的游戏账号。</p>
+     * <p>每个用户只保留一条默认偏好：custom 来源要求 {@code akUid} 指向本人已有的个人存档；skland 来源要求 {@code akUid} 为本人已绑定的游戏账号。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID
-     * @param source 数据来源：manual 或 skland
+     * @param source 数据来源：custom 或 skland
      */
     void setDefaultSource(Long uid, String akUid, String source);
 
@@ -80,7 +80,7 @@ public interface AkAccountService {
     /**
      * 全量读取游戏账号已拥有皮肤，读取前必须通过绑定关系鉴权
      *
-     * <p>皮肤只有自动导入侧的全量集合，手动条目没有皮肤数据；该账号从未上报过皮肤时
+     * <p>皮肤只有自动导入侧的全量集合，个人存档没有皮肤数据；该账号从未上报过皮肤时
      * items 为空数组、updateTime 为 null。返回项只含皮肤编码与获得时间，名称与立绘由调用方
      * 关联游戏静态数据补全。</p>
      *

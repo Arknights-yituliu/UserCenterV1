@@ -113,12 +113,12 @@ class PatAkAccountMvcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"arknights-data.read", "gama-data.read"})
-    void manualPatReadsItsBoundProfileRegardlessOfQueryParameters(String scope) throws Exception {
+    void customPatReadsItsBoundProfileRegardlessOfQueryParameters(String scope) throws Exception {
         String subaccountUid = UID + "_1";
         PatPayload payload = payload(subaccountUid);
-        payload.setSource("manual");
+        payload.setSource("custom");
         when(patService.resolve(PAT)).thenReturn(principal(scope, payload));
-        when(akAccountService.listOperators(UID, subaccountUid, "manual"))
+        when(akAccountService.listOperators(UID, subaccountUid, "custom"))
                 .thenReturn(new OperatorListVO(subaccountUid, List.of()));
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
@@ -128,7 +128,7 @@ class PatAkAccountMvcTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value(subaccountUid));
 
-        verify(akAccountService).listOperators(UID, subaccountUid, "manual");
+        verify(akAccountService).listOperators(UID, subaccountUid, "custom");
     }
 
     @Test

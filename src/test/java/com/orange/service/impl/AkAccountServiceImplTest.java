@@ -8,7 +8,7 @@ import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.po.AkAccountBinding;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkAccountBindingManual;
+import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
@@ -17,9 +17,9 @@ import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkPlayerInfoMapper;
-import com.orange.mapper.ak.AkAccountBindingManualMapper;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
-import com.orange.service.AkOperatorStateManualService;
+import com.orange.service.AkOperatorStateCustomService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -67,13 +67,13 @@ class AkAccountServiceImplTest {
     private com.orange.mapper.ak.AkItemDataMapper itemDataMapper;
 
     @Mock
-    private AkAccountBindingManualMapper manualBindingMapper;
+    private AkAccountBindingCustomMapper customBindingMapper;
 
     @Mock
     private com.orange.mapper.ak.AkSkinStateMapper skinMapper;
 
     @Mock
-    private AkOperatorStateManualService manualOperatorService;
+    private AkOperatorStateCustomService customOperatorService;
 
     @Mock
     private AkOperatorSaveExecutor saveExecutor;
@@ -94,18 +94,18 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void appendsAccountBindingManualWithOriginAndNote() {
+    void appendsCustomAccountBindingWithOriginAndNote() {
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
-        AkAccountBindingManual profile = manualProfile(time);
+        AkAccountBindingCustom profile = customProfile(time);
         profile.setNote("主号备注");
-        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         List<AkAccountVO> accounts = service().listBoundAccounts(UID);
 
         assertThat(accounts).hasSize(1);
         assertThat(accounts.get(0).getAkUid()).isEqualTo(PROFILE);
-        assertThat(accounts.get(0).getSource()).isEqualTo("manual");
+        assertThat(accounts.get(0).getSource()).isEqualTo("custom");
         assertThat(accounts.get(0).getCreateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getOrigin()).isEqualTo("import");
         assertThat(accounts.get(0).getNote()).isEqualTo("主号备注");
@@ -169,12 +169,12 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void readsSelectedAccountBindingManual() {
+    void readsSelectedCustomAccountBinding() {
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
-        when(manualOperatorService.listManualOperators(UID, PROFILE)).thenReturn(List.of(item));
+        when(customOperatorService.listCustomOperators(UID, PROFILE)).thenReturn(List.of(item));
 
-        OperatorListVO result = service().listOperators(UID, PROFILE, "manual");
+        OperatorListVO result = service().listOperators(UID, PROFILE, "custom");
 
         assertThat(result.getAkUid()).isEqualTo(PROFILE);
         assertThat(result.getItems()).containsExactly(item);
@@ -187,7 +187,7 @@ class AkAccountServiceImplTest {
         when(bindingMapper.countBinding(game, UID)).thenReturn(1);
         assertThat(service().listOperators(UID, game, null).getItems()).isEmpty();
         assertThat(service().listOperators(UID, game, "skland").getItems()).isEmpty();
-        verify(manualOperatorService, never()).listManualOperators(UID, game);
+        verify(customOperatorService, never()).listCustomOperators(UID, game);
     }
 
     @Test
@@ -225,8 +225,8 @@ class AkAccountServiceImplTest {
         when(playerInfoMapper.selectByAkUids(anyList())).thenReturn(List.of(info));
 
         LocalDateTime time = LocalDateTime.of(2026, 1, 3, 0, 0);
-        AkAccountBindingManual profile = manualProfile(time);
-        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingCustom profile = customProfile(time);
+        when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
@@ -246,8 +246,8 @@ class AkAccountServiceImplTest {
     @Test
     void leavesNoDefaultFlagWhenPreferenceTargetIsMissing() {
         LocalDateTime time = LocalDateTime.of(2026, 1, 3, 0, 0);
-        AkAccountBindingManual profile = manualProfile(time);
-        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingCustom profile = customProfile(time);
+        when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
@@ -265,18 +265,18 @@ class AkAccountServiceImplTest {
     void readsDefaultSourceWhenAkUidIsAbsent() {
         AkDefaultSource preference = new AkDefaultSource();
         preference.setUid(UID);
-        preference.setSource("manual");
+        preference.setSource("custom");
         preference.setAkUid(PROFILE);
         when(defaultSourceMapper.selectByUid(UID)).thenReturn(preference);
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
 
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
-        AkAccountBindingManual profile = manualProfile(time);
-        when(manualBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
+        AkAccountBindingCustom profile = customProfile(time);
+        when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
 
         OperatorVO item = new OperatorVO();
         item.setId("char-1");
-        when(manualOperatorService.listManualOperators(UID, PROFILE)).thenReturn(List.of(item));
+        when(customOperatorService.listCustomOperators(UID, PROFILE)).thenReturn(List.of(item));
 
         OperatorListVO result = service().listOperators(UID, null, null);
 
@@ -286,7 +286,7 @@ class AkAccountServiceImplTest {
 
     @Test
     void rejectsSourceWhenAkUidIsAbsent() {
-        assertThatThrownBy(() -> service().listOperators(UID, null, "manual"))
+        assertThatThrownBy(() -> service().listOperators(UID, null, "custom"))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10002);
         verify(bindingMapper, never()).selectByOwnerOrderByUpdateTime(UID);
@@ -294,7 +294,7 @@ class AkAccountServiceImplTest {
 
     @Test
     void requiresExactSourceValues() {
-        for (String source : List.of("MANUAL", " skland ", "import")) {
+        for (String source : List.of("manual", "CUSTOM", " skland ", "import")) {
             assertThatThrownBy(() -> service().listOperators(UID, "ak-1", source))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("code", 10002);
@@ -333,19 +333,19 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void setsManualDefaultWhenManualDataExists() {
-        when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
+    void setsDefaultWhenCustomProfileExists() {
+        when(customBindingMapper.lockId(UID, PROFILE)).thenReturn(41L);
 
-        service().setDefaultSource(UID, PROFILE, "manual");
+        service().setDefaultSource(UID, PROFILE, "custom");
 
-        verify(defaultSourceMapper).upsert(UID, "manual", PROFILE);
+        verify(defaultSourceMapper).upsert(UID, "custom", PROFILE);
     }
 
     @Test
-    void rejectsManualDefaultWhenManualDataMissing() {
-        when(manualBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
+    void rejectsDefaultWhenCustomProfileIsMissing() {
+        when(customBindingMapper.lockId(UID, PROFILE)).thenReturn(null);
 
-        assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, "manual"))
+        assertThatThrownBy(() -> service().setDefaultSource(UID, PROFILE, "custom"))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10002);
         verify(defaultSourceMapper, never()).upsert(eq(UID), anyString(), anyString());
@@ -453,8 +453,8 @@ class AkAccountServiceImplTest {
         verify(bindingMapper).upsertBinding("ak-1", UID, null, null, null);
     }
 
-    private AkAccountBindingManual manualProfile(LocalDateTime time) {
-        AkAccountBindingManual profile = new AkAccountBindingManual();
+    private AkAccountBindingCustom customProfile(LocalDateTime time) {
+        AkAccountBindingCustom profile = new AkAccountBindingCustom();
         profile.setId(41L);
         profile.setOwnerUid(UID);
         profile.setSubaccountUid(PROFILE);
@@ -466,7 +466,7 @@ class AkAccountServiceImplTest {
 
     private AkAccountServiceImpl service() {
         return new AkAccountServiceImpl(bindingMapper, defaultSourceMapper, playerInfoMapper, operatorMapper,
-                itemDataMapper, skinMapper, manualBindingMapper, manualOperatorService, saveExecutor, unbindExecutor,
+                itemDataMapper, skinMapper, customBindingMapper, customOperatorService, saveExecutor, unbindExecutor,
                 stringRedisTemplate, new ObjectMapper());
     }
 }

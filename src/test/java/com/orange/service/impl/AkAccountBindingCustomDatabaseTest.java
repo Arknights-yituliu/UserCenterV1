@@ -3,12 +3,12 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.orange.common.exception.BusinessException;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
-import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
-import com.orange.entity.po.AkAccountBindingManual;
-import com.orange.mapper.ak.AkAccountBindingManualMapper;
+import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
+import com.orange.entity.po.AkAccountBindingCustom;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
-import com.orange.mapper.ak.AkOperatorStateManualMapper;
-import com.orange.service.AkOperatorStateManualService;
+import com.orange.mapper.ak.AkOperatorStateCustomMapper;
+import com.orange.service.AkOperatorStateCustomService;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,13 +37,13 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
 
-class AkAccountBindingManualDatabaseTest {
+class AkAccountBindingCustomDatabaseTest {
     private static final long OWNER = 12345L;
     private static final String MAIN = "12345_1";
     private static final String ALT = "12345_9";
     private AnnotationConfigApplicationContext context;
-    private AkOperatorStateManualService service;
-    private AkAccountBindingManualMapper manualBindingMapper;
+    private AkOperatorStateCustomService service;
+    private AkAccountBindingCustomMapper customBindingMapper;
     private AkDefaultSourceMapper defaults;
     private JdbcTemplate jdbc;
 
@@ -53,16 +53,16 @@ class AkAccountBindingManualDatabaseTest {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         jdbc.execute("SET MODE MySQL");
         String schema = Files.readString(Path.of("src/main/resources/db/schema-ak.sql"));
-        for (String table : List.of("ak_account_binding_manual", "ak_operator_state_manual", "ak_default_source")) {
+        for (String table : List.of("ak_account_binding_custom", "ak_operator_state_custom", "ak_default_source")) {
             int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `" + table + "`");
             int end = schema.indexOf(") ENGINE", start);
             // H2 的 MySQL 模式支持这些列和约束，但不解析索引注释。
             jdbc.execute(schema.substring(start, end + 1).replaceAll(" COMMENT '[^']*'", ""));
         }
         SqlSessionTemplate session = context.getBean(SqlSessionTemplate.class);
-        manualBindingMapper = session.getMapper(AkAccountBindingManualMapper.class);
+        customBindingMapper = session.getMapper(AkAccountBindingCustomMapper.class);
         defaults = session.getMapper(AkDefaultSourceMapper.class);
-        service = context.getBean(AkOperatorStateManualService.class);
+        service = context.getBean(AkOperatorStateCustomService.class);
     }
 
     @AfterEach
@@ -73,79 +73,79 @@ class AkAccountBindingManualDatabaseTest {
     @Test
     void mapsTheFullEntityAndUpdatesItsNullableNote() {
         service.createProfile(OWNER, MAIN, null, null);
-        AkAccountBindingManual binding = manualBindingMapper.listByOwner(OWNER).get(0);
+        AkAccountBindingCustom binding = customBindingMapper.listByOwner(OWNER).get(0);
         assertThat(binding.getId()).isPositive();
         assertThat(binding.getOwnerUid()).isEqualTo(OWNER);
         assertThat(binding.getSubaccountUid()).isEqualTo(MAIN);
-        assertThat(binding.getSource()).isEqualTo("manual");
+        assertThat(binding.getSource()).isEqualTo("custom");
         assertThat(binding.getNote()).isNull();
         assertThat(binding.getCreateTime()).isNotNull();
         assertThat(binding.getUpdateTime()).isNotNull();
 
-        AkAccountBindingManual update = new AkAccountBindingManual();
+        AkAccountBindingCustom update = new AkAccountBindingCustom();
         update.setId(binding.getId());
         update.setNote("主号备注");
-        assertThat(manualBindingMapper.updateById(update)).isOne();
-        assertThat(manualBindingMapper.selectById(binding.getId()).getNote()).isEqualTo("主号备注");
+        assertThat(customBindingMapper.updateById(update)).isOne();
+        assertThat(customBindingMapper.selectById(binding.getId()).getNote()).isEqualTo("主号备注");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"12345_旧档", "12345_99"})
     void canStillAccessExistingProfilesWithLegacySuffixes(String legacyProfile) {
-        AkAccountBindingManual binding = new AkAccountBindingManual();
+        AkAccountBindingCustom binding = new AkAccountBindingCustom();
         binding.setOwnerUid(OWNER);
         binding.setSubaccountUid(legacyProfile);
-        binding.setSource("manual");
-        manualBindingMapper.insert(binding);
+        binding.setSource("custom");
+        customBindingMapper.insert(binding);
 
-        assertThat(service.saveManualOperators(OWNER, request(legacyProfile, 1)).getCreatedCount()).isOne();
-        assertThat(service.listManualOperators(OWNER, legacyProfile)).hasSize(1);
+        assertThat(service.saveCustomOperators(OWNER, request(legacyProfile, 1)).getCreatedCount()).isOne();
+        assertThat(service.listCustomOperators(OWNER, legacyProfile)).hasSize(1);
         service.deleteProfile(OWNER, legacyProfile);
-        assertThat(manualBindingMapper.findId(OWNER, legacyProfile)).isNull();
+        assertThat(customBindingMapper.findId(OWNER, legacyProfile)).isNull();
     }
 
     @Test
     void savesAndDeletesOnlyTheSelectedProfile() {
         service.createProfile(OWNER, MAIN, "external", "主号备注");
         service.createProfile(OWNER, ALT, null, null);
-        assertThat(manualBindingMapper.listByOwner(OWNER))
-                .extracting(AkAccountBindingManual::getSubaccountUid, AkAccountBindingManual::getSource,
-                        AkAccountBindingManual::getNote)
-                .containsExactlyInAnyOrder(tuple(MAIN, "external", "主号备注"), tuple(ALT, "manual", null));
-        assertThat(service.saveManualOperators(OWNER, request(MAIN, 1)).getCreatedCount()).isOne();
-        assertThat(service.saveManualOperators(OWNER, request(ALT, 2)).getCreatedCount()).isOne();
-        assertThat(service.saveManualOperators(OWNER, request(MAIN, 1)).getUnchangedCount()).isOne();
-        assertThat(service.saveManualOperators(OWNER, request(MAIN, 3)).getUpdatedCount()).isOne();
-        assertThat(service.listManualOperators(OWNER, MAIN).get(0).getLevel()).isEqualTo(3);
-        assertThat(service.listManualOperators(OWNER, ALT).get(0).getLevel()).isEqualTo(2);
-        assertThat(jdbc.queryForList("SELECT subaccount_uid FROM ak_operator_state_manual", String.class))
+        assertThat(customBindingMapper.listByOwner(OWNER))
+                .extracting(AkAccountBindingCustom::getSubaccountUid, AkAccountBindingCustom::getSource,
+                        AkAccountBindingCustom::getNote)
+                .containsExactlyInAnyOrder(tuple(MAIN, "external", "主号备注"), tuple(ALT, "custom", null));
+        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 1)).getCreatedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, request(ALT, 2)).getCreatedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 1)).getUnchangedCount()).isOne();
+        assertThat(service.saveCustomOperators(OWNER, request(MAIN, 3)).getUpdatedCount()).isOne();
+        assertThat(service.listCustomOperators(OWNER, MAIN).get(0).getLevel()).isEqualTo(3);
+        assertThat(service.listCustomOperators(OWNER, ALT).get(0).getLevel()).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT subaccount_uid FROM ak_operator_state_custom", String.class))
                 .containsExactlyInAnyOrder(MAIN, ALT);
-        defaults.upsert(OWNER, "manual", ALT);
+        defaults.upsert(OWNER, "custom", ALT);
         service.deleteProfile(OWNER, MAIN);
         assertThat(defaults.selectByUid(OWNER).getAkUid()).isEqualTo(ALT);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_manual", Integer.class)).isOne();
-        assertThatThrownBy(() -> service.saveManualOperators(OWNER, request(MAIN, 4)))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isOne();
+        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, request(MAIN, 4)))
                 .isInstanceOf(BusinessException.class);
         service.deleteProfile(OWNER, ALT);
         assertThat(defaults.selectByUid(OWNER)).isNull();
-        assertThat(manualBindingMapper.listByOwner(OWNER)).isEmpty();
+        assertThat(customBindingMapper.listByOwner(OWNER)).isEmpty();
     }
 
     @Test
     void rollsBackInsertWhenUpdatingAnExistingOperatorFails() {
         service.createProfile(OWNER, MAIN, null, null);
-        service.saveManualOperators(OWNER, request(MAIN, 1));
-        var originalTime = manualBindingMapper.listByOwner(OWNER).get(0).getUpdateTime();
-        jdbc.execute("ALTER TABLE ak_operator_state_manual ADD CHECK (level < 10)");
+        service.saveCustomOperators(OWNER, request(MAIN, 1));
+        var originalTime = customBindingMapper.listByOwner(OWNER).get(0).getUpdateTime();
+        jdbc.execute("ALTER TABLE ak_operator_state_custom ADD CHECK (level < 10)");
         var request = request(MAIN, 12);
         var extra = new OperatorItemRequest();
         extra.setId("another");
         request.setOperators(List.of(extra, request.getOperators().get(0)));
-        assertThatThrownBy(() -> service.saveManualOperators(OWNER, request))
+        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, request))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_manual", Integer.class)).isOne();
-        assertThat(service.listManualOperators(OWNER, MAIN).get(0).getLevel()).isOne();
-        assertThat(manualBindingMapper.listByOwner(OWNER).get(0).getUpdateTime()).isEqualTo(originalTime);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isOne();
+        assertThat(service.listCustomOperators(OWNER, MAIN).get(0).getLevel()).isOne();
+        assertThat(customBindingMapper.listByOwner(OWNER).get(0).getUpdateTime()).isEqualTo(originalTime);
     }
 
     @Test
@@ -168,18 +168,18 @@ class AkAccountBindingManualDatabaseTest {
             start.countDown();
             assertThat(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(true, false);
-            assertThat(manualBindingMapper.listByOwner(OWNER)).hasSize(1);
+            assertThat(customBindingMapper.listByOwner(OWNER)).hasSize(1);
         } finally {
             pool.shutdownNow();
         }
     }
 
-    private OperatorStateManualSaveRequest request(String subaccountUid, int level) {
+    private OperatorStateCustomSaveRequest request(String subaccountUid, int level) {
         var operator = new OperatorItemRequest();
         operator.setId("same-operator");
         operator.setOwned(1);
         operator.setLevel(level);
-        var request = new OperatorStateManualSaveRequest();
+        var request = new OperatorStateCustomSaveRequest();
         request.setSubaccountUid(subaccountUid);
         request.setOperators(List.of(operator));
         return request;
@@ -201,20 +201,20 @@ class AkAccountBindingManualDatabaseTest {
             bean.setDataSource(source);
             SqlSessionFactory factory = bean.getObject();
             var configuration = factory.getConfiguration();
-            configuration.addMapper(AkAccountBindingManualMapper.class);
+            configuration.addMapper(AkAccountBindingCustomMapper.class);
             configuration.addMapper(AkDefaultSourceMapper.class);
-            configuration.addMapper(AkOperatorStateManualMapper.class);
+            configuration.addMapper(AkOperatorStateCustomMapper.class);
             return new SqlSessionTemplate(factory);
         }
 
-        @Bean AkOperatorStateManualSaveExecutor executor(SqlSessionTemplate session) {
-            return new AkOperatorStateManualSaveExecutor(session.getMapper(AkOperatorStateManualMapper.class),
-                    session.getMapper(AkAccountBindingManualMapper.class));
+        @Bean AkOperatorStateCustomSaveExecutor executor(SqlSessionTemplate session) {
+            return new AkOperatorStateCustomSaveExecutor(session.getMapper(AkOperatorStateCustomMapper.class),
+                    session.getMapper(AkAccountBindingCustomMapper.class));
         }
 
-        @Bean AkOperatorStateManualService service(SqlSessionTemplate session, AkOperatorStateManualSaveExecutor executor) {
-            return new AkOperatorStateManualServiceImpl(session.getMapper(AkOperatorStateManualMapper.class), executor,
-                    session.getMapper(AkAccountBindingManualMapper.class), session.getMapper(AkDefaultSourceMapper.class));
+        @Bean AkOperatorStateCustomService service(SqlSessionTemplate session, AkOperatorStateCustomSaveExecutor executor) {
+            return new AkOperatorStateCustomServiceImpl(session.getMapper(AkOperatorStateCustomMapper.class), executor,
+                    session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(AkDefaultSourceMapper.class));
         }
     }
 }

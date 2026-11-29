@@ -73,8 +73,8 @@ class AccountDeletionDatabaseTest {
         jdbc.update("INSERT INTO ef_account_binding (role_id, server_id, owner_uid) "
                 + "VALUES ('role','server',9), ('role','server',10)");
         jdbc.update("INSERT INTO audit_log VALUES (9,'user'), (10,'user'), (9,'admin')");
-        // 包括按 uid 归属的手动游戏数据，注销也不能修改。
-        for (String table : List.of("ak_operator_state", "ak_operator_state_manual", "ef_player_data",
+        // 包括按子账号 UID 归属的个人存档干员数据，注销也保留。
+        for (String table : List.of("ak_operator_state", "ak_operator_state_custom", "ef_player_data",
                 "ef_character_pool_record", "ef_weapon_pool_record")) {
             jdbc.execute("CREATE TABLE " + table + " (data VARCHAR(32))");
             jdbc.update("INSERT INTO " + table + " VALUES ('keep')");
@@ -113,7 +113,7 @@ class AccountDeletionDatabaseTest {
         assertNotNull(jdbc.queryForObject("SELECT deleted_at FROM user_deletion_audit WHERE uid=9", java.sql.Timestamp.class));
         verify(context.getBean(RevokeService.class)).kickAllSessions(9L);
         verify(context.getBean(RevokeService.class), never()).revokeUserTokens(9L);
-        for (String table : List.of("ak_operator_state", "ak_operator_state_manual", "ef_player_data",
+        for (String table : List.of("ak_operator_state", "ak_operator_state_custom", "ef_player_data",
                 "ef_character_pool_record", "ef_weapon_pool_record")) {
             assertEquals("keep", jdbc.queryForObject("SELECT data FROM " + table, String.class));
         }

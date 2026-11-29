@@ -7,14 +7,14 @@ import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
 
 /**
- * 手动修改版干员数据保存请求参数
+ * 个人存档干员数据保存请求参数
  *
  * <p>subaccountUid 指向本人的个人存档。
  * 传入的干员 ID 已存在则按属性比较后更新，不存在则新增；没传的 ID 不处理也不删除。</p>
  *
  * @author UserCenter
  */
-public class OperatorStateManualSaveRequest {
+public class OperatorStateCustomSaveRequest {
 
     @NotBlank(message = "subaccountUid 不能为空")
     private String subaccountUid;

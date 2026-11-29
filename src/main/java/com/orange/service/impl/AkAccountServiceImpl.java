@@ -20,7 +20,7 @@ import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkItemData;
 import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkAccountBindingManual;
+import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
@@ -34,11 +34,11 @@ import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
 import com.orange.mapper.ak.AkPlayerInfoMapper;
-import com.orange.mapper.ak.AkAccountBindingManualMapper;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
-import com.orange.service.AkOperatorStateManualService;
+import com.orange.service.AkOperatorStateCustomService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -113,8 +113,8 @@ public class AkAccountServiceImpl implements AkAccountService {
     private final AkOperatorStateMapper operatorMapper;
     private final AkItemDataMapper itemDataMapper;
     private final AkSkinStateMapper skinMapper;
-    private final AkAccountBindingManualMapper manualBindingMapper;
-    private final AkOperatorStateManualService manualOperatorService;
+    private final AkAccountBindingCustomMapper customBindingMapper;
+    private final AkOperatorStateCustomService customOperatorService;
     private final AkOperatorSaveExecutor saveExecutor;
     private final AkAccountUnbindExecutor unbindExecutor;
     private final StringRedisTemplate stringRedisTemplate;
@@ -129,8 +129,8 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @param operatorMapper        干员数据 Mapper
      * @param itemDataMapper        物品存量 Mapper，读取整份 JSON 快照
      * @param skinMapper            皮肤数据 Mapper，读取账号已拥有皮肤
-     * @param manualBindingMapper          个人存档 Mapper
-     * @param manualOperatorService 手动版干员数据服务，读取手动条目时复用其字段映射
+     * @param customBindingMapper          个人存档 Mapper
+     * @param customOperatorService 个人存档干员数据服务，读取个人存档时复用其字段映射
      * @param saveExecutor          保存写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param unbindExecutor        解绑写事务执行器（独立 Bean 保证 @Transactional 生效）
      * @param stringRedisTemplate   Redis 客户端，用于跨实例的原子限流
@@ -142,8 +142,8 @@ public class AkAccountServiceImpl implements AkAccountService {
                                 AkOperatorStateMapper operatorMapper,
                                 AkItemDataMapper itemDataMapper,
                                 AkSkinStateMapper skinMapper,
-                                AkAccountBindingManualMapper manualBindingMapper,
-                                AkOperatorStateManualService manualOperatorService,
+                                AkAccountBindingCustomMapper customBindingMapper,
+                                AkOperatorStateCustomService customOperatorService,
                                 AkOperatorSaveExecutor saveExecutor,
                                 AkAccountUnbindExecutor unbindExecutor,
                                 StringRedisTemplate stringRedisTemplate,
@@ -154,8 +154,8 @@ public class AkAccountServiceImpl implements AkAccountService {
         this.operatorMapper = operatorMapper;
         this.itemDataMapper = itemDataMapper;
         this.skinMapper = skinMapper;
-        this.manualBindingMapper = manualBindingMapper;
-        this.manualOperatorService = manualOperatorService;
+        this.customBindingMapper = customBindingMapper;
+        this.customOperatorService = customOperatorService;
         this.saveExecutor = saveExecutor;
         this.unbindExecutor = unbindExecutor;
         this.stringRedisTemplate = stringRedisTemplate;
@@ -165,7 +165,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 查询当前用户可展示的数据来源列表，默认来源在前，其余按最近一次变更时间倒序
      *
-     * <p>列表由森空岛自动导入的绑定账号与手动上传条目合并而成。用户设置的默认来源
+     * <p>列表由森空岛自动导入的绑定账号与个人存档合并而成。用户设置的默认来源
      * （见 {@code ak_default_source}）标记为 {@code defaultFlag} 并排在最前；未设置或
      * 默认来源已失效时不做标记，整体回退为按 {@code updateTime} 倒序。每个个人存档单独展示。</p>
      *
@@ -193,9 +193,9 @@ public class AkAccountServiceImpl implements AkAccountService {
                 accounts.add(account);
             }
         }
-        for (AkAccountBindingManual profile : manualBindingMapper.listByOwner(uid)) {
-            AkAccountVO account = toManualAccountVO(profile);
-            account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.MANUAL, account.getAkUid()));
+        for (AkAccountBindingCustom profile : customBindingMapper.listByOwner(uid)) {
+            AkAccountVO account = toCustomAccountVO(profile);
+            account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.CUSTOM, account.getAkUid()));
             accounts.add(account);
         }
         accounts.sort(ACCOUNT_ORDER);
@@ -203,16 +203,16 @@ public class AkAccountServiceImpl implements AkAccountService {
     }
 
     /**
-     * 全量读取干员数据，手动条目与自动数据分别走不同数据表
+     * 全量读取干员数据，个人存档与自动数据分别走不同数据表
      *
-     * <p>个人存档显式传 manual；指定 akUid 并省略来源时读取森空岛。省略两者时读取默认条目。</p>
+     * <p>个人存档显式传 custom；指定 akUid 并省略来源时读取森空岛。省略两者时读取默认条目。</p>
      *
-     * <p>返回口径：只返回已持有（owned=1）的干员，自动导入与手动版一致；owned=0 的记录
+     * <p>返回口径：只返回已持有（owned=1）的干员，自动导入与个人存档一致；owned=0 的记录
      * 仍保留在库中，但不出现在读取结果里。</p>
      *
      * @param uid    用户中心 UID
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据使用个人存档 UID，可为空
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，指定账号时为空读取森空岛
+     * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，可为空
+     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，指定账号时为空读取森空岛
      * @return 对应来源的全部已持有干员数据，无数据时 items 为空数组
      */
     @Override
@@ -223,8 +223,8 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkAccountSource accountSource = StringUtils.hasText(source)
                 ? AkAccountSource.fromValue(source)
                 : AkAccountSource.SKLAND;
-        if (accountSource == AkAccountSource.MANUAL) {
-            return new OperatorListVO(akUid, manualOperatorService.listManualOperators(uid, akUid));
+        if (accountSource == AkAccountSource.CUSTOM) {
+            return new OperatorListVO(akUid, customOperatorService.listCustomOperators(uid, akUid));
         }
         validateAkUid(akUid);
         requireBinding(akUid, uid);
@@ -262,20 +262,20 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 设置当前用户的默认数据来源
      *
-     * <p>先校验目标来源归属再落库：manual 只允许指向本人已有存档，skland 只允许
+     * <p>先校验目标来源归属再落库：custom 只允许指向本人已有存档，skland 只允许
      * 指向本人已绑定的游戏账号；偏好按用户唯一，重复设置直接覆盖，不保留历史。</p>
      *
      * @param uid    用户中心 UID
      * @param akUid  数据条目 UID
-     * @param source 数据来源：manual 或 skland
+     * @param source 数据来源：custom 或 skland
      */
     @Override
     @Transactional
     public void setDefaultSource(Long uid, String akUid, String source) {
         AkAccountSource accountSource = AkAccountSource.fromValue(source);
-        if (accountSource == AkAccountSource.MANUAL) {
+        if (accountSource == AkAccountSource.CUSTOM) {
             AkSubaccountUid.validate(uid, akUid);
-            AkSubaccountUid.requireExisting(manualBindingMapper.lockId(uid, akUid));
+            AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, akUid));
         } else {
             validateAkUid(akUid);
             requireBinding(akUid, uid);
@@ -317,7 +317,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 全量读取游戏账号物品存量：校验绑定归属后返回该账号最近一次上报的完整物品快照
      *
-     * <p>物品是自动导入侧的全量快照，没有手动/自动来源之分；
+     * <p>物品是自动导入侧的全量快照，仅按游戏账号读取；
      * 该账号从未携带 items 上传时返回空数组与 null 时间。</p>
      *
      * @param uid   用户中心 UID
@@ -338,7 +338,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     /**
      * 全量读取游戏账号已拥有皮肤：校验绑定归属后返回该账号完整的皮肤集合
      *
-     * <p>皮肤只有自动导入侧的全量集合，没有手动来源。返回项只含皮肤编码与获得时间，
+     * <p>皮肤只有自动导入侧的全量集合，仅按游戏账号读取。返回项只含皮肤编码与获得时间，
      * 名称、画师、系列与立绘由调用方关联游戏静态数据补全；从未上报过皮肤的账号
      * 返回空数组与 null 时间。</p>
      *
@@ -641,10 +641,10 @@ public class AkAccountServiceImpl implements AkAccountService {
         return vo;
     }
 
-    private AkAccountVO toManualAccountVO(AkAccountBindingManual profile) {
+    private AkAccountVO toCustomAccountVO(AkAccountBindingCustom profile) {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(profile.getSubaccountUid());
-        vo.setSource(AkAccountSource.MANUAL.getValue());
+        vo.setSource(AkAccountSource.CUSTOM.getValue());
         vo.setOrigin(profile.getSource());
         vo.setNote(profile.getNote());
         vo.setCreateTime(profile.getCreateTime());
@@ -691,7 +691,7 @@ public class AkAccountServiceImpl implements AkAccountService {
     }
 
     /**
-     * 账号展示字段归一化：null 视为空串（与列默认值一致，手动上传条目也返回空串）
+     * 账号展示字段归一化：null 视为空串（与列默认值一致，个人存档也返回空串）
      *
      * @param value 原始值
      * @return 非 null 字符串

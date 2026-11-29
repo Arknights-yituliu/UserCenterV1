@@ -9,12 +9,12 @@ import java.time.LocalDateTime;
 /**
  * 个人存档干员明细，每个存档按干员编码去重。
  *
- * <p>所有数值属性非空，缺省/null/空字符串在保存前统一归一化为 0（owned 手动版缺省归一化为 0）。</p>
+ * <p>所有数值属性非空，缺省/null/空字符串在保存前统一归一化为 0（owned 个人存档缺省归一化为 0）。</p>
  *
  * @author UserCenter
  */
-@TableName("ak_operator_state_manual")
-public class AkOperatorStateManual {
+@TableName("ak_operator_state_custom")
+public class AkOperatorStateCustom {
 
     /** 主键，响应中称 recordId */
     @TableId(type = IdType.AUTO)
@@ -68,7 +68,7 @@ public class AkOperatorStateManual {
     /** 潜能等级，不是星级 */
     private Integer potentialRank;
 
-    /** 该干员手动版最后一次实际变更时间，服务端生成 */
+    /** 存档中该干员最后一次实际变更时间，服务端生成 */
     private LocalDateTime updatedAt;
 
     public Long getId() {

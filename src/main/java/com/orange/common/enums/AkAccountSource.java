@@ -6,7 +6,7 @@ import com.orange.common.exception.BusinessException;
 public enum AkAccountSource {
 
     SKLAND("skland"),
-    MANUAL("manual");
+    CUSTOM("custom");
 
     private final String value;
 
@@ -28,6 +28,6 @@ public enum AkAccountSource {
                 return source;
             }
         }
-        throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 manual 或 skland");
+        throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 仅支持 custom 或 skland");
     }
 }

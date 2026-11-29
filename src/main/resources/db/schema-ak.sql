@@ -56,15 +56,15 @@ CREATE TABLE IF NOT EXISTS `ak_player_info` (
 --
 -- 与 ak_account_binding（授权关系，多对多、可共享）不同，本表是用户维度的展示偏好：
 -- 每个用户最多一条，用于标记「读取干员数据不传 akUid 时返回哪一个来源」。
--- source 取值与接口一致：skland 森空岛自动导入、manual 用户手动上传；
--- ak_uid 为对应来源的归属键：skland 存游戏账号 UID，manual 存个人存档 UID。
+-- source 取值与接口一致：skland 森空岛自动导入、custom 个人存档；
+-- ak_uid 为对应来源的归属键：skland 存游戏账号 UID，custom 存个人存档 UID。
 -- 偏好只存指向、不复制数据；目标来源失效时读取侧回退到最近变更的条目，不阻断请求。
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ak_default_source` (
     `id`          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `uid`         BIGINT      NOT NULL COMMENT '用户中心UID',
-    `source`      VARCHAR(16) NOT NULL COMMENT '来源：skland 森空岛自动导入 / manual 用户手动上传',
-    `ak_uid`      VARCHAR(32) NOT NULL COMMENT '对应来源的归属键：skland 为游戏账号UID，manual 为个人存档UID',
+    `source`      VARCHAR(16) NOT NULL COMMENT '来源：skland 森空岛自动导入 / custom 个人存档',
+    `ak_uid`      VARCHAR(32) NOT NULL COMMENT '对应来源的归属键：skland 为游戏账号UID，custom 为个人存档UID',
     `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '首次设置默认来源的时间',
     `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '最近一次修改默认来源的时间',
     PRIMARY KEY (`id`),
@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
 
 -- -------------------------------------------------------------
 -- 5. 个人存档及干员明细
-CREATE TABLE IF NOT EXISTS `ak_account_binding_manual` (
+CREATE TABLE IF NOT EXISTS `ak_account_binding_custom` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
     `owner_uid` BIGINT NOT NULL COMMENT '所属酸橙云账号',
     `subaccount_uid` VARCHAR(32) NOT NULL COMMENT '酸橙云账号UID_后缀，新建后缀为一位半角数字（0至9）',
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS `ak_account_binding_manual` (
     KEY `idx_owner_profile_update` (`owner_uid`, `update_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '明日方舟个人存档';
 
-CREATE TABLE IF NOT EXISTS `ak_operator_state_manual` (
+CREATE TABLE IF NOT EXISTS `ak_operator_state_custom` (
     `id`               BIGINT          NOT NULL AUTO_INCREMENT COMMENT '主键，响应中称recordId',
     `subaccount_uid`   VARCHAR(32)     NOT NULL COMMENT '子账号UID',
     `operator_id`      VARCHAR(64)     NOT NULL COMMENT '稳定干员编码，对应JSON中的id',
@@ -132,11 +132,11 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state_manual` (
     `equip_a`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'A模组数值',
     `equip_b`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'B模组数值',
     `potential_rank`   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '潜能等级，不是星级',
-    `updated_at`       DATETIME(3)     NOT NULL COMMENT '该干员手动版最后一次实际变更时间',
+    `updated_at`       DATETIME(3)     NOT NULL COMMENT '存档中该干员最后一次实际变更时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_subaccount_operator` (`subaccount_uid`, `operator_id`)
 ) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '用户手动修改版干员数据，按个人存档与干员编码唯一';
+  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '个人存档干员数据，按个人存档与干员编码唯一';
 
 -- -------------------------------------------------------------
 -- 6. 游戏账号物品存量（一行一个账号，整份 JSON 文本存储）

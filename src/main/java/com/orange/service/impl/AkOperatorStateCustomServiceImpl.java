@@ -4,17 +4,17 @@ import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
-import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
+import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
-import com.orange.entity.po.AkAccountBindingManual;
-import com.orange.entity.po.AkOperatorStateManual;
+import com.orange.entity.po.AkAccountBindingCustom;
+import com.orange.entity.po.AkOperatorStateCustom;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
-import com.orange.mapper.ak.AkOperatorStateManualMapper;
-import com.orange.mapper.ak.AkAccountBindingManualMapper;
+import com.orange.mapper.ak.AkOperatorStateCustomMapper;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import org.springframework.transaction.annotation.Transactional;
-import com.orange.service.AkOperatorStateManualService;
+import com.orange.service.AkOperatorStateCustomService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 用户手动修改版干员数据服务实现
+ * 个人存档干员数据服务实现
  *
  * <p>归属：uid 取自可信登录上下文，不接受客户端指定；每份存档使用独立的干员明细。</p>
  *
@@ -35,41 +35,41 @@ import java.util.Set;
  * @author UserCenter
  */
 @Service
-public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualService {
+public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomService {
 
     /** 唯一键冲突/死锁时整事务回滚后的最大重试次数（不含首次执行） */
     private static final int SAVE_MAX_RETRY = 2;
 
-    private final AkAccountBindingManualMapper manualBindingMapper;
+    private final AkAccountBindingCustomMapper customBindingMapper;
     private final AkDefaultSourceMapper defaults;
-    private final AkOperatorStateManualMapper manualMapper;
-    private final AkOperatorStateManualSaveExecutor saveExecutor;
+    private final AkOperatorStateCustomMapper customOperatorMapper;
+    private final AkOperatorStateCustomSaveExecutor saveExecutor;
 
     /**
      * 构造器注入依赖
      *
-     * @param manualMapper 手动修改版干员数据 Mapper
+     * @param customOperatorMapper 个人存档干员数据 Mapper
      * @param saveExecutor 写事务执行器（独立 Bean 保证 @Transactional 生效）
      */
-    public AkOperatorStateManualServiceImpl(AkOperatorStateManualMapper manualMapper,
-                                            AkOperatorStateManualSaveExecutor saveExecutor,
-                                            AkAccountBindingManualMapper manualBindingMapper, AkDefaultSourceMapper defaults) {
-        this.manualBindingMapper = manualBindingMapper;
+    public AkOperatorStateCustomServiceImpl(AkOperatorStateCustomMapper customOperatorMapper,
+                                            AkOperatorStateCustomSaveExecutor saveExecutor,
+                                            AkAccountBindingCustomMapper customBindingMapper, AkDefaultSourceMapper defaults) {
+        this.customBindingMapper = customBindingMapper;
         this.defaults = defaults;
-        this.manualMapper = manualMapper;
+        this.customOperatorMapper = customOperatorMapper;
         this.saveExecutor = saveExecutor;
     }
 
     @Override
     public void createProfile(Long uid, String subaccountUid, String source, String note) {
         AkSubaccountUid.validateForCreation(uid, subaccountUid);
-        AkAccountBindingManual binding = new AkAccountBindingManual();
+        AkAccountBindingCustom binding = new AkAccountBindingCustom();
         binding.setOwnerUid(uid);
         binding.setSubaccountUid(subaccountUid);
-        binding.setSource(source == null ? AkAccountSource.MANUAL.getValue() : source);
+        binding.setSource(source == null ? AkAccountSource.CUSTOM.getValue() : source);
         binding.setNote(note);
         try {
-            manualBindingMapper.insert(binding);
+            customBindingMapper.insert(binding);
         } catch (DuplicateKeyException e) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "该存档已存在");
         }
@@ -79,49 +79,49 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     @Transactional
     public void deleteProfile(Long uid, String subaccountUid) {
         AkSubaccountUid.validate(uid, subaccountUid);
-        long id = AkSubaccountUid.requireExisting(manualBindingMapper.lockId(uid, subaccountUid));
-        manualMapper.deleteBySubaccountUid(subaccountUid);
-        defaults.deleteByTarget(uid, AkAccountSource.MANUAL.getValue(), subaccountUid);
-        manualBindingMapper.deleteById(id);
+        long id = AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, subaccountUid));
+        customOperatorMapper.deleteBySubaccountUid(subaccountUid);
+        defaults.deleteByTarget(uid, AkAccountSource.CUSTOM.getValue(), subaccountUid);
+        customBindingMapper.deleteById(id);
     }
 
     /**
-     * 读取当前用户的手动修改版干员数据
+     * 读取当前用户的个人存档干员数据
      *
      * <p>只返回已持有（owned=1）的干员：owned=0 的记录仍保留在库中用于记录用户标记，
      * 但不参与读取结果，避免调用方拿到大量未持有条目。</p>
      *
      * @param uid 用户中心 UID
-     * @return 手动版已持有干员列表，无数据时返回空列表
+     * @return 个人存档已持有干员列表，无数据时返回空列表
      */
     @Override
-    public List<OperatorVO> listManualOperators(Long uid, String subaccountUid) {
+    public List<OperatorVO> listCustomOperators(Long uid, String subaccountUid) {
         AkSubaccountUid.validate(uid, subaccountUid);
-        AkSubaccountUid.requireExisting(manualBindingMapper.findId(uid, subaccountUid));
-        List<AkOperatorStateManual> rows = manualMapper.selectBySubaccountUid(subaccountUid);
+        AkSubaccountUid.requireExisting(customBindingMapper.findId(uid, subaccountUid));
+        List<AkOperatorStateCustom> rows = customOperatorMapper.selectBySubaccountUid(subaccountUid);
         List<OperatorVO> items = new ArrayList<>(rows.size());
-        for (AkOperatorStateManual row : rows) {
+        for (AkOperatorStateCustom row : rows) {
             if (!Integer.valueOf(1).equals(row.getOwned())) {
                 continue;
             }
-            items.add(toManualOperatorVO(row));
+            items.add(toCustomOperatorVO(row));
         }
         return items;
     }
 
     /**
-     * 保存当前用户的手动修改版干员数据
+     * 保存当前用户的个人存档干员数据
      *
      * @param uid     用户中心 UID
      * @param request 保存参数（干员数组）
      * @return 新增/更新/未变更条数统计，三项之和等于传入记录数
      */
     @Override
-    public OperatorSaveResultVO saveManualOperators(Long uid, OperatorStateManualSaveRequest request) {
+    public OperatorSaveResultVO saveCustomOperators(Long uid, OperatorStateCustomSaveRequest request) {
         // 先归一化（缺省/null/空字符串补 0）再校验重复 ID，保证比较语义与落库值一致
         String subaccountUid = request.getSubaccountUid();
         AkSubaccountUid.validate(uid, subaccountUid);
-        List<AkOperatorStateManual> records = normalizeOperators(request.getOperators());
+        List<AkOperatorStateCustom> records = normalizeOperators(request.getOperators());
         return saveWithRetry(uid, subaccountUid, records);
     }
 
@@ -129,21 +129,21 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
      * 调用写事务执行器保存，遇唯一键冲突或死锁时整事务回滚后重试整个请求
      *
      * @param uid 用户中心 UID
-     * @param records 本次提交的手动版干员记录（已归一化）
+     * @param records 本次提交的个人存档干员记录（已归一化）
      * @return 新增/更新/未变更条数统计
      */
-    private OperatorSaveResultVO saveWithRetry(Long uid, String subaccountUid, List<AkOperatorStateManual> records) {
+    private OperatorSaveResultVO saveWithRetry(Long uid, String subaccountUid, List<AkOperatorStateCustom> records) {
         for (int attempt = 0; ; attempt++) {
             try {
                 return saveExecutor.save(uid, subaccountUid, records);
             } catch (DuplicateKeyException | PessimisticLockingFailureException e) {
                 if (attempt >= SAVE_MAX_RETRY) {
-                    LogUtil.warn(AkOperatorStateManualServiceImpl.class,
-                            "手动版干员数据保存冲突重试耗尽, uid={}, attempts={}", uid, attempt + 1, e);
+                    LogUtil.warn(AkOperatorStateCustomServiceImpl.class,
+                            "个人存档干员数据保存冲突重试耗尽, uid={}, attempts={}", uid, attempt + 1, e);
                     throw new BusinessException(ResultCode.OPERATOR_SAVE_CONFLICT);
                 }
-                LogUtil.info(AkOperatorStateManualServiceImpl.class,
-                        "手动版干员数据保存冲突，回滚后重试整个请求, uid={}, attempt={}", uid, attempt + 1);
+                LogUtil.info(AkOperatorStateCustomServiceImpl.class,
+                        "个人存档干员数据保存冲突，回滚后重试整个请求, uid={}, attempt={}", uid, attempt + 1);
             }
         }
     }
@@ -152,28 +152,28 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
      * 归一化干员数组：数值字段缺省/null 统一补 0，并拒绝同一请求中的重复干员 ID
      *
      * @param items 客户端提交的干员数组（已通过 Bean Validation 的格式与范围校验）
-     * @return 可直接落库的手动版干员记录列表
+     * @return 可直接落库的个人存档干员记录列表
      */
-    private List<AkOperatorStateManual> normalizeOperators(List<OperatorItemRequest> items) {
+    private List<AkOperatorStateCustom> normalizeOperators(List<OperatorItemRequest> items) {
         Set<String> seenIds = new HashSet<>(Math.max(16, items.size() * 2));
-        List<AkOperatorStateManual> result = new ArrayList<>(items.size());
+        List<AkOperatorStateCustom> result = new ArrayList<>(items.size());
         for (OperatorItemRequest item : items) {
             if (!seenIds.add(item.getId())) {
                 throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "同一请求中干员ID重复：" + item.getId());
             }
-            result.add(toManualRecord(item));
+            result.add(toCustomRecord(item));
         }
         return result;
     }
 
     /**
-     * 将单条手动版请求转换为落库实体，数值字段 null 归一化为 0
+     * 将单条个人存档请求转换为落库实体，数值字段 null 归一化为 0
      *
      * @param item 客户端提交的干员记录
-     * @return 手动版落库实体（id 与 updatedAt 由服务端维护）
+     * @return 个人存档落库实体（id 与 updatedAt 由服务端维护）
      */
-    private AkOperatorStateManual toManualRecord(OperatorItemRequest item) {
-        AkOperatorStateManual record = new AkOperatorStateManual();
+    private AkOperatorStateCustom toCustomRecord(OperatorItemRequest item) {
+        AkOperatorStateCustom record = new AkOperatorStateCustom();
         record.setOperatorId(item.getId());
         record.setOwned(zeroIfNull(item.getOwned()));
         record.setRarity(zeroIfNull(item.getRarity()));
@@ -193,12 +193,12 @@ public class AkOperatorStateManualServiceImpl implements AkOperatorStateManualSe
     }
 
     /**
-     * 手动版实体转视图对象：数据库行 ID 命名为 recordId，数值字段始终返回数字
+     * 个人存档实体转视图对象：数据库行 ID 命名为 recordId，数值字段始终返回数字
      *
-     * @param row 手动版干员实体
-     * @return 手动版干员视图对象
+     * @param row 个人存档干员实体
+     * @return 个人存档干员视图对象
      */
-    private OperatorVO toManualOperatorVO(AkOperatorStateManual row) {
+    private OperatorVO toCustomOperatorVO(AkOperatorStateCustom row) {
         OperatorVO vo = new OperatorVO();
         vo.setId(row.getOperatorId());
         vo.setRecordId(row.getId());

@@ -45,7 +45,7 @@ public class PatPayload {
     public static final String FIELD_SOURCE = "source";
 
     /**
-     * 读取目标 UID（明日方舟森空岛账号、手动存档或终末地角色 roleId），可空。
+     * 读取目标 UID（明日方舟森空岛账号、个人存档或终末地角色 roleId），可空。
      *
      * <p>另接受驼峰写法 {@code gameUid} 作为反序列化别名；序列化输出固定为 {@code game_uid}。</p>
      */
@@ -66,7 +66,7 @@ public class PatPayload {
     /**
      * 令牌来源标识，可空。
      *
-     * <p>读取明日方舟干员时，{@code manual} 表示手动存档，此时 {@code game_uid} 为完整存档 UID。
+     * <p>读取明日方舟干员时，{@code custom} 表示个人存档，此时 {@code game_uid} 为完整存档 UID。
      * 其他值可用作签发渠道标识，例如 {@code web}、{@code mini_app} 或 {@code script}。</p>
      */
     @JsonProperty(FIELD_SOURCE)

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
  * 因此不指定账号时前端取首条即可展示默认数据。
  * 条目来源由 {@code source} 区分：森空岛自动导入的账号使用游戏账号 UID；
  * 个人存档使用完整的存档 UID。
- * {@code channelName / channelMasterId / nickName} 只对森空岛条目有值，手动条目固定为空串。</p>
+ * {@code channelName / channelMasterId / nickName} 只对森空岛条目有值，个人存档固定为空串。</p>
  *
  * @author UserCenter
  */
@@ -18,28 +18,28 @@ public class AkAccountVO {
     /** 游戏账号 UID；个人存档使用完整的存档 UID */
     private String akUid;
 
-    /** 数据来源：skland 森空岛自动导入，manual 用户手动上传 */
+    /** 数据来源：skland 森空岛自动导入，custom 个人存档 */
     private String source;
 
     /** 数据创建时间：森空岛为绑定关系创建时间；个人存档为建档时间 */
     private LocalDateTime createTime;
 
-    /** 数据最近一次变更时间：森空岛为最近一次导入时间，手动版为最近一次保存时间 */
+    /** 数据最近一次变更时间：森空岛为最近一次导入时间，个人存档为最近一次保存时间 */
     private LocalDateTime updateTime;
 
     /** 是否为用户设置的默认数据来源：true 表示读取干员数据不传 akUid 时默认返回该条目 */
     private boolean defaultFlag;
 
-    /** 渠道名称（如官服、B服），手动上传条目固定为空串 */
+    /** 渠道名称（如官服、B服），个人存档固定为空串 */
     private String channelName = "";
 
-    /** 渠道主账号标识，手动上传条目固定为空串 */
+    /** 渠道主账号标识，个人存档固定为空串 */
     private String channelMasterId = "";
 
-    /** 游戏内角色昵称，手动上传条目固定为空串 */
+    /** 游戏内角色昵称，个人存档固定为空串 */
     private String nickName = "";
 
-    /** 建档来源，例如 manual 或第三方平台标识。 */
+    /** 建档来源，例如 custom 或第三方平台标识。 */
     private String origin;
 
     /** 个人存档备注，可为空。 */

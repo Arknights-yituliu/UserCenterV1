@@ -54,11 +54,11 @@ public class PatAkAccountController {
     }
 
     /**
-     * 读取目标账号或手动存档的全部已持有干员。PAT 须具备 {@code arknights-data.read} 或覆盖它的授权范围。
+     * 读取目标账号或个人存档的全部已持有干员。PAT 须具备 {@code arknights-data.read} 或覆盖它的授权范围。
      *
      * <ul>
      *   <li>带 {@code tlc_pat_} 前缀的 PAT 从 payload 读取 {@code game_uid}，去除首尾空白后必须有值。
-     *       {@code source} 精确等于 {@code manual} 时将它作为个人存档 UID，否则将它作为森空岛游戏账号 UID。
+     *       {@code source} 精确等于 {@code custom} 时将它作为个人存档 UID，否则将它作为森空岛游戏账号 UID。
      *       服务按对应来源校验该条目与当前用户的绑定关系。</li>
      *   <li>无前缀的旧 PAT 由服务选取当前用户可用的默认来源。默认来源未设置或已失效时，
      *       取最近变更的条目。没有可用来源时返回业务错误。</li>
@@ -83,11 +83,11 @@ public class PatAkAccountController {
             // game_uid 缺失或为空白时直接报错，防止服务层把空 UID 当作读取默认来源的请求。
             PatPayload payload = principal.getPayload();
             targetAkUid = PatPayloadUtil.requireGameUid(payload);
-            source = (AkAccountSource.MANUAL.matches(payload.getSource())
-                    ? AkAccountSource.MANUAL : AkAccountSource.SKLAND).getValue();
+            source = (AkAccountSource.CUSTOM.matches(payload.getSource())
+                    ? AkAccountSource.CUSTOM : AkAccountSource.SKLAND).getValue();
         }
 
-        // 服务以 PAT 认证得到的用户中心 UID 校验目标账号或手动存档的绑定关系。
+        // 服务以 PAT 认证得到的用户中心 UID 校验目标账号或个人存档的绑定关系。
         OperatorListVO data = akAccountService.listOperators(
                 UserContext.requireUid(), targetAkUid, source);
         return ResponseEntity.ok()

@@ -32,7 +32,7 @@ public interface AkDefaultSourceMapper extends BaseMapper<AkDefaultSource> {
      * 设置默认数据来源：不存在则插入，已存在则覆盖来源与归属键
      *
      * @param uid    用户中心 UID
-     * @param source 数据来源：skland 或 manual
+     * @param source 数据来源：skland 或 custom
      * @param akUid  对应来源的归属键
      * @return 影响行数
      */

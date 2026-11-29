@@ -74,10 +74,10 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/ak-accounts` | GET | 是 | 用户会话 | 查询可用的游戏数据来源列表（森空岛账号 + 手动上传，含来源标识，不含干员正文）。 |
-| `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 必填，`source` 可选（`manual` 手动版 / `skland` 森空岛自动导入）；不传 `source` 时按 `akUid` 是否等于当前用户中心 UID 自动识别手动条目。响应 Cache-Control 为 private, no-cache。 |
+| `/user/ak-accounts` | GET | 是 | 用户会话 | 查询可用的游戏数据来源列表（森空岛账号和个人存档，含来源标识，不含干员正文）。 |
+| `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 和 `source` 可选（`custom` 个人存档 / `skland` 森空岛自动导入）；指定 `akUid` 时省略 `source` 会读取森空岛来源；两者均省略时读取默认来源。响应 Cache-Control 为 private, no-cache。 |
 | `/user/ak-accounts/operators/save` | POST | 是 | 用户会话 | 批量保存角色信息、干员数据与物品存量：有则比较更新，无则新增，未传入的不处理，返回干员增/改/未变统计。 |
-| `/user/ak-accounts/manual-operators/save` | POST | 是 | 用户会话 | 保存本人手动修改版干员数据：有则比较更新，无则新增，未传入的不处理。 |
+| `/user/ak-accounts/custom-operators/save` | POST | 是 | 用户会话 | 保存本人存档中的干员数据：有则比较更新，无则新增，未传入的不处理。 |
 
 ### 终末地玩家数据（`/user/ef-accounts/**`）
 
@@ -179,10 +179,10 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号 + 手动上传，含来源标识）。 |
-| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，`source` 支持 `manual` 和 `skland`。缺失或空白返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
+| `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号和个人存档，含来源标识）。 |
+| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，`source` 支持 `custom` 和 `skland`。缺失或空白返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
 | `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 批量保存角色信息、干员数据与物品存量，目标账号取自请求体 playerInfo.akUid。 |
-| `/oauth2/ak-accounts/manual-operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 保存当前令牌用户本人的手动修改版干员数据，有则比较更新，无则新增。 |
+| `/oauth2/ak-accounts/custom-operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 保存当前令牌用户个人存档的干员数据，有则比较更新，无则新增。 |
 
 ### 终末地玩家数据（`/oauth2/ef-accounts/**`）
 

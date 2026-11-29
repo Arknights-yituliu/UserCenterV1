@@ -143,7 +143,7 @@ class PatAkUploadMvcTest {
     void uploadsOtherAccountAndUsesPatUserRegardlessOfPayloadOrCallerUid() throws Exception {
         PatPayload payload = new PatPayload();
         payload.setGameUid("pat-read-account");
-        payload.setSource("manual");
+        payload.setSource("custom");
         when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", payload, true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
 

@@ -4,7 +4,7 @@ import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
-import com.orange.entity.dto.akoperator.OperatorStateManualSaveRequest;
+import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
@@ -12,7 +12,7 @@ import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.SkinListVO;
 import com.orange.service.AkAccountService;
-import com.orange.service.AkOperatorStateManualService;
+import com.orange.service.AkOperatorStateCustomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -47,18 +47,18 @@ public class AkAccountController {
 
     private final AkAccountService akAccountService;
 
-    private final AkOperatorStateManualService akOperatorStateManualService;
+    private final AkOperatorStateCustomService akOperatorStateCustomService;
 
     /**
      * 构造器注入服务
      *
      * @param akAccountService        游戏账号与干员数据服务
-     * @param akOperatorStateManualService 用户手动修改版干员数据服务
+     * @param akOperatorStateCustomService 个人存档干员数据服务
      */
     public AkAccountController(AkAccountService akAccountService,
-                               AkOperatorStateManualService akOperatorStateManualService) {
+                               AkOperatorStateCustomService akOperatorStateCustomService) {
         this.akAccountService = akAccountService;
-        this.akOperatorStateManualService = akOperatorStateManualService;
+        this.akOperatorStateCustomService = akOperatorStateCustomService;
     }
 
     /**
@@ -78,8 +78,8 @@ public class AkAccountController {
      * <p>数据来源可由 {@code source} 显式指定；不传 {@code akUid} 时按用户设置的默认来源读取，
      * 未设置默认来源时回退到最近变更的条目。</p>
      *
-     * @param akUid  数据条目 UID：自动数据为游戏账号 UID，手动数据为个人存档 UID，不传则取默认来源
-     * @param source 数据来源，可选：manual 手动版，skland 森空岛自动导入，传 akUid 时省略读取森空岛
+     * @param akUid  数据条目 UID：森空岛条目传游戏账号 UID，个人存档传完整存档 UID，不传则取默认来源
+     * @param source 数据来源，可选：custom 个人存档，skland 森空岛自动导入，传 akUid 时省略读取森空岛
      * @return 干员全量数据，响应仅允许私人缓存
      */
     @Operation(summary = "全量读取干员数据")
@@ -167,21 +167,21 @@ public class AkAccountController {
     }
 
     /**
-     * 保存当前用户本人的手动修改版干员数据：传入的干员 ID 有则按属性比较后更新，无则新增，未传入的记录不处理
+     * 保存当前用户个人存档的干员数据：传入的干员 ID 有则按属性比较后更新，无则新增，未传入的记录不处理
      *
      * @param request 保存参数（非空干员数组）
      * @return 新增/更新/未变更条数统计
      */
-    @Operation(summary = "保存本人的手动修改版干员数据")
-    @PostMapping("/manual-operators/save")
-    public Result<OperatorSaveResultVO> saveManualOperators(@Valid @RequestBody OperatorStateManualSaveRequest request) {
-        return Result.success(akOperatorStateManualService.saveManualOperators(UserContext.requireUid(), request));
+    @Operation(summary = "保存个人存档的干员数据")
+    @PostMapping("/custom-operators/save")
+    public Result<OperatorSaveResultVO> saveCustomOperators(@Valid @RequestBody OperatorStateCustomSaveRequest request) {
+        return Result.success(akOperatorStateCustomService.saveCustomOperators(UserContext.requireUid(), request));
     }
 
     @Operation(summary = "创建个人存档")
     @PostMapping("/profiles")
     public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
-        akOperatorStateManualService.createProfile(
+        akOperatorStateCustomService.createProfile(
                 UserContext.requireUid(), request.subaccountUid(), request.source(), request.note());
         return Result.success();
     }
@@ -189,7 +189,7 @@ public class AkAccountController {
     @Operation(summary = "删除个人存档及其干员明细")
     @DeleteMapping("/profiles")
     public Result<Void> deleteProfile(@RequestParam(value = "subaccountUid", required = false) String subaccountUid) {
-        akOperatorStateManualService.deleteProfile(UserContext.requireUid(), subaccountUid);
+        akOperatorStateCustomService.deleteProfile(UserContext.requireUid(), subaccountUid);
         return Result.success();
     }
 }
