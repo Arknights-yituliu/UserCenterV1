@@ -136,7 +136,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | `game_uid` | string / null | 明日方舟游戏账号 UID、个人存档完整 UID 或终末地角色 `roleId`，可空。也接受驼峰别名 `gameUid` |
 | `game_name` | string / null | 游戏名称，可空；当前不参与鉴权与取数，仅随签发与列表透传；也接受驼峰别名 `gameName` |
 | `server_id` | string / null | 终末地服务器 ID，也接受驼峰别名 `serverId`；读取时 trim，省略或空白按 `""` 精确定位，不自动选择其它服务器；明日方舟接口忽略此字段 |
-| `source` | string / null | 读取明日方舟干员时，`custom` 表示读取个人存档，`game_uid` 填完整存档 UID。其他值可用作签发渠道标识，例如 `web`、`mini_app` 或 `script` |
+| `source` | string / null | 读取明日方舟干员时，精确等于 `skland` 表示森空岛账号。其他值或省略时读取本人个人存档，`game_uid` 填完整存档 UID |
 
 四个字段都**允许全空或部分为空**：不传 payload、传 `{}`、或只填其中任意几个都合法。`game_name` / `source` / `server_id` 单独存在时 `payload` 不算空，会正常落库与回显，但新令牌调用读取接口时仍会因缺 `game_uid` 返回 `10002`；上传接口不要求 payload。后续新增字段不需要迁移存量数据，缺字段的历史行自动为 `null`。
 
@@ -149,7 +149,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
   "name": "干员数据同步脚本",
   "expires_in": 2592000,
   "scope": "arknights-data.read",
-  "payload": { "game_uid": "12345678", "game_name": "明日方舟", "source": "script" }
+  "payload": { "game_uid": "12345678", "game_name": "明日方舟", "source": "skland" }
 }
 ```
 
@@ -171,7 +171,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
   "name": "干员数据同步脚本", "clientId": "this_land_cloud",
   "scope": "arknights-data.read", "expiresIn": 2592000,
   "expireTime": "2026-12-18T15:00:00",
-  "payload": {"game_uid": "12345678", "game_name": "明日方舟", "source": "script"},
+  "payload": {"game_uid": "12345678", "game_name": "明日方舟", "source": "skland"},
   "createdAt": "2026-11-18T15:00:00" } }
 ```
 
@@ -284,11 +284,11 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 
 | 令牌 | 行为 |
 | --- | --- |
-| 新令牌，`payload.source=custom` | 用 `payload.game_uid` 读取指定个人存档，每次校验对应的绑定归属 |
-| 其他新令牌（带 `tlc_pat_`） | 用 `payload.game_uid` 读取森空岛账号并校验绑定，未绑定返回 `80008` |
+| 新令牌，`payload.source` 精确等于 `skland` | 用 `payload.game_uid` 读取本人已绑定的森空岛账号，未绑定返回 `80008` |
+| 新令牌，`payload.source` 为其他值或省略 | 用 `payload.game_uid` 读取本人指定的个人存档，按完整存档 UID 和归属匹配 |
 | 旧令牌（无前缀 64 位 hex） | 按「用户默认来源 → 最近变更」取数 |
 
-签发个人存档只读 PAT 时，显式填写 `scope=arknights-data.read`，例如 `"payload": {"game_uid": "12345_1", "source": "custom"}`。权限范围仍按签发接口的原规则处理。
+签发明日方舟读取 PAT 时可填写 `scope=arknights-data.read`。读取森空岛的示例为 `{"game_uid":"12345678","source":"skland"}`，读取个人存档的示例为 `{"game_uid":"12345_1","source":"third_party"}`。原先省略 `source` 或填渠道值来读取森空岛的带前缀 PAT，需要用 `source=skland` 重新签发。
 
 ### 7.3 明日方舟与 OAuth 版的差异速查
 
@@ -343,12 +343,12 @@ Authorization: Bearer <PAT明文>
 
 - 鉴权：PAT 明文 + `arknights-data.write`；上级 `gama-data.write` 与元范围 `all` 可覆盖。只有读取权限或 `endfield-data.write` 不可上传。
 - 请求体、响应与保存逻辑和 `POST /oauth2/ak-accounts/operators/save` 一致，共用 `OperatorSaveRequest`、`OperatorSaveResultVO` 与 `AkAccountService#saveOperators`；完整字段见 [OAuth 游戏数据接口文档第 5 节](../oauth/OAuth游戏数据接口文档.md#5-保存角色信息与干员数据)。
-- **写入不限 PAT 绑定账号**：目标账号由请求体 `playerInfo.akUid` 指定，不使用也不核对 `payload.game_uid`、`game_name` 或 `source`，PAT 无 payload 也可上传。新旧 PAT 行为一致，均需写权限。
-- 用户身份始终取自 PAT。无需预先绑定目标账号，首次上传由保存服务为当前 PAT 用户建立绑定；请求参数或请求体中的 `uid`、`clientId` 不能覆盖用户身份。
-- 非空白字符串 `source`、`playerInfo` 与非空 `operators` 必填；还可携带 `items`、`skins`、`playerData`，字段校验、账号展示信息保存、事务、并发重试与按账号限流均沿用 OAuth 版本。
-- 干员按提交的 ID 新增或更新，未提交的干员不删除。非空 `items` 整体覆盖物品快照，非空 `skins` 按完整皮肤集合对齐，非空 `playerData` 整段覆盖；这些可选字段省略、为 null 或为空时不更新已有数据。
+- 请求体必填非空白 `source` 和非空 `operators`。写入目标按请求体选择，用户身份取自 PAT。新旧 PAT 及无 payload 的 PAT 均可上传。
+- `source=skland` 时，`playerInfo.akUid` 指定目标游戏账号，首次上传会建立绑定。此分支可保存物品、皮肤和 `playerData`，并按游戏账号限流。
+- 其他非空白 `source` 使用 `subaccountInfo.subaccountUid`，目标必须是 PAT 用户已创建的个人存档。此分支只保存干员，非空 `items`、`skins` 或 `playerData` 会返回 `10002`。
+- 干员按 ID 增量保存。`owned` 省略时森空岛按 `1`，个人存档按 `0`。
 
-请求示例（`playerInfo.akUid` 可以与 PAT 的 `payload.game_uid` 不同）：
+森空岛请求示例（`playerInfo.akUid` 可以与 PAT 的 `payload.game_uid` 不同）：
 
 ```json
 {
@@ -374,7 +374,7 @@ Authorization: Bearer <PAT明文>
 }
 ```
 
-缺失、无效或已过期的 PAT 返回 `80001`，权限不足返回 `80008`。Bean Validation 字段校验失败返回 HTTP 400、`10002`；保存服务发现重复 ID 等参数错误返回 `10002`。同一账号 2 秒内重复上传返回 `30006`，限流服务不可用返回 `40003`，保存冲突重试耗尽返回 `40004`，与 OAuth 版共用处理逻辑。
+缺失、无效或已过期的 PAT 返回 `80001`，权限不足或存档不属于 PAT 用户返回 `80008`。请求体字段校验失败返回 HTTP 400、`10002`。存档不存在或保存服务发现重复 ID 等参数错误返回 `10002`。同一森空岛账号 2 秒内重复上传返回 `30006`，限流服务不可用返回 `40003`，保存冲突重试耗尽返回 `40004`，与 OAuth 版共用处理逻辑。
 
 ### 7.6 `POST /pat/ef-accounts/player-data/save`（上传终末地玩家数据）
 

@@ -71,7 +71,7 @@
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可能有 | 取 `payload.game_uid`，缺失或空白报 `10002`。明日方舟通过 `source=custom` 选择个人存档，终末地另取 `server_id`。读取时核对绑定 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可能有 | 取 `payload.game_uid`，缺失或空白报 `10002`。明日方舟通过精确的 `source=skland` 选择森空岛账号，其他值或省略时选个人存档，终末地另取 `server_id`。读取时核对绑定 |
 | 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 恒为 `null` | 不指定账号；明日方舟按「默认来源 → 最近变更」，终末地读取当前用户已绑定角色中最新保存的数据 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
@@ -85,7 +85,7 @@
 | `game_uid` | String（别名 `gameUid`） | 决定读哪个明日方舟账号 / 终末地角色 |
 | `game_name` | String（别名 `gameName`） | 纯展示，不参与鉴权与取数 |
 | `server_id` | String（别名 `serverId`） | 终末地服务器 ID，与 game_uid 共同定位角色；缺省或空白按空串，明日方舟忽略 |
-| `source` | String | 读取明日方舟干员时，`custom` 走个人存档路径。其他值可用作签发渠道标识 |
+| `source` | String | 读取明日方舟干员时，精确等于 `skland` 走森空岛路径。其他值或省略时走个人存档路径 |
 
 规则：
 
@@ -175,8 +175,8 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
    ├─ 写 UserContext(uid/clientId/scope) + PatContext(principal)
    ├─ 控制器内 UserContext.requireScope(AK_DATA_READ)        不足 → 80008
    ├─ 分流：
-   │     带前缀 + source=custom → listOperators(uid, gameUid, "custom")
-   │     其他带前缀令牌          → listOperators(uid, gameUid, "skland")
+   │     带前缀 + source=skland → listOperators(uid, gameUid, "skland")
+   │     其他带前缀令牌          → listCustomOperators(uid, gameUid, null)
    │     无前缀   → listOperators(uid, null, null)        → 默认来源 → 最近变更
    └─ AkAccountService：绑定关系不通过 → 80008；通过 → 200 + Cache-Control: private, no-cache
 ```
@@ -233,7 +233,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/pat/ak-accounts/operators` | 干员全量数据；账号完全由令牌决定，**接口不声明任何查询参数** |
-| POST | `/pat/ak-accounts/operators/save` | 上传角色信息与干员数据；目标账号取自 playerInfo.akUid，不受 payload 账号限制，无需预先绑定；用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
+| POST | `/pat/ak-accounts/operators/save` | 按请求体 `source` 上传干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
 | GET | `/pat/ef-accounts/player-data` | 终末地玩家数据；新令牌按 payload.game_uid + server_id 校验绑定，旧令牌读当前用户最新保存的数据；无查询参数 |
 | POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据；目标角色与服务器取自请求体 roleId + serverId，不受 payload 限制，新旧 PAT 均可用；用户身份取自 PAT，首次上传自动建立绑定 |
 

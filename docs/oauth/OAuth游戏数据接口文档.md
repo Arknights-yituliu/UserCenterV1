@@ -100,7 +100,7 @@ HTTP `200`：
     },
     {
       "akUid": "12345_1",
-      "source": "custom",
+      "source": "third_party",
       "defaultFlag": false,
       "createTime": "2026-09-26T21:15:00",
       "updateTime": "2026-09-27T21:15:00",
@@ -115,7 +115,7 @@ HTTP `200`：
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `akUid` | string | 森空岛条目为游戏账号 UID；个人存档为完整的 `subaccountUid` |
-| `source` | string | 数据来源：`skland` 森空岛自动导入，`custom` 个人存档 |
+| `source` | string | 森空岛为 `skland`；个人存档为保存的建档来源，例如 `custom` 或 `third_party` |
 | `note` | string / null | 个人存档备注，未填写时为 `null` |
 | `defaultFlag` | boolean | 是否为用户设置的默认数据来源，默认条目排在列表首位 |
 | `createTime` | string / null | 森空岛为绑定关系创建时间；个人存档为建档时间 |
@@ -155,12 +155,12 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `akUid` | string | 是 | 数据条目 UID：`skland` 为游戏账号 UID，`custom` 为本人的完整存档 UID，支持中文 |
-| `source` | string | 是 | 数据来源：`skland` 森空岛自动导入，`custom` 个人存档 |
+| `source` | string | 是 | 所选账号列表条目的 `source`，例如 `skland`、`custom` 或 `third_party` |
 
 设置语义：
 
 - `source=skland` 要求 `akUid` 为当前令牌用户已绑定的游戏账号；
-- `source=custom` 要求 `akUid` 为本人已创建的完整存档 UID；
+- 个人存档传完整存档 UID，并原样传所选条目的 `source`。例如 `{"akUid":"12345_1","source":"third_party"}`。来源不一致时返回 `10002`。
 - 设置成功后，该条目在账号列表中 `defaultFlag=true` 并排在最前。读取该条目的干员数据时，传入它的 `akUid` 和 `source`。[游戏账号](#2-游戏账号) · [干员数据](#3-干员数据)
 
 成功响应：
@@ -200,7 +200,7 @@ Authorization: Bearer <access_token>
 - 若用户默认来源恰好是该账号，同时清除默认偏好，账号列表恢复按最近变更时间倒序排列；
 - `ak_player_info`、`ak_operator_state`、`ak_item_data` 按 `ak_uid` 由所有绑定用户共享，**解绑不删除这些数据**，其他绑定用户与后续重新导入均不受影响；
 - 解绑后当前令牌用户无法再读取该账号的数据，重新导入会重新建立绑定；
-- 个人存档数据（`source=custom`）不涉及账号绑定，不受本接口影响。
+- 个人存档通过存档删除接口管理。
 
 成功响应同 [2.3](#23-设置默认数据来源)。
 
@@ -222,14 +222,14 @@ Authorization: Bearer <access_token>
 需要 `arknights-data.read`。返回该数据条目中已持有（`owned=1`）的干员数据，星级筛选由调用方完成。`owned=0` 的记录仍会保存，但不出现在读取结果中。数据来源由 `source` 决定：
 
 - 自动导入数据（`source=skland`）要求 `akUid` 为当前令牌用户已绑定的游戏账号 UID。
-- 个人存档（`source=custom`）要求 `akUid` 为当前令牌用户的完整个人存档 UID。
+- 个人存档传列表返回的完整存档 UID 和建档来源。服务检查存档归属和来源，来源不一致返回 `10002`。
 
 ### 3.1 查询参数
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `akUid` | string | 是 | 数据条目 UID。自动数据传游戏账号 UID，手动数据传完整存档 UID |
-| `source` | string | 是 | `custom` 为个人存档，`skland` 为森空岛自动导入 |
+| `source` | string | 是 | 所选账号列表条目的来源，个人存档可为 `custom` 或自定义平台标识 |
 
 ### 3.2 成功响应
 
@@ -360,22 +360,25 @@ Content-Type: application/json
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.write`。目标游戏账号取自请求体 `playerInfo.akUid`；请求体和响应结构与 `POST /user/ak-accounts/operators/save` 完全一致。
+需要 `arknights-data.write`。`source` 精确等于 `skland` 时按 `playerInfo.akUid` 保存森空岛账号数据，首次上传会建立绑定。其他非空白 `source` 按 `subaccountInfo.subaccountUid` 保存到当前用户已有的个人存档。请求体和响应结构与 `POST /user/ak-accounts/operators/save` 一致。
 
-长期脚本也可调用 `POST /pat/ak-accounts/operators/save`，将鉴权凭证替换为具备 `arknights-data.write` 的 PAT。请求体、响应与保存逻辑相同，目标账号仍取自 `playerInfo.akUid`，不受 PAT 的 payload 账号限制，也不要求预先绑定。详见 [PAT 接口文档第 7.5 节](../pat/PAT接口文档.md#75-post-patak-accountsoperatorssave上传明日方舟干员数据)。
+长期脚本也可调用 `POST /pat/ak-accounts/operators/save`，将鉴权凭证替换为具备 `arknights-data.write` 的 PAT。请求体、响应与保存逻辑相同。写入目标由请求体指定，个人存档归属按 PAT 所属用户校验。详见 [PAT 接口文档第 7.5 节](../pat/PAT接口文档.md#75-post-patak-accountsoperatorssave上传明日方舟干员数据)。
 
 ### 5.1 请求字段
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `source` | string | 是 | 上传来源标识，必须为非空白字符串，例如 `skland` |
-| `playerInfo.akUid` | string | 是 | 目标游戏账号 UID，不超过 32 位可见 ASCII 字符 |
+| `source` | string | 是 | 非空白上传来源标识。精确等于 `skland` 时走森空岛，其他值走个人存档 |
+| `subaccountInfo` | object | 个人存档必填 | 目标个人存档信息 |
+| `subaccountInfo.subaccountUid` | string | 个人存档必填 | 当前用户已有的完整存档 UID，例如 `12345_1` |
+| `playerInfo` | object | 森空岛必填 | 目标游戏账号信息 |
+| `playerInfo.akUid` | string | 森空岛必填 | 目标游戏账号 UID，不超过 32 位可见 ASCII 字符 |
 | `playerInfo.channelName` | string | 否 | 渠道名称（森空岛 `bindingList.channelName`，如官服、B服），最长 64 字符 |
 | `playerInfo.channelMasterId` | string | 否 | 渠道主账号标识（森空岛 `bindingList.channelMasterId`），最长 64 字符 |
 | `playerInfo.nickName` | string | 否 | 游戏内角色昵称（森空岛 `bindingList.nickName`），最长 64 字符 |
 | `operators` | array | 是 | 干员数组，不能为空 |
 | `operators[].id` | string | 是 | 稳定干员编码，1-64 位可见 ASCII 字符 |
-| `operators[].owned` | integer | 否 | 是否持有，0~1，缺省按 `1` |
+| `operators[].owned` | integer | 否 | 是否持有，0~1。缺省时森空岛按 `1`，个人存档按 `0` |
 | `operators[].rarity` | integer | 否 | 干员星级，0~6 |
 | `operators[].level` | integer | 否 | 干员等级，0~65535 |
 | `operators[].evolvePhase` | integer | 否 | 精英化阶段，0~255 |
@@ -383,11 +386,13 @@ Authorization: Bearer <access_token>
 | `operators[].skill1` / `skill2` / `skill3` | integer | 否 | 技能等级或状态，0~255 |
 | `operators[].equipX` / `equipY` / `equipD` / `equipA` / `equipB` | integer | 否 | 各模组数值，0~255 |
 | `operators[].potentialRank` | integer | 否 | 潜能等级，0~255 |
-| `items` | array | 否 | 物品存量数组，可省略；缺省或空数组表示本次不上报物品 |
+| `items` | array | 否 | 森空岛物品存量数组。省略或空数组表示本次不上报 |
 | `items[].itemId` | string | 是 | 稳定物品编码，1-64 位可见 ASCII 字符 |
 | `items[].count` | integer | 是 | 物品数量，非负整数，最大 18 位十进制 |
+| `skins` | array | 否 | 森空岛完整皮肤集合。非空时按 `skinId` 对齐，`gainTs` 为可选 Unix 秒 |
+| `playerData` | string | 否 | 森空岛 `player/info` 文本，最多 2,000,000 个字符。非空时整段覆盖 |
 
-数值字段可以省略、传 `null` 或空字符串，服务端统一按 `0` 落库（与显式传 `0` 等价，**不表示沿用旧值**）；`owned` 缺省按 `1` 落库。负数或超出上述范围会返回 `code=10002`。
+数值字段可以省略、传 `null` 或空字符串，服务端统一按 `0` 落库（与显式传 `0` 等价，**不表示沿用旧值**）；`owned` 按来源使用表中的默认值。负数或超出上述范围会返回 `code=10002`。
 
 `playerInfo` 的三个账号展示字段最长 64 字符，省略或传 `null` 时**沿用绑定关系中的已有值**，显式传空串才会清空；首次建立绑定且未上报时落空串。它们只用于账号列表展示，不参与归属校验。
 
@@ -430,8 +435,20 @@ Authorization: Bearer <access_token>
 }
 ```
 
+个人存档上传示例（先创建 `12345_1`）：
+
+```json
+{
+  "source": "third_party",
+  "subaccountInfo": { "subaccountUid": "12345_1" },
+  "operators": [{ "id": "char_002_amiya", "owned": 1, "level": 80 }]
+}
+```
+
 ### 5.3 保存语义
 
+- 个人存档须先通过 `/profiles` 创建。写入按当前用户定位，上传他人存档返回 `80008`，本人存档不存在返回 `10002`。个人存档请求携带非空 `items`、`skins` 或 `playerData` 时也返回 `10002`。
+- 上传时若同时提供两个目标对象，服务按 `source` 选择目标。上传会保留存档原有的建档来源。读取个人存档和设置默认来源时，原样传账号列表返回的 `akUid` 和 `source`。
 - 传入的干员 `id` 已存在则按属性（含 `owned`）比较后更新，不存在则新增；**请求中未出现的干员不会被删除**，需要删除请走用户侧接口。
 - `items` 与干员数据在同一事务内保存：物品为全量快照，携带 `items` 即整体覆盖该账号的物品数据；`items` 省略或为空数组时已有物品数据保持不变。
 - 同一个请求中的干员 `id` 不能重复，物品 `itemId` 也不能重复，重复返回 `code=10002`。
@@ -469,8 +486,8 @@ HTTP `200`：
 | HTTP 状态 | `code` | 含义 | 处理建议 |
 | --- | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 | 刷新或重新获取 access token |
-| `200` | `80008` | 缺少 `arknights-data.write` | 在授权请求中申请该 scope |
-| `200` | `10002` | 字段缺失、格式错误、数值越界或干员 `id` 重复 | 修正请求后重试 |
+| `200` | `80008` | 缺少 `arknights-data.write` 或存档不属于当前用户 | 补齐权限或改用本人存档 |
+| `200` | `10002` | 字段缺失、越界、重复干员，或个人存档不存在、携带附加数据 | 修正请求或先创建存档 |
 | `200` | `30006` | 该游戏账号上传过于频繁 | 按 `data.retryAfterSeconds` 等待后重试 |
 | `200` | `40003` | 限流服务不可用 | 稍后重试 |
 | `200` | `40004` | 干员数据保存冲突 | 重试整个请求 |
@@ -492,19 +509,21 @@ HTTP `200`：
 
 每个用户可以新建多份个人存档，每份独立维护干员数据。个人存档和森空岛导入的两侧字段一致，均包含 `owned`（是否持有）；区别仅在缺省值：自动导入缺省按 `1`，个人存档缺省按 `0`。两侧读取时均只返回 `owned=1` 的记录。用户身份始终取自 access_token，不能通过请求参数指定。
 
-读取个人存档统一使用 [3. 干员数据](#3-干员数据)：传入 `source=custom`，`akUid` 取完整的存档 UID（即 `GET /oauth2/ak-accounts` 返回的个人存档中的 `akUid`），响应结构为 `data.akUid` + `data.items`。
+读取个人存档使用 [3. 干员数据](#3-干员数据)，原样传入 `GET /oauth2/ak-accounts` 返回的 `akUid` 和 `source`，响应结构为 `data.akUid` 和 `data.items`。
 
 **个人存档管理**
 
 | 操作 | 请求示例（当前酸橙云账号为 `12345`） | 成功结果 |
 | --- | --- | --- |
-| 新建 | `POST /oauth2/ak-accounts/profiles`，JSON 请求体 `{"subaccountUid":"12345_1","source":"custom","note":"主号"}` | `code=200`，空存档立即出现在列表中 |
-| 上传 | `POST /oauth2/ak-accounts/custom-operators/save`，JSON 请求体 `{"subaccountUid":"12345_1","operators":[{"id":"char_002_amiya","owned":1,"level":10}]}` | 返回新增、更新和未变更数量 |
+| 创建或获取 | `POST /oauth2/ak-accounts/profiles`，JSON 请求体 `{"subaccountUid":"12345_1","source":"custom","note":"主号"}` | `code=200`，`data` 包含 `subaccountUid` 和 `source` |
+| 上传 | `POST /oauth2/ak-accounts/operators/save`，JSON 请求体 `{"source":"custom","subaccountInfo":{"subaccountUid":"12345_1"},"operators":[{"id":"char_002_amiya","owned":1,"level":10}]}` | 返回新增、更新和未变更数量 |
 | 删除 | `DELETE /oauth2/ak-accounts/profiles?subaccountUid=12345_1`（查询参数按 UTF-8 编码） | `code=200`，删除本档明细和指向它的默认偏好 |
 
 新建时，前端固定登录账号 UID 和一个半角下划线，用户填写一位半角数字作为后缀，范围为 0 至 9。服务端精确校验下划线前的登录 UID。已有存档继续使用原 UID。
 
-新建时可通过 `source` 指定建档来源，支持 1 至 32 位字母、数字、下划线或连字符，省略时为 `custom`。该值保存在存档绑定中。账号列表的 `source` 表示取数类型，个人存档统一返回 `custom`。
+新建时可通过 `source` 指定建档来源，支持 1 至 32 位字母、数字、下划线或连字符，省略时为 `custom`。`skland` 保留给森空岛，新建存档使用该来源时返回 `10002`。历史上使用了 `skland` 的个人存档在账号列表中显示为 `custom`，可按列表值读取或设默认。
+
+首次调用创建存档，后续对同一存档 UID 调用则返回已有存档。两种情况均返回实际保存的建档来源，例如 `{"code":200,"msg":"操作成功","data":{"subaccountUid":"12345_1","source":"custom"}}`。已有存档沿用原来的建档来源和备注。
 
 `note` 为可选备注，最多 255 个字符。创建时一并保存，后续通过账号列表返回。
 
@@ -512,48 +531,19 @@ HTTP `200`：
 
 | 失败请求示例 | 业务响应 |
 | --- | --- |
-| 再次新建已存在的 `12345_1` | `10002`，该存档已存在 |
 | 上传至尚未创建的 `12345_9` | `10002`，个人存档不存在 |
-| 上传时缺少 `subaccountUid` | `10002`，参数校验失败 |
+| 上传时缺少 `subaccountInfo.subaccountUid` | `10002`，参数校验失败 |
 | 登录账号 `67890` 上传至 `12345_1` | `80008`，不能访问其他账号的存档 |
 
 ### 6.1 保存个人存档
 
-```http
-POST /oauth2/ak-accounts/custom-operators/save
-Content-Type: application/json
-Authorization: Bearer <access_token>
-```
+调用 `POST /oauth2/ak-accounts/operators/save`，传 `source: "custom"`、`subaccountInfo.subaccountUid` 和 `operators`。见[统一上传请求示例](#52-请求示例)。
 
-需要 `arknights-data.write`。请求体必须提供完整的 `subaccountUid` 和干员数组，结构与 `POST /user/ak-accounts/custom-operators/save` 完全一致：
-
-| 字段 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `subaccountUid` | string | 是 | 本人已创建的完整存档 UID，如 `12345_1` |
-| `operators` | array | 是 | 干员数组，不能为空 |
-| `operators[].id` | string | 是 | 稳定干员编码，1-64 位可见 ASCII 字符 |
-| `operators[].owned` | integer | 否 | 是否持有，0~1，缺省按 `0` |
-| 其余字段 | - | 否 | 与 [4.1](#41-请求字段) 中的数值字段范围一致 |
-
-保存语义：
-
-- 传入的干员 `id` 已存在则按属性（含 `owned`）比较后更新，不存在则新增；**请求中未出现的干员不会被删除**。
-- 同一个请求中的干员 `id` 不能重复，重复返回 `code=10002`。
-- `owned=0` 的干员仍会落库，但读取时不会返回。
-- 保存过程遇到唯一键冲突或死锁时，服务端整事务回滚后重试，最多 2 次；仍失败返回 `code=40004`。
-- 本接口不占用游戏账号的上传限流名额，因此不会返回 `30006`。
-
-成功响应与 [5.4](#54-成功响应) 一致，返回 `createdCount` / `updatedCount` / `unchangedCount`。
+`owned` 缺省为 `0`，读取已持有干员时只返回 `owned=1` 的记录。游戏账号上传限流适用于森空岛分支。写入统计见[成功响应](#54-成功响应)。
 
 ### 6.2 失败响应
 
-| HTTP 状态 | `code` | 含义 | 处理建议 |
-| --- | --- | --- | --- |
-| `200` | `80001` | access token 缺失、无效或已过期 | 刷新或重新获取 access token |
-| `200` | `80008` | 缺少 `arknights-data.write` | 在授权请求中申请对应 scope |
-| `200` | `10002` | 字段缺失、格式错误、数值越界或干员 `id` 重复 | 修正请求后重试 |
-| `200` | `40004` | 个人存档数据保存冲突 | 重试整个请求 |
-| `200` | `40001` | 服务端内部错误 | 稍后重试并保留请求信息 |
+参见[统一上传的失败响应](#55-失败响应)。
 
 ## 7. 常见错误总览
 

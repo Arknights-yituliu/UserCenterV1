@@ -75,9 +75,8 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/user/ak-accounts` | GET | 是 | 用户会话 | 查询可用的游戏数据来源列表（森空岛账号和个人存档，含来源标识，不含干员正文）。 |
-| `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 和 `source` 可选（`custom` 个人存档 / `skland` 森空岛自动导入）；指定 `akUid` 时省略 `source` 会读取森空岛来源；两者均省略时读取默认来源。响应 Cache-Control 为 private, no-cache。 |
-| `/user/ak-accounts/operators/save` | POST | 是 | 用户会话 | 批量保存角色信息、干员数据与物品存量：有则比较更新，无则新增，未传入的不处理，返回干员增/改/未变统计。 |
-| `/user/ak-accounts/custom-operators/save` | POST | 是 | 用户会话 | 保存本人存档中的干员数据：有则比较更新，无则新增，未传入的不处理。 |
+| `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 和 `source` 可选，个人存档传列表返回的两项值；指定 `akUid` 时省略 `source` 会读取森空岛来源；两者均省略时读取默认来源。响应 Cache-Control 为 private, no-cache。 |
+| `/user/ak-accounts/operators/save` | POST | 是 | 用户会话 | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
 
 ### 终末地玩家数据（`/user/ef-accounts/**`）
 
@@ -112,14 +111,14 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT：`name`、`expires_in` 必填（有效期上限 10 年零 1 个月），`scope` 只能在可自助范围内收敛（不接受 `all`），`payload` 可选，`client_id` 只能留空或填保留标识 `this_land_cloud`（传其它值返回 `10001`）。返回令牌明文；`payload.game_uid` 决定新令牌在消费端读取哪个游戏账号，签发后不可修改。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT：`name`、`expires_in` 必填（有效期上限 10 年零 1 个月），`scope` 只能在可自助范围内收敛（不接受 `all`），`payload` 可选，`client_id` 只能留空或填保留标识 `this_land_cloud`（传其它值返回 `10001`）。返回令牌明文；`payload.game_uid` 和游戏对应的来源字段决定新令牌的读取目标，签发后不可修改。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
 | `/user/pat/revoke-all` | POST | 是 | 用户会话 | 作废本人名下全部 PAT。改密、删除应用等账号侧安全事件**不联动** PAT，需用户自助调用。 |
 
 > 换令牌走「撤销 + 重新签发」，没有轮换接口；需要继承名称/有效期/payload 时由前端用列表项预填签发表单。
 
-> **payload 是固定结构实体 `PatPayload`**，DB 仍存 JSON 文本、读取时才反序列化成对象。**所有字段均可为空**（可传 `{}`、只填部分，或完全不传），未知键静默忽略、缺失字段为 `null`，序列化后 ≤ 4KB。当前字段：`game_uid`（string，消费端据此定位游戏账号；接受 `gameUid` 别名）、`game_name`（string，游戏名称，可空、不参与鉴权；接受 `gameName` 别名）与 `source`（string，令牌来源标识，由签发方自填如 `web`/`mini_app`/`script`，可空、不校验、仅透传）。列表与签发响应只回传已定义字段，不再原样返回任意 KV；新增字段无需迁移存量数据。
+> **payload 是固定结构实体 `PatPayload`**，DB 仍存 JSON 文本、读取时才反序列化成对象。**所有字段均可为空**（可传 `{}`、只填部分，或完全不传），未知键静默忽略、缺失字段为 `null`，序列化后 ≤ 4KB。当前字段：`game_uid`（string，消费端据此定位游戏账号；接受 `gameUid` 别名）、`game_name`（string，游戏名称，可空、不参与鉴权；接受 `gameName` 别名）与 `source`（string，可空。读取明日方舟干员时，精确等于 `skland` 代表森空岛账号，其他值或省略代表个人存档）。列表与签发响应只回传已定义字段，不再原样返回任意 KV；新增字段无需迁移存量数据。
 
 ### OAuth 客户端自助管理（`/user/oauth/client/**`）
 
@@ -180,9 +179,8 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号和个人存档，含来源标识）。 |
-| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，`source` 支持 `custom` 和 `skland`。缺失或空白返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
-| `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 批量保存角色信息、干员数据与物品存量，目标账号取自请求体 playerInfo.akUid。 |
-| `/oauth2/ak-accounts/custom-operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 保存当前令牌用户个人存档的干员数据，有则比较更新，无则新增。 |
+| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，两者均取自账号列表。缺失、空白或存档来源不一致返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
+| `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
 
 ### 终末地玩家数据（`/oauth2/ef-accounts/**`）
 
@@ -231,8 +229,8 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 读取 PAT 对应用户的游戏账号干员全量数据，**目标账号不接受请求参数**：带 `tlc_pat_` 前缀的新令牌取 `payload.game_uid` 并强制核对绑定关系；无前缀的迁移旧令牌没有 payload，按「用户默认来源 → 最近变更」取数。接口不声明任何查询参数，多传的参数由框架忽略、不参与取数。响应 `Cache-Control: private, no-cache`，结构与 `/oauth2/ak-accounts/operators` 完全一致（共用同一取数服务）。 |
-| `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `arknights-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传角色信息与干员数据，请求及响应与 OAuth 上传接口一致。目标账号取自 `playerInfo.akUid`，不受 PAT payload 绑定账号限制，无需预先绑定；用户身份取自 PAT，首次上传自动建立绑定。复用同一保存服务，支持可选物品、皮肤与 playerData，沿用校验、事务和按账号限流。 |
+| `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 读取 PAT 对应用户的游戏账号干员全量数据，**目标账号不接受请求参数**：带 `tlc_pat_` 前缀的新令牌取 `payload.game_uid` 并强制核对绑定关系；无前缀的迁移旧令牌没有 payload，按「用户默认来源 → 最近变更」取数。接口不声明任何查询参数，多传的参数由框架忽略、不参与取数。响应 `Cache-Control: private, no-cache`，结构与 `/oauth2/ak-accounts/operators` 一致。带前缀的 PAT 在 `payload.source` 精确等于 `skland` 时读取森空岛账号，其他值或省略时读取本人存档。 |
+| `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `arknights-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
 | `/pat/ef-accounts/player-data` | GET | 是 | PAT + `endfield-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 读取终末地玩家数据，新令牌按 `payload.game_uid`（roleId）+ `payload.server_id`（省略按空串）精确校验当前用户角色绑定；旧令牌读取当前用户已绑定角色中最近保存的数据。无查询参数，不能覆盖目标角色、服务器或用户。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
 | `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `endfield-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。目标角色与服务器取自请求体 `roleId + serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
 
