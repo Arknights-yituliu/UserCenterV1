@@ -1,6 +1,7 @@
 package com.orange.service;
 
 import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
+import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 
@@ -9,7 +10,7 @@ import java.util.List;
 /** 明日方舟个人存档管理和干员读写。 */
 public interface AkOperatorStateCustomService {
 
-    void createProfile(Long uid, String subaccountUid, String source, String note);
+    AkProfileCreateResultVO createProfile(Long uid, String subaccountUid, String source, String note);
 
     void deleteProfile(Long uid, String subaccountUid);
 

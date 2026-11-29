@@ -7,6 +7,7 @@ import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
+import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
@@ -197,13 +198,21 @@ class OAuthGameDataControllerTest {
             verify(customService, never()).deleteProfile(any(), any());
         }
         UserContext.setScope("arknights-data.write");
+        when(customService.createProfile(7L, "7_9", "import", "主号"))
+                .thenReturn(new AkProfileCreateResultVO("7_9", "import"));
+        when(customService.createProfile(7L, "7_1", null, null))
+                .thenReturn(new AkProfileCreateResultVO("7_1", "custom"));
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_9\",\"source\":\"import\",\"note\":\"主号\"}"))
-                .andExpect(jsonPath("$.code").value(200));
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.subaccountUid").value("7_9"))
+                .andExpect(jsonPath("$.data.source").value("import"));
         verify(customService).createProfile(7L, "7_9", "import", "主号");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_1\"}"))
-                .andExpect(jsonPath("$.code").value(200));
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.subaccountUid").value("7_1"))
+                .andExpect(jsonPath("$.data.source").value("custom"));
         verify(customService).createProfile(7L, "7_1", null, null);
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))

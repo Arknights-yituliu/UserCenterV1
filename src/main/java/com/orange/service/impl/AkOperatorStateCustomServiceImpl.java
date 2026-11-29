@@ -8,11 +8,13 @@ import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkOperatorStateCustom;
+import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import com.orange.service.AkOperatorStateCustomService;
 import org.springframework.dao.DuplicateKeyException;
@@ -61,18 +63,28 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     }
 
     @Override
-    public void createProfile(Long uid, String subaccountUid, String source, String note) {
-        AkSubaccountUid.validateForCreation(uid, subaccountUid);
-        AkAccountBindingCustom binding = new AkAccountBindingCustom();
-        binding.setOwnerUid(uid);
-        binding.setSubaccountUid(subaccountUid);
-        binding.setSource(source == null ? AkAccountSource.CUSTOM.getValue() : source);
-        binding.setNote(note);
-        try {
-            customBindingMapper.insert(binding);
-        } catch (DuplicateKeyException e) {
-            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "该存档已存在");
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AkProfileCreateResultVO createProfile(Long uid, String subaccountUid, String source, String note) {
+        AkSubaccountUid.validate(uid, subaccountUid);
+        AkAccountBindingCustom binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
+        if (binding == null) {
+            AkSubaccountUid.validateForCreation(uid, subaccountUid);
+            binding = new AkAccountBindingCustom();
+            binding.setOwnerUid(uid);
+            binding.setSubaccountUid(subaccountUid);
+            binding.setSource(source == null ? AkAccountSource.CUSTOM.getValue() : source);
+            binding.setNote(note);
+            try {
+                customBindingMapper.insert(binding);
+            } catch (DuplicateKeyException e) {
+                // 另一请求先建档时，重新读取其已提交的存档。
+                binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
+                if (binding == null) {
+                    throw e;
+                }
+            }
         }
+        return new AkProfileCreateResultVO(binding.getSubaccountUid(), binding.getSource());
     }
 
     @Override

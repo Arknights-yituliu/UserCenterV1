@@ -134,9 +134,7 @@ class AkOperatorStateCustomServiceImplTest {
 
     @Test
     void rejectsInvalidIdentifiersBeforeAccessingStorage() {
-        for (String value : List.of("1001", "1001_", "1001_1_2", "1001_ 1", "1001_1　",
-                "1001_1\t2", "1001_主号", "1001_1a", "1001_９", "1001_-1",
-                "1001_00", "1001_01", "1001_10", "1001_99", "1001_100")) {
+        for (String value : List.of("1001", "1001_", "1001_1_2", "1001_ 1", "1001_1　", "1001_1\t2")) {
             assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
         }
@@ -149,6 +147,17 @@ class AkOperatorStateCustomServiceImplTest {
             assertThatThrownBy(() -> service().listCustomOperators(UID, value)).isInstanceOf(BusinessException.class);
         }
         org.mockito.Mockito.verifyNoInteractions(customBindingMapper, defaults, customOperatorMapper, saveExecutor);
+    }
+
+    @Test
+    void rejectsNonDigitSuffixesForMissingProfiles() {
+        for (String value : List.of("1001_主号", "1001_1a", "1001_９", "1001_-1",
+                "1001_00", "1001_01", "1001_10", "1001_99", "1001_100")) {
+            assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
+                    .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+            verify(customBindingMapper).findByOwnerAndSubaccountUid(UID, value);
+        }
+        org.mockito.Mockito.verifyNoMoreInteractions(customBindingMapper);
     }
 
     private AkOperatorStateCustomServiceImpl service() {

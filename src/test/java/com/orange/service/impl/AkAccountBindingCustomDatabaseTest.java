@@ -5,6 +5,7 @@ import com.orange.common.exception.BusinessException;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
+import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
@@ -30,7 +31,6 @@ import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -72,7 +72,8 @@ class AkAccountBindingCustomDatabaseTest {
 
     @Test
     void mapsTheFullEntityAndUpdatesItsNullableNote() {
-        service.createProfile(OWNER, MAIN, null, null);
+        var created = service.createProfile(OWNER, MAIN, null, null);
+        assertThat(created).isEqualTo(new AkProfileCreateResultVO(MAIN, "custom"));
         AkAccountBindingCustom binding = customBindingMapper.listByOwner(OWNER).get(0);
         assertThat(binding.getId()).isPositive();
         assertThat(binding.getOwnerUid()).isEqualTo(OWNER);
@@ -86,7 +87,13 @@ class AkAccountBindingCustomDatabaseTest {
         update.setId(binding.getId());
         update.setNote("主号备注");
         assertThat(customBindingMapper.updateById(update)).isOne();
-        assertThat(customBindingMapper.selectById(binding.getId()).getNote()).isEqualTo("主号备注");
+        var existing = service.createProfile(OWNER, MAIN, "external", "新的备注");
+        assertThat(existing).isEqualTo(created);
+        assertThat(customBindingMapper.listByOwner(OWNER)).singleElement().satisfies(row -> {
+            assertThat(row.getId()).isEqualTo(binding.getId());
+            assertThat(row.getSource()).isEqualTo("custom");
+            assertThat(row.getNote()).isEqualTo("主号备注");
+        });
     }
 
     @ParameterizedTest
@@ -152,23 +159,23 @@ class AkAccountBindingCustomDatabaseTest {
     void concurrentCreatesKeepOneProfile() throws Exception {
         var pool = Executors.newFixedThreadPool(2);
         var start = new CountDownLatch(1);
-        Callable<Boolean> create = () -> {
-            start.await();
-            try {
-                service.createProfile(OWNER, MAIN, null, null);
-                return true;
-            } catch (BusinessException e) {
-                assertThat(e.getMessage()).contains("已存在");
-                return false;
-            }
-        };
         try {
-            var first = pool.submit(create);
-            var second = pool.submit(create);
+            var first = pool.submit(() -> {
+                start.await();
+                return service.createProfile(OWNER, MAIN, "external_a", null);
+            });
+            var second = pool.submit(() -> {
+                start.await();
+                return service.createProfile(OWNER, MAIN, "external_b", null);
+            });
             start.countDown();
-            assertThat(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(true, false);
-            assertThat(customBindingMapper.listByOwner(OWNER)).hasSize(1);
+            var firstResult = first.get(5, TimeUnit.SECONDS);
+            var secondResult = second.get(5, TimeUnit.SECONDS);
+            assertThat(firstResult.subaccountUid()).isEqualTo(MAIN);
+            assertThat(firstResult.source()).isIn("external_a", "external_b");
+            assertThat(secondResult).isEqualTo(firstResult);
+            assertThat(customBindingMapper.listByOwner(OWNER)).singleElement()
+                    .satisfies(row -> assertThat(row.getSource()).isEqualTo(firstResult.source()));
         } finally {
             pool.shutdownNow();
         }

@@ -7,6 +7,7 @@ import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
 import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
+import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
@@ -178,12 +179,11 @@ public class AkAccountController {
         return Result.success(akOperatorStateCustomService.saveCustomOperators(UserContext.requireUid(), request));
     }
 
-    @Operation(summary = "创建个人存档")
+    @Operation(summary = "创建或获取个人存档")
     @PostMapping("/profiles")
-    public Result<Void> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
-        akOperatorStateCustomService.createProfile(
-                UserContext.requireUid(), request.subaccountUid(), request.source(), request.note());
-        return Result.success();
+    public Result<AkProfileCreateResultVO> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
+        return Result.success(akOperatorStateCustomService.createProfile(
+                UserContext.requireUid(), request.subaccountUid(), request.source(), request.note()));
     }
 
     @Operation(summary = "删除个人存档及其干员明细")

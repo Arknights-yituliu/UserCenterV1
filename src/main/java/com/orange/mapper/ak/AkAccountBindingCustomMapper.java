@@ -15,7 +15,12 @@ public interface AkAccountBindingCustomMapper extends BaseMapper<AkAccountBindin
     @Select("SELECT * FROM ak_account_binding_custom WHERE owner_uid = #{uid} ORDER BY update_time DESC, id DESC")
     List<AkAccountBindingCustom> listByOwner(@Param("uid") Long uid);
 
-    String FIND_ID = "SELECT id FROM ak_account_binding_custom WHERE owner_uid = #{uid} AND subaccount_uid = #{subaccountUid}";
+    String PROFILE_FILTER = " FROM ak_account_binding_custom WHERE owner_uid = #{uid} AND subaccount_uid = #{subaccountUid}";
+    String FIND_ID = "SELECT id" + PROFILE_FILTER;
+
+    @Select("SELECT *" + PROFILE_FILTER)
+    AkAccountBindingCustom findByOwnerAndSubaccountUid(@Param("uid") Long uid,
+                                                      @Param("subaccountUid") String subaccountUid);
 
     @Select(FIND_ID)
     Long findId(@Param("uid") Long uid, @Param("subaccountUid") String subaccountUid);
