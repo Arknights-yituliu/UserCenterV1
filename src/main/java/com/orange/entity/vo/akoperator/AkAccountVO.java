@@ -39,9 +39,6 @@ public class AkAccountVO {
     /** 游戏内角色昵称，个人存档固定为空串 */
     private String nickName = "";
 
-    /** 建档来源，例如 custom 或第三方平台标识。 */
-    private String origin;
-
     /** 个人存档备注，可为空。 */
     private String note;
 
@@ -51,14 +48,6 @@ public class AkAccountVO {
 
     public void setNote(String note) {
         this.note = note;
-    }
-
-    public String getOrigin() {
-        return origin;
-    }
-
-    public void setOrigin(String origin) {
-        this.origin = origin;
     }
 
     public String getAkUid() {

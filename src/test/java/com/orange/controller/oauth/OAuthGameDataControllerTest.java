@@ -6,6 +6,7 @@ import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorStateCustomSaveRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
@@ -59,6 +60,27 @@ class OAuthGameDataControllerTest {
 
         assertEquals(80008, exception.getCode());
         verify(accountService, never()).listBoundAccounts(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts", "/oauth2/ak-accounts"})
+    void accountListExposesSourceWithoutOrigin(String path) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var customService = mock(AkOperatorStateCustomService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
+                        new OAuthAkAccountController(accounts, customService))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(7L);
+        UserContext.setScope("arknights-data.read");
+        var profile = new AkAccountVO();
+        profile.setAkUid("7_1");
+        profile.setSource("custom");
+        when(accounts.listBoundAccounts(7L)).thenReturn(List.of(profile));
+
+        mvc.perform(get(path))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].source").value("custom"))
+                .andExpect(jsonPath("$.data[0].origin").doesNotHaveJsonPath());
     }
 
     @Test
@@ -180,9 +202,9 @@ class OAuthGameDataControllerTest {
                 .andExpect(jsonPath("$.code").value(200));
         verify(customService).createProfile(7L, "7_9", "import", "主号");
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"subaccountUid\":\"7_1\",\"origin\":\"import\"}"))
+                        .content("{\"subaccountUid\":\"7_1\"}"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(customService).createProfile(7L, "7_1", "import", null);
+        verify(customService).createProfile(7L, "7_1", null, null);
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(jsonPath("$.code").value(10002));

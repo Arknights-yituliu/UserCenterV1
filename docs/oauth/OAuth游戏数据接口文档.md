@@ -91,7 +91,6 @@ HTTP `200`：
     {
       "akUid": "123456789",
       "source": "skland",
-      "origin": "skland",
       "defaultFlag": true,
       "createTime": "2026-09-20T10:00:00",
       "updateTime": "2026-09-28T18:30:00",
@@ -102,7 +101,6 @@ HTTP `200`：
     {
       "akUid": "12345_1",
       "source": "custom",
-      "origin": "custom",
       "defaultFlag": false,
       "createTime": "2026-09-26T21:15:00",
       "updateTime": "2026-09-27T21:15:00",
@@ -118,7 +116,6 @@ HTTP `200`：
 | --- | --- | --- |
 | `akUid` | string | 森空岛条目为游戏账号 UID；个人存档为完整的 `subaccountUid` |
 | `source` | string | 数据来源：`skland` 森空岛自动导入，`custom` 个人存档 |
-| `origin` | string | 建档来源，个人存档默认为 `custom`，可为第三方平台标识 |
 | `note` | string / null | 个人存档备注，未填写时为 `null` |
 | `defaultFlag` | boolean | 是否为用户设置的默认数据来源，默认条目排在列表首位 |
 | `createTime` | string / null | 森空岛为绑定关系创建时间；个人存档为建档时间 |
@@ -507,7 +504,7 @@ HTTP `200`：
 
 新建时，前端固定登录账号 UID 和一个半角下划线，用户填写一位半角数字作为后缀，范围为 0 至 9。服务端精确校验下划线前的登录 UID。已有存档继续使用原 UID。
 
-新建时可通过 `source` 指定建档来源，兼容旧请求字段 `origin`。取值支持 1 至 32 位字母、数字、下划线或连字符，省略时为 `custom`。列表响应通过 `origin` 返回建档来源。
+新建时可通过 `source` 指定建档来源，支持 1 至 32 位字母、数字、下划线或连字符，省略时为 `custom`。该值保存在存档绑定中。账号列表的 `source` 表示取数类型，个人存档统一返回 `custom`。
 
 `note` 为可选备注，最多 255 个字符。创建时一并保存，后续通过账号列表返回。
 

@@ -632,7 +632,6 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(binding.getAkUid());
         vo.setSource(AkAccountSource.SKLAND.getValue());
-        vo.setOrigin(AkAccountSource.SKLAND.getValue());
         vo.setCreateTime(binding.getCreateTime());
         vo.setUpdateTime(binding.getUpdateTime());
         vo.setChannelName(emptyIfNull(binding.getChannelName()));
@@ -645,7 +644,6 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkAccountVO vo = new AkAccountVO();
         vo.setAkUid(profile.getSubaccountUid());
         vo.setSource(AkAccountSource.CUSTOM.getValue());
-        vo.setOrigin(profile.getSource());
         vo.setNote(profile.getNote());
         vo.setCreateTime(profile.getCreateTime());
         vo.setUpdateTime(profile.getUpdateTime());

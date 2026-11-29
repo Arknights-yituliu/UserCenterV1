@@ -94,7 +94,7 @@ class AkAccountServiceImplTest {
     }
 
     @Test
-    void appendsCustomAccountBindingWithOriginAndNote() {
+    void appendsCustomAccountWithSourceAndNote() {
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(Collections.emptyList());
         LocalDateTime time = LocalDateTime.of(2026, 1, 2, 0, 0);
         AkAccountBindingCustom profile = customProfile(time);
@@ -107,7 +107,6 @@ class AkAccountServiceImplTest {
         assertThat(accounts.get(0).getAkUid()).isEqualTo(PROFILE);
         assertThat(accounts.get(0).getSource()).isEqualTo("custom");
         assertThat(accounts.get(0).getCreateTime()).isEqualTo(time);
-        assertThat(accounts.get(0).getOrigin()).isEqualTo("import");
         assertThat(accounts.get(0).getNote()).isEqualTo("主号备注");
         assertThat(accounts.get(0).getUpdateTime()).isEqualTo(time);
         assertThat(accounts.get(0).getChannelName()).isEmpty();
