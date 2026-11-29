@@ -345,13 +345,14 @@ Authorization: Bearer <PAT明文>
 - 请求体、响应与保存逻辑和 `POST /oauth2/ak-accounts/operators/save` 一致，共用 `OperatorSaveRequest`、`OperatorSaveResultVO` 与 `AkAccountService#saveOperators`；完整字段见 [OAuth 游戏数据接口文档第 5 节](../oauth/OAuth游戏数据接口文档.md#5-保存角色信息与干员数据)。
 - **写入不限 PAT 绑定账号**：目标账号由请求体 `playerInfo.akUid` 指定，不使用也不核对 `payload.game_uid`、`game_name` 或 `source`，PAT 无 payload 也可上传。新旧 PAT 行为一致，均需写权限。
 - 用户身份始终取自 PAT。无需预先绑定目标账号，首次上传由保存服务为当前 PAT 用户建立绑定；请求参数或请求体中的 `uid`、`clientId` 不能覆盖用户身份。
-- `playerInfo` 与非空 `operators` 必填；还可携带 `items`、`skins`、`playerData`，字段校验、账号展示信息保存、事务、并发重试与按账号限流均沿用 OAuth 版本。
+- 非空白字符串 `source`、`playerInfo` 与非空 `operators` 必填；还可携带 `items`、`skins`、`playerData`，字段校验、账号展示信息保存、事务、并发重试与按账号限流均沿用 OAuth 版本。
 - 干员按提交的 ID 新增或更新，未提交的干员不删除。非空 `items` 整体覆盖物品快照，非空 `skins` 按完整皮肤集合对齐，非空 `playerData` 整段覆盖；这些可选字段省略、为 null 或为空时不更新已有数据。
 
 请求示例（`playerInfo.akUid` 可以与 PAT 的 `payload.game_uid` 不同）：
 
 ```json
 {
+  "source": "skland",
   "playerInfo": {
     "akUid": "123456789",
     "channelName": "官服",

@@ -1,6 +1,7 @@
 package com.orange.entity.dto.akoperator;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -10,7 +11,7 @@ import java.util.List;
 /**
  * 干员数据批量保存请求参数
  *
- * <p>每次请求都必须包含 {@code playerInfo} 与非空干员数组；传入的干员 ID 有则按属性比较后更新，
+ * <p>每次请求都必须包含 {@code source}、{@code playerInfo} 与非空干员数组；传入的干员 ID 有则按属性比较后更新，
  * 无则新增，没传的 ID 不处理也不删除。可同时携带物品存量数组 {@code items}，语义与干员一致：
  * 已存在的物品按数量比较后更新，未传入的物品不处理也不删除。可同时携带皮肤数组 {@code skins}，
  * 语义不同：皮肤是账号维度的完整集合，携带时按本次提交全量对齐（补新增、改时间、删未提交）。
@@ -23,6 +24,10 @@ public class OperatorSaveRequest {
 
     /** playerData 允许的最大字符数，约 2M，足够覆盖正常账号（样例约 17 万字符） */
     public static final int PLAYER_DATA_MAX_LENGTH = 2_000_000;
+
+    /** 本次上传的数据来源标识 */
+    @NotBlank(message = "source 不能为空")
+    private String source;
 
     /** 本次上传对应的游戏角色信息（完整状态） */
     @NotNull(message = "playerInfo不能为空")
@@ -48,6 +53,14 @@ public class OperatorSaveRequest {
      */
     @Size(max = PLAYER_DATA_MAX_LENGTH, message = "playerData长度不能超过2000000字符")
     private String playerData;
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
+    }
 
     public AkPlayerInfoRequest getPlayerInfo() {
         return playerInfo;

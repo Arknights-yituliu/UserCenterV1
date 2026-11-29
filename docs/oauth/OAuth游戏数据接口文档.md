@@ -371,6 +371,7 @@ Authorization: Bearer <access_token>
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
+| `source` | string | 是 | 上传来源标识，必须为非空白字符串，例如 `skland` |
 | `playerInfo.akUid` | string | 是 | 目标游戏账号 UID，不超过 32 位可见 ASCII 字符 |
 | `playerInfo.channelName` | string | 否 | 渠道名称（森空岛 `bindingList.channelName`，如官服、B服），最长 64 字符 |
 | `playerInfo.channelMasterId` | string | 否 | 渠道主账号标识（森空岛 `bindingList.channelMasterId`），最长 64 字符 |
@@ -397,6 +398,7 @@ Authorization: Bearer <access_token>
 
 ```json
 {
+  "source": "skland",
   "playerInfo": {
     "akUid": "123456789",
     "channelName": "官服",

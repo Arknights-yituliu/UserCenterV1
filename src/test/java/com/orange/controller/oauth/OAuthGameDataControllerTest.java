@@ -74,6 +74,32 @@ class OAuthGameDataControllerTest {
         verify(accountService).saveOperators(eq(7L), any(OperatorSaveRequest.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts", "/oauth2/ak-accounts"})
+    void gameAccountUploadRequiresSource(String prefix) throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var manual = mock(AkOperatorStateManualService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, manual),
+                        new OAuthAkAccountController(accounts, manual))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(7L);
+        UserContext.setScope("arknights-data.write");
+        String path = prefix + "/operators/save";
+        String body = "{\"playerInfo\":{\"akUid\":\"12345\"},\"operators\":[{\"id\":\"amiya\"}]}";
+
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.msg").value("source 不能为空"));
+        verify(accounts, never()).saveOperators(any(), any());
+
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"source\":\"skland\"," + body.substring(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+        verify(accounts).saveOperators(eq(7L), argThat(request -> "skland".equals(request.getSource())));
+    }
+
     @Test
     void manualOperatorWriteRequiresGameDataWriteScope() {
         AkAccountService accountService = mock(AkAccountService.class);

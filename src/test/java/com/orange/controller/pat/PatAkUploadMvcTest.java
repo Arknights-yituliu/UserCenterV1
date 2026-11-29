@@ -52,6 +52,7 @@ class PatAkUploadMvcTest {
     private static final String PAT = PatUtil.generate();
     private static final String BODY = """
             {
+              "source": "skland",
               "playerInfo": {"akUid": "other-account", "channelName": "官服",
                              "channelMasterId": "1001", "nickName": "博士"},
               "operators": [{"id": "char_002_amiya", "level": 80}],
@@ -156,6 +157,7 @@ class PatAkUploadMvcTest {
         ArgumentCaptor<OperatorSaveRequest> captor = ArgumentCaptor.forClass(OperatorSaveRequest.class);
         verify(akAccountService).saveOperators(eq(UID), captor.capture());
         OperatorSaveRequest request = captor.getValue();
+        assertThat(request.getSource()).isEqualTo("skland");
         assertThat(request.getPlayerInfo().getAkUid()).isEqualTo("other-account");
         assertThat(request.getPlayerInfo().getChannelName()).isEqualTo("官服");
         assertThat(request.getPlayerInfo().getChannelMasterId()).isEqualTo("1001");
@@ -181,11 +183,15 @@ class PatAkUploadMvcTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "{}",
-            "{\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[]}",
-            "{\"playerInfo\":{\"akUid\":\" \"},\"operators\":[{\"id\":\"amiya\"}]}",
-            "{\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\",\"level\":-1}]}",
-            "{\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"items\":[{\"itemId\":\"3001\",\"count\":-1}]}",
-            "{\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"skins\":[{\"skinId\":\"\"}]}"
+            "{\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":null,\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"  \",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[]}",
+            "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\" \"},\"operators\":[{\"id\":\"amiya\"}]}",
+            "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\",\"level\":-1}]}",
+            "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"items\":[{\"itemId\":\"3001\",\"count\":-1}]}",
+            "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"skins\":[{\"skinId\":\"\"}]}"
     })
     void validatesSameNestedUploadFieldsAsOauth(String body) throws Exception {
         when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", null, true));
