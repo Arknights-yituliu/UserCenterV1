@@ -3,7 +3,10 @@ package com.orange.service.impl;
 import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.RedisKeyUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkOperatorStateCustom;
@@ -13,6 +16,8 @@ import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import com.orange.service.AkOperatorStateCustomService;
@@ -20,6 +25,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -40,11 +46,14 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
 
     /** 唯一键冲突/死锁时整事务回滚后的最大重试次数（不含首次执行） */
     private static final int SAVE_MAX_RETRY = 2;
+    private static final String CREATE_RATE_LIMIT_BIZ = "ak-profile-create";
+    private static final Duration CREATE_RATE_LIMIT_WINDOW = Duration.ofSeconds(10);
 
     private final AkAccountBindingCustomMapper customBindingMapper;
     private final AkDefaultSourceMapper defaults;
     private final AkOperatorStateCustomMapper customOperatorMapper;
     private final AkOperatorStateCustomSaveExecutor saveExecutor;
+    private final StringRedisTemplate stringRedisTemplate;
 
     /**
      * 构造器注入依赖
@@ -54,17 +63,20 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
      */
     public AkOperatorStateCustomServiceImpl(AkOperatorStateCustomMapper customOperatorMapper,
                                             AkOperatorStateCustomSaveExecutor saveExecutor,
-                                            AkAccountBindingCustomMapper customBindingMapper, AkDefaultSourceMapper defaults) {
+                                            AkAccountBindingCustomMapper customBindingMapper, AkDefaultSourceMapper defaults,
+                                            StringRedisTemplate stringRedisTemplate) {
         this.customBindingMapper = customBindingMapper;
         this.defaults = defaults;
         this.customOperatorMapper = customOperatorMapper;
         this.saveExecutor = saveExecutor;
+        this.stringRedisTemplate = stringRedisTemplate;
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AkProfileCreateResultVO createProfile(Long uid, String subaccountUid, String source, String note) {
         AkSubaccountUid.validate(uid, subaccountUid);
+        acquireCreateQuota(subaccountUid);
         AkAccountBindingCustom binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
         if (binding == null) {
             AkSubaccountUid.validateForCreation(uid, subaccountUid);
@@ -87,6 +99,24 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
             }
         }
         return new AkProfileCreateResultVO(binding.getSubaccountUid(), binding.getSource());
+    }
+
+    private void acquireCreateQuota(String subaccountUid) {
+        String key = RedisKeyUtil.rate(CREATE_RATE_LIMIT_BIZ, SignUtil.sha256(subaccountUid));
+        Boolean acquired;
+        try {
+            // 同一条 Redis 命令占用名额并设置过期时间，两个入口与所有实例共用窗口。
+            acquired = stringRedisTemplate.opsForValue().setIfAbsent(key, "1", CREATE_RATE_LIMIT_WINDOW);
+        } catch (DataAccessException e) {
+            LogUtil.error(AkOperatorStateCustomServiceImpl.class, "个人存档创建限流设施不可用, key={}", key, e);
+            throw new BusinessException(ResultCode.RATE_LIMITER_UNAVAILABLE);
+        }
+        if (acquired == null) {
+            throw new BusinessException(ResultCode.RATE_LIMITER_UNAVAILABLE);
+        }
+        if (!acquired) {
+            throw new RateLimitedException(ResultCode.AK_PROFILE_CREATE_RATE_LIMITED, CREATE_RATE_LIMIT_WINDOW.toSeconds());
+        }
     }
 
     @Override

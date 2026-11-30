@@ -53,6 +53,8 @@ public enum ResultCode {
     IP_RATE_LIMITED(30005, "请求过于频繁，请稍后再试"),
     /** 同一游戏账号的干员上传限流 */
     AK_UPLOAD_RATE_LIMITED(30006, "该游戏账号上传过于频繁，请稍后再试"),
+    /** 同一个人存档的建档请求限流 */
+    AK_PROFILE_CREATE_RATE_LIMITED(30007, "该存档创建过于频繁，请稍后再试"),
 
     // ---------- 4xxxx 系统内部错误 ----------
     /** 系统内部错误 */

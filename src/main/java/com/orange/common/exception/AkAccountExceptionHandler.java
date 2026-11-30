@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class AkAccountExceptionHandler {
 
     /**
-     * 处理上传限流：业务码 30006，等待秒数通过 data.retryAfterSeconds 返回，不依赖 Retry-After 响应头
+     * 处理游戏数据接口限流，业务码由调用方的限流策略指定，建议等待秒数通过 data.retryAfterSeconds 返回。
      *
      * @param e 限流异常
      * @return HTTP 200 + 限流业务码与等待秒数

@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.util.RedisKeyUtil;
+import com.orange.common.util.SignUtil;
+import com.orange.controller.oauth.OAuthAkAccountController;
 import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
@@ -25,6 +28,7 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -38,6 +42,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -46,6 +51,12 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -162,6 +173,39 @@ class AkAccountBindingCustomDatabaseTest {
     private MockMvc accountMvc() {
         return MockMvcBuilders.standaloneSetup(new AkAccountController(context.getBean(AkAccountService.class), service))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
+    }
+
+    @Test
+    void sharesCreateLimitAcrossUserAndOAuthForTheSameProfile() throws Exception {
+        var redis = context.getBean(StringRedisTemplate.class);
+        String key = RedisKeyUtil.rate("ak-profile-create", SignUtil.sha256(MAIN));
+        when(redis.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(10))).thenReturn(true, false, true);
+        var accounts = context.getBean(AkAccountService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, service),
+                        new OAuthAkAccountController(accounts, service))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.setUid(OWNER);
+        UserContext.setScope("arknights-data.write");
+        String createMain = """
+                {"subaccountUid":"12345_1","source":"third_party"}
+                """;
+
+        mvc.perform(post("/user/ak-accounts/profiles").contentType(MediaType.APPLICATION_JSON).content(createMain))
+                .andExpect(jsonPath("$.code").value(200));
+        mvc.perform(post("/oauth2/ak-accounts/profiles").contentType(MediaType.APPLICATION_JSON).content(createMain))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(30007))
+                .andExpect(jsonPath("$.data.retryAfterSeconds").value(10));
+        mvc.perform(post("/oauth2/ak-accounts/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"subaccountUid":"12345_9"}
+                                """))
+                .andExpect(jsonPath("$.code").value(200));
+        mvc.perform(post("/oauth2/ak-accounts/profiles").contentType(MediaType.APPLICATION_JSON).content(createMain))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.subaccountUid").value(MAIN))
+                .andExpect(jsonPath("$.data.source").value("third_party"));
+        assertThat(customBindingMapper.listByOwner(OWNER)).hasSize(2);
     }
 
     @Test
@@ -328,9 +372,17 @@ class AkAccountBindingCustomDatabaseTest {
                     session.getMapper(AkAccountBindingCustomMapper.class));
         }
 
-        @Bean AkOperatorStateCustomService service(SqlSessionTemplate session, AkOperatorStateCustomSaveExecutor executor) {
+        @Bean StringRedisTemplate redis() {
+            var redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+            when(redis.opsForValue().setIfAbsent(anyString(), eq("1"), any(Duration.class))).thenReturn(true);
+            return redis;
+        }
+
+        @Bean AkOperatorStateCustomService service(SqlSessionTemplate session, AkOperatorStateCustomSaveExecutor executor,
+                                                   StringRedisTemplate redis) {
             return new AkOperatorStateCustomServiceImpl(session.getMapper(AkOperatorStateCustomMapper.class), executor,
-                    session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(AkDefaultSourceMapper.class));
+                    session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(AkDefaultSourceMapper.class),
+                    redis);
         }
 
         @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService) {

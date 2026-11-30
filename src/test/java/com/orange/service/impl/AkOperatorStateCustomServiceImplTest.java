@@ -1,6 +1,8 @@
 package com.orange.service.impl;
 
 import com.orange.common.exception.BusinessException;
+import com.orange.common.util.RedisKeyUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkOperatorStateCustom;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
@@ -11,17 +13,23 @@ import com.orange.mapper.ak.AkDefaultSourceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,6 +48,9 @@ class AkOperatorStateCustomServiceImplTest {
 
     @Mock
     private AkOperatorStateCustomSaveExecutor saveExecutor;
+
+    @Mock(answer = Answers.RETURNS_DEEP_STUBS)
+    private StringRedisTemplate redis;
 
     @Test
     void listsCustomOperatorsWithOwnedAndZeroDefaults() {
@@ -115,6 +126,7 @@ class AkOperatorStateCustomServiceImplTest {
 
     @Test
     void createsProfilesWithSingleDigitSuffixes() {
+        allowProfileRequests();
         for (String value : List.of("1001_0", "1001_2", "1001_9")) {
             service().createProfile(UID, value, null, null);
             verify(customBindingMapper).insert(argThat(binding -> UID == binding.getOwnerUid()
@@ -142,6 +154,7 @@ class AkOperatorStateCustomServiceImplTest {
 
     @Test
     void rejectsNonDigitSuffixesForMissingProfiles() {
+        allowProfileRequests();
         for (String value : List.of("1001_主号", "1001_1a", "1001_９", "1001_-1",
                 "1001_00", "1001_01", "1001_10", "1001_99", "1001_100")) {
             assertThatThrownBy(() -> service().createProfile(UID, value, null, null))
@@ -149,6 +162,17 @@ class AkOperatorStateCustomServiceImplTest {
             verify(customBindingMapper).findByOwnerAndSubaccountUid(UID, value);
         }
         org.mockito.Mockito.verifyNoMoreInteractions(customBindingMapper);
+    }
+
+    @Test
+    void rejectsCreateWhenTheRateLimiterIsUnavailable() {
+        String key = RedisKeyUtil.rate("ak-profile-create", SignUtil.sha256(PROFILE));
+        when(redis.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(10)))
+                .thenThrow(new RedisConnectionFailureException("Redis connection lost"));
+
+        assertThatThrownBy(() -> service().createProfile(UID, PROFILE, null, null))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 40003);
+        verifyNoInteractions(customBindingMapper);
     }
 
     @Test
@@ -161,7 +185,12 @@ class AkOperatorStateCustomServiceImplTest {
         org.mockito.Mockito.verifyNoInteractions(customOperatorMapper);
     }
 
+    private void allowProfileRequests() {
+        when(redis.opsForValue().setIfAbsent(anyString(), eq("1"), eq(Duration.ofSeconds(10)))).thenReturn(true);
+    }
+
     private AkOperatorStateCustomServiceImpl service() {
-        return new AkOperatorStateCustomServiceImpl(customOperatorMapper, saveExecutor, customBindingMapper, defaults);
+        return new AkOperatorStateCustomServiceImpl(customOperatorMapper, saveExecutor, customBindingMapper, defaults,
+                redis);
     }
 }
