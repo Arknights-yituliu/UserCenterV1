@@ -1,6 +1,7 @@
 package com.orange.service;
 
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.vo.akoperator.AkAccountNoteVO;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
@@ -28,6 +29,9 @@ public interface AkAccountService {
      * @return 已绑定游戏账号列表
      */
     List<AkAccountVO> listBoundAccounts(Long uid);
+
+    /** 更新本人档案的备注。akUid 和 source 取自账号列表，空字符串清空备注。 */
+    AkAccountNoteVO updateAccountNote(Long uid, String akUid, String source, String note);
 
     /**
      * 全量读取干员数据，读取前必须通过绑定关系鉴权

@@ -39,7 +39,7 @@ public class AkAccountVO {
     /** 游戏内角色昵称，个人存档固定为空串 */
     private String nickName = "";
 
-    /** 个人存档备注，可为空。 */
+    /** 当前用户的档案备注，可为空。 */
     private String note;
 
     public String getNote() {

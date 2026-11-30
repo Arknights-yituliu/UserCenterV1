@@ -1,13 +1,19 @@
 package com.orange.service.impl;
 
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.orange.common.context.UserContext;
+import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.BusinessException;
+import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
+import com.orange.mapper.ak.AkPlayerInfoMapper;
+import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
@@ -19,22 +25,31 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AkAccountBindingCustomDatabaseTest {
     private static final long OWNER = 12345L;
@@ -52,7 +67,8 @@ class AkAccountBindingCustomDatabaseTest {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         jdbc.execute("SET MODE MySQL");
         String schema = Files.readString(Path.of("src/main/resources/db/schema-ak.sql"));
-        for (String table : List.of("ak_account_binding_custom", "ak_operator_state_custom", "ak_default_source")) {
+        for (String table : List.of("ak_account_binding", "ak_player_info", "ak_account_binding_custom",
+                "ak_operator_state_custom", "ak_default_source")) {
             int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `" + table + "`");
             int end = schema.indexOf(") ENGINE", start);
             // H2 的 MySQL 模式支持这些列和约束，但不解析索引注释。
@@ -66,7 +82,86 @@ class AkAccountBindingCustomDatabaseTest {
 
     @AfterEach
     void tearDown() {
+        UserContext.clear();
         context.close();
+    }
+
+    @Test
+    void updatesAndClearsNotesForBothSourcesWithoutChangingAccountOrder() throws Exception {
+        jdbc.update("INSERT INTO ak_player_info (ak_uid, create_time) VALUES ('game', 0)");
+        jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid, note, update_time) VALUES "
+                + "('game', ?, NULL, '2025-01-01 00:00:00'), ('game', ?, '其他用户备注', '2025-01-01 00:00:00')",
+                OWNER, OWNER + 1);
+        service.createProfile(OWNER, MAIN, "third_party", null);
+        var originalProfileTime = customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getUpdateTime();
+        var mvc = accountMvc();
+        UserContext.setUid(OWNER);
+
+        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"game","source":"skland","note":"森空岛主号"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.note").value("森空岛主号"));
+        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"12345_1","source":"third_party","note":"第三方存档"}
+                                """))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.akUid").value(MAIN))
+                .andExpect(jsonPath("$.data.source").value("third_party"));
+        mvc.perform(get("/user/ak-accounts"))
+                .andExpect(jsonPath("$.data[0].note").value("第三方存档"))
+                .andExpect(jsonPath("$.data[1].note").value("森空岛主号"));
+
+        for (String body : List.of("""
+                {"akUid":"game","source":"skland","note":""}
+                """, """
+                {"akUid":"12345_1","source":"third_party","note":""}
+                """)) {
+            mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.note").value(nullValue()));
+        }
+        mvc.perform(get("/user/ak-accounts"))
+                .andExpect(jsonPath("$.data[0].note").value(nullValue()))
+                .andExpect(jsonPath("$.data[1].note").value(nullValue()));
+        assertThat(customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getUpdateTime())
+                .isEqualTo(originalProfileTime);
+        assertThat(jdbc.queryForObject("SELECT update_time FROM ak_account_binding WHERE owner_uid = ?",
+                LocalDateTime.class, OWNER)).isEqualTo(LocalDateTime.of(2025, 1, 1, 0, 0));
+        assertThat(jdbc.queryForObject("SELECT note FROM ak_account_binding WHERE owner_uid = ?",
+                String.class, OWNER + 1)).isEqualTo("其他用户备注");
+    }
+
+    @Test
+    void rejectsWrongSourceUnownedAccountAndMissingNote() throws Exception {
+        service.createProfile(OWNER, MAIN, "third_party", "原备注");
+        jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid) VALUES ('game', ?)", OWNER + 1);
+        var mvc = accountMvc();
+        UserContext.setUid(OWNER);
+
+        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"12345_1","source":"custom","note":"新备注"}
+                                """))
+                .andExpect(jsonPath("$.code").value(10002));
+        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"game","source":"skland","note":"新备注"}
+                                """))
+                .andExpect(jsonPath("$.code").value(80008));
+        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"12345_1","source":"third_party"}
+                                """))
+                .andExpect(jsonPath("$.code").value(10002));
+        assertThat(customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getNote()).isEqualTo("原备注");
+    }
+
+    private MockMvc accountMvc() {
+        return MockMvcBuilders.standaloneSetup(new AkAccountController(context.getBean(AkAccountService.class), service))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
     }
 
     @Test
@@ -220,9 +315,11 @@ class AkAccountBindingCustomDatabaseTest {
             bean.setDataSource(source);
             SqlSessionFactory factory = bean.getObject();
             var configuration = factory.getConfiguration();
+            configuration.addMapper(AkAccountBindingMapper.class);
             configuration.addMapper(AkAccountBindingCustomMapper.class);
             configuration.addMapper(AkDefaultSourceMapper.class);
             configuration.addMapper(AkOperatorStateCustomMapper.class);
+            configuration.addMapper(AkPlayerInfoMapper.class);
             return new SqlSessionTemplate(factory);
         }
 
@@ -234,6 +331,13 @@ class AkAccountBindingCustomDatabaseTest {
         @Bean AkOperatorStateCustomService service(SqlSessionTemplate session, AkOperatorStateCustomSaveExecutor executor) {
             return new AkOperatorStateCustomServiceImpl(session.getMapper(AkOperatorStateCustomMapper.class), executor,
                     session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(AkDefaultSourceMapper.class));
+        }
+
+        @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService) {
+            return new AkAccountServiceImpl(session.getMapper(AkAccountBindingMapper.class),
+                    session.getMapper(AkDefaultSourceMapper.class), session.getMapper(AkPlayerInfoMapper.class),
+                    null, null, null, session.getMapper(AkAccountBindingCustomMapper.class), customService,
+                    null, null, null, null);
         }
     }
 }

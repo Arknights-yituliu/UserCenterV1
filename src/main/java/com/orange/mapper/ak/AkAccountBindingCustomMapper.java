@@ -31,6 +31,10 @@ public interface AkAccountBindingCustomMapper extends BaseMapper<AkAccountBindin
     @Select("SELECT id" + PROFILE_FILTER + " FOR UPDATE")
     Long lockId(@Param("uid") Long uid, @Param("subaccountUid") String subaccountUid);
 
+    @Update("UPDATE ak_account_binding_custom SET note = #{note,jdbcType=VARCHAR} "
+            + "WHERE owner_uid = #{uid} AND subaccount_uid = #{subaccountUid}")
+    void updateNote(@Param("uid") Long uid, @Param("subaccountUid") String subaccountUid, @Param("note") String note);
+
     @Update("UPDATE ak_account_binding_custom SET update_time = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
     void touch(long id);
 }

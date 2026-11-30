@@ -2,9 +2,11 @@ package com.orange.controller.user;
 
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
+import com.orange.entity.dto.akoperator.AkAccountNoteUpdateRequest;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.vo.akoperator.AkAccountNoteVO;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
@@ -70,6 +72,13 @@ public class AkAccountController {
     @GetMapping
     public Result<List<AkAccountVO>> listAccounts() {
         return Result.success(akAccountService.listBoundAccounts(UserContext.requireUid()));
+    }
+
+    @Operation(summary = "更新当前用户的游戏档案备注")
+    @PostMapping("/note/update")
+    public Result<AkAccountNoteVO> updateAccountNote(@Valid @RequestBody AkAccountNoteUpdateRequest request) {
+        return Result.success(akAccountService.updateAccountNote(
+                UserContext.requireUid(), request.akUid(), request.source(), request.note()));
     }
 
     /**

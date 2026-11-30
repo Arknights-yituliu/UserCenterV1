@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -35,6 +36,13 @@ public interface AkAccountBindingMapper extends BaseMapper<AkAccountBinding> {
             + "WHERE ak_uid = #{akUid} AND owner_uid = #{ownerUid}")
     int countBinding(@Param("akUid") String akUid,
                      @Param("ownerUid") Long ownerUid);
+
+    @Select("SELECT id FROM ak_account_binding WHERE ak_uid = #{akUid} AND owner_uid = #{ownerUid} FOR UPDATE")
+    Long lockBindingId(@Param("akUid") String akUid, @Param("ownerUid") Long ownerUid);
+
+    /** 将 update_time 保留为最近导入时间，覆盖列的 ON UPDATE 行为。 */
+    @Update("UPDATE ak_account_binding SET note = #{note,jdbcType=VARCHAR}, update_time = update_time WHERE id = #{id}")
+    void updateNote(@Param("id") Long id, @Param("note") String note);
 
     /**
      * 建立或刷新绑定关系：不存在则插入，已存在则推进“最近导入时间”并刷新账号展示信息

@@ -116,7 +116,7 @@ HTTP `200`：
 | --- | --- | --- |
 | `akUid` | string | 森空岛条目为游戏账号 UID；个人存档为完整的 `subaccountUid` |
 | `source` | string | 森空岛为 `skland`；个人存档为保存的建档来源，例如 `custom` 或 `third_party` |
-| `note` | string / null | 个人存档备注，未填写时为 `null` |
+| `note` | string / null | 授权用户为该森空岛账号或个人存档保存的备注，未填写时为 `null` |
 | `defaultFlag` | boolean | 是否为用户设置的默认数据来源，默认条目排在列表首位 |
 | `createTime` | string / null | 森空岛为绑定关系创建时间；个人存档为建档时间 |
 | `updateTime` | string | 森空岛为该账号最近一次导入时间；个人存档为最近一次保存时间 |

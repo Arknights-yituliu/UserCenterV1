@@ -22,6 +22,7 @@ import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkSkinState;
+import com.orange.entity.vo.akoperator.AkAccountNoteVO;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.ItemListVO;
 import com.orange.entity.vo.akoperator.ItemVO;
@@ -280,6 +281,25 @@ public class AkAccountServiceImpl implements AkAccountService {
             AkSubaccountUid.requireMatchingSource(source, customBindingMapper.lockSource(uid, akUid));
             defaultSourceMapper.upsert(uid, AkAccountSource.CUSTOM.getValue(), akUid);
         }
+    }
+
+    @Override
+    @Transactional
+    public AkAccountNoteVO updateAccountNote(Long uid, String akUid, String source, String note) {
+        String savedNote = note.isEmpty() ? null : note;
+        if (AkAccountSource.SKLAND.matches(source)) {
+            validateAkUid(akUid);
+            Long bindingId = bindingMapper.lockBindingId(akUid, uid);
+            if (bindingId == null) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+            bindingMapper.updateNote(bindingId, savedNote);
+        } else {
+            AkSubaccountUid.validate(uid, akUid);
+            AkSubaccountUid.requireMatchingSource(source, customBindingMapper.lockSource(uid, akUid));
+            customBindingMapper.updateNote(uid, akUid, savedNote);
+        }
+        return new AkAccountNoteVO(akUid, source, savedNote);
     }
 
     /**
@@ -640,6 +660,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         vo.setChannelName(emptyIfNull(binding.getChannelName()));
         vo.setChannelMasterId(emptyIfNull(binding.getChannelMasterId()));
         vo.setNickName(emptyIfNull(binding.getNickName()));
+        vo.setNote(binding.getNote());
         return vo;
     }
 
