@@ -41,6 +41,9 @@ public class EfAccountBinding {
     /** 绑定该角色的用户中心 UID */
     private Long ownerUid;
 
+    /** 角色绑定来源，当前为 skland。 */
+    private String source = "skland";
+
     /** 鹰角通行证 UID（原 endministrator_info.uid） */
     private String hgUid;
 
@@ -105,6 +108,14 @@ public class EfAccountBinding {
 
     public void setOwnerUid(Long ownerUid) {
         this.ownerUid = ownerUid;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 
     public String getHgUid() {

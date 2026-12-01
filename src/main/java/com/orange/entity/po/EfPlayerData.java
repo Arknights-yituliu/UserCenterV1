@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
  * 终末地玩家数据实体（ef_player_data）：一行一个游戏角色，按 role_id + server_id 去重
  *
  * <p>与明日方舟按字段拆列的干员表不同，终末地角色卡片结构多变，整份 JSON 以文本形式
- * 存放在 {@code playerData}，服务端不解析内容，只负责保存与归属。</p>
+ * 存放在 {@code playerData}。保存前核对快照中已提供的角色和服务器标识。</p>
  *
  * @author UserCenter
  */

@@ -100,6 +100,7 @@ Authorization: Bearer <access_token>
     {
       "roleId": "123456789",
       "serverId": "1",
+      "source": "skland",
       "serverType": "official",
       "serverName": "官服",
       "nickName": "玩家昵称",
@@ -109,6 +110,7 @@ Authorization: Bearer <access_token>
     {
       "roleId": "123456789",
       "serverId": "",
+      "source": "skland",
       "serverType": "",
       "serverName": "",
       "nickName": "管理员",
@@ -123,6 +125,7 @@ Authorization: Bearer <access_token>
 | --- | --- | --- |
 | `roleId` | string | 终末地游戏内角色 UID |
 | `serverId` | string | 服务器 ID，未传时为 `""`；寻访记录导入的绑定行固定为 `""` |
+| `source` | string | 角色绑定来源，当前固定为 `skland` |
 | `serverType` | string | 服务器类型（调用方保存玩家数据时上报），取值由写入方定义、服务端不校验；未上报时为空串 |
 | `serverName` | string | 服务器名称（调用方保存玩家数据时上报），未上报时为空串 |
 | `nickName` | string | 玩家昵称，由玩家数据上传或寻访记录导入写入，未知时为空串 |
@@ -259,6 +262,7 @@ Authorization: Bearer <access_token>
 
 - 同一 `roleId` + `serverId` 已存在数据则**整份覆盖** `playerData` 并刷新保存时间，不存在则新增；不做字段级合并。
 - `playerData` 必须是 JSON **对象**，传入数组、字符串或 `null` 返回 `code=10002`。
+- 若 `playerData` 顶层或其 `base` 提供了 `roleId` 或 `serverId`，对应值须与请求顶层字段一致。快照中的 ID 可以是字符串或整数，缺省或传 JSON `null` 时跳过该字段。身份冲突返回 `10002`，并指出冲突字段。
 - `serverType`、`serverName` 和顶层 `nickName` 随当前绑定行保存，下一次携带这些字段导入时即可补齐存量角色的展示信息。
 - 同一角色 2 秒内只接受一次保存请求，命中限流返回 `code=30006`，建议等待秒数在 `data.retryAfterSeconds` 中；该名额**所有绑定该角色的用户共享**。
 
@@ -282,7 +286,7 @@ Authorization: Bearer <access_token>
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `endfield-data.write` |
-| `200` | `10002` | 字段缺失、角色标识格式非法、`playerData` 非对象或超过 2MB |
+| `200` | `10002` | 字段缺失、角色标识格式非法、快照身份与目标不一致、`playerData` 非对象或超过 2MB |
 | `200` | `30006` | 该角色上传过于频繁，按 `data.retryAfterSeconds` 等待后重试 |
 | `200` | `40003` | 限流服务不可用 |
 | `200` | `40001` | 服务端内部错误 |

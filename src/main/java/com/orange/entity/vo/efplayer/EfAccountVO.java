@@ -19,6 +19,9 @@ public class EfAccountVO {
     /** 服务器 ID，可能为空串 */
     private String serverId;
 
+    /** 角色绑定来源，当前为 skland。 */
+    private String source;
+
     /** 服务器类型（客户端保存玩家数据时上报），未上报时为空串 */
     private String serverType = "";
 
@@ -48,6 +51,14 @@ public class EfAccountVO {
 
     public void setServerId(String serverId) {
         this.serverId = serverId;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 
     public String getServerType() {

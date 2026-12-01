@@ -143,6 +143,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
         EfAccountVO account = new EfAccountVO();
         account.setRoleId(binding.getRoleId());
         account.setServerId(binding.getServerId());
+        account.setSource(binding.getSource());
         account.setServerType(emptyIfNull(binding.getServerType()));
         account.setServerName(emptyIfNull(binding.getServerName()));
         account.setNickName(emptyIfNull(binding.getNickName()));
@@ -193,7 +194,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
         String roleId = request.getRoleId();
         String serverId = normalizeServerId(request.getServerId());
         validateIdentity(roleId, serverId);
-        String playerData = serializePlayerData(request.getPlayerData());
+        String playerData = serializePlayerData(request.getPlayerData(), roleId, serverId);
 
         // 参数与数据校验通过后才占用限流名额，非法请求不挤占他人的上传名额
         acquireSaveQuota(roleId, serverId);
@@ -234,18 +235,26 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
     }
 
     /**
-     * 校验并序列化玩家数据：必须是 JSON 对象，序列化后不超过大小上限
+     * 校验并序列化玩家数据。已提供的快照身份必须与写入目标一致。
      *
      * @param playerData 客户端提交的 JSON 节点
+     * @param roleId 目标角色 UID
+     * @param serverId 目标服务器 ID
      * @return 可直接落库的 JSON 文本
      */
-    private String serializePlayerData(JsonNode playerData) {
+    private String serializePlayerData(JsonNode playerData, String roleId, String serverId) {
         if (playerData == null || playerData.isNull()) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "playerData不能为空");
         }
         if (!playerData.isObject()) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "playerData必须是JSON对象");
         }
+        JsonNode base = playerData.path("base");
+        requireMatchingSnapshotId(base.path("roleId"), roleId, "playerData.base.roleId");
+        requireMatchingSnapshotId(base.path("serverId"), serverId, "playerData.base.serverId");
+        requireMatchingSnapshotId(playerData.path("roleId"), roleId, "playerData.roleId");
+        requireMatchingSnapshotId(playerData.path("serverId"), serverId, "playerData.serverId");
+
         String text;
         try {
             text = objectMapper.writeValueAsString(playerData);
@@ -257,6 +266,16 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "玩家数据不能超过2MB");
         }
         return text;
+    }
+
+    private void requireMatchingSnapshotId(JsonNode value, String expected, String field) {
+        if (value.isMissingNode() || value.isNull()) {
+            return;
+        }
+        if ((!value.isTextual() && !value.isIntegralNumber()) || !expected.equals(value.asText())) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR,
+                    "来源角色与目标档案不一致（" + field + "）");
+        }
     }
 
     /**

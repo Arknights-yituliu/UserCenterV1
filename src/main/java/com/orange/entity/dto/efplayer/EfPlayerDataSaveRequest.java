@@ -8,8 +8,8 @@ import jakarta.validation.constraints.Size;
 /**
  * 终末地玩家数据保存请求参数
  *
- * <p>玩家数据整份以 JSON 对象上传，服务端不做拆分，序列化后直接作为文本落库。
- * 目标角色由 {@code roleId} + {@code serverId} 定位，当前用户首次上传该角色时直接建立绑定。</p>
+ * <p>玩家数据整份以 JSON 对象上传，序列化后作为文本落库。目标角色由 {@code roleId} +
+ * {@code serverId} 定位，快照中已提供的对应标识必须与目标一致。首次上传时建立角色绑定。</p>
  *
  * <p>{@code serverType / serverName / nickName} 是客户端上报的角色展示信息，均为可选：
  * 未上报（缺省或 null）时沿用绑定关系中的已有值，显式传空串表示清空；首次建立绑定

@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS `ef_account_binding` (
     `server_type`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器类型（客户端保存玩家数据时上报，可选）',
     `server_name`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器名称（客户端保存玩家数据时上报，可选）',
     `owner_uid`            BIGINT      NOT NULL COMMENT '绑定该角色的用户中心UID；0 表示匿名导入档案，不对应任何用户',
+    `source`               VARCHAR(32) NOT NULL DEFAULT 'skland' COMMENT '角色绑定来源，当前为 skland',
     `hg_uid`               VARCHAR(64) NOT NULL DEFAULT '' COMMENT '鹰角通行证UID（原 endministrator_info.uid）',
     `nick_name`            VARCHAR(64) NOT NULL DEFAULT '' COMMENT '玩家昵称（保存玩家数据或导入寻访记录时写入）',
     `player_data_imported` TINYINT     NOT NULL DEFAULT 0 COMMENT '该角色是否已导入过玩家数据（角色详情）：0否 1是',

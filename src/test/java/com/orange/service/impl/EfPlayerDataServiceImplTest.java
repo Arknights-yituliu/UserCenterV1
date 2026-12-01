@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -33,6 +34,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -74,6 +76,7 @@ class EfPlayerDataServiceImplTest {
         assertThat(accounts).hasSize(1);
         assertThat(accounts.get(0).getRoleId()).isEqualTo("role-1");
         assertThat(accounts.get(0).getServerId()).isEqualTo("1");
+        assertThat(accounts.get(0).getSource()).isEqualTo("skland");
         assertThat(accounts.get(0).getServerType()).isEqualTo("official");
         assertThat(accounts.get(0).getServerName()).isEqualTo("官服");
         assertThat(accounts.get(0).getNickName()).isEqualTo("管理员");
@@ -242,6 +245,39 @@ class EfPlayerDataServiceImplTest {
         service().savePlayerData(UID, request);
 
         verify(bindingMapper).upsertBinding(eq("role-1"), eq("1"), eq(UID), isNull(), isNull(), isNull());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"base\":{\"roleId\":\"other-role\",\"serverId\":1}}",
+            "{\"base\":{\"roleId\":\"role-1\",\"serverId\":2}}",
+            "{\"roleId\":\"other-role\"}",
+            "{\"serverId\":\"other-server\"}",
+            "{\"base\":{\"serverId\":true}}"
+    })
+    void rejectsConflictingSnapshotIdentityBeforeRateLimitingOrWriting(String snapshot) throws Exception {
+        EfPlayerDataSaveRequest request = saveRequest(null, null);
+        request.setPlayerData(new ObjectMapper().readTree(snapshot));
+
+        assertThatThrownBy(() -> service().savePlayerData(UID, request))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 10002)
+                .hasMessageContaining("来源角色与目标档案不一致");
+
+        verifyNoInteractions(stringRedisTemplate, bindingMapper, playerDataMapper);
+    }
+
+    @Test
+    void acceptsMatchingNumericSnapshotIdsAndPreservesTheSnapshot() throws Exception {
+        allowSaveQuota();
+        String snapshot = "{\"serverId\":\"1\",\"base\":{\"roleId\":12345,\"serverId\":1}}";
+        EfPlayerDataSaveRequest request = saveRequest(null, null);
+        request.setRoleId("12345");
+        request.setPlayerData(new ObjectMapper().readTree(snapshot));
+
+        service().savePlayerData(UID, request);
+
+        verify(playerDataMapper).upsertPlayerData(eq("12345"), eq("1"), eq(snapshot), any(LocalDateTime.class));
     }
 
     /**
