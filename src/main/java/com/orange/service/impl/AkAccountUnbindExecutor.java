@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>独立成 Bean 是为了让 {@code @Transactional} 生效（Spring 自调用不走代理）。
  * 解绑只删除当前用户与该 ak_uid 的绑定关系，以及恰好指向该账号的默认偏好；
- * {@code ak_player_info / ak_operator_state / ak_item_data} 按 ak_uid 共享，
+ * 干员、物品、皮肤和 player/info 快照按 ak_uid 共享，
  * 解绑不清理这些数据，其他绑定用户与后续重新导入都不受影响。</p>
  *
  * @author UserCenter

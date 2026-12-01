@@ -77,6 +77,7 @@
 | `/user/ak-accounts` | GET | 是 | 用户会话 | 查询可用的游戏数据来源列表（森空岛账号和个人存档，含来源标识，不含干员正文）。 |
 | `/user/ak-accounts/note/update` | POST | 是 | 用户会话 | 更新本人游戏档案备注，传列表返回的 `akUid`、`source` 和新 `note`，空字符串清空。 |
 | `/user/ak-accounts/profiles` | POST | 是 | 用户会话 | 创建或获取个人存档，同一 `subaccountUid` 每 10 秒只接受一次请求。 |
+| `/user/ak-accounts/profiles` | DELETE | 是 | 用户会话 | 按 `akUid` 和 `source` 删除个人存档或解除森空岛绑定。 |
 | `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 和 `source` 可选，个人存档传列表返回的两项值；指定 `akUid` 时省略 `source` 会读取森空岛来源；两者均省略时读取默认来源。响应 Cache-Control 为 private, no-cache。 |
 | `/user/ak-accounts/operators/save` | POST | 是 | 用户会话 | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
 

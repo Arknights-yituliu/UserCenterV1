@@ -10,14 +10,12 @@ import com.orange.entity.po.AkAccountBinding;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkAccountBindingCustom;
-import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
-import com.orange.mapper.ak.AkPlayerInfoMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.service.AkOperatorStateCustomService;
@@ -63,8 +61,6 @@ class AkAccountServiceImplTest {
     @Mock
     private AkDefaultSourceMapper defaultSourceMapper;
 
-    @Mock
-    private AkPlayerInfoMapper playerInfoMapper;
 
     @Mock
     private AkOperatorStateMapper operatorMapper;
@@ -227,10 +223,6 @@ class AkAccountServiceImplTest {
         binding.setUpdateTime(LocalDateTime.of(2026, 1, 2, 0, 0));
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(List.of(binding));
 
-        AkPlayerInfo info = new AkPlayerInfo();
-        info.setAkUid("ak-1");
-        when(playerInfoMapper.selectByAkUids(anyList())).thenReturn(List.of(info));
-
         LocalDateTime time = LocalDateTime.of(2026, 1, 3, 0, 0);
         AkAccountBindingCustom profile = customProfile(time);
         when(customBindingMapper.listByOwner(UID)).thenReturn(List.of(profile));
@@ -377,6 +369,35 @@ class AkAccountServiceImplTest {
     }
 
     @Test
+    void deletesSklandProfileThroughOwnerScopedUnbind() {
+        when(bindingMapper.countBinding("ak-1", UID)).thenReturn(1);
+
+        service().deleteProfile(UID, "ak-1", "skland", null);
+
+        verify(unbindExecutor).unbind(UID, "ak-1");
+        verifyNoInteractions(customOperatorService);
+    }
+
+    @Test
+    void routesOtherSourcesAndLegacyUidToCustomProfileDeletion() {
+        service().deleteProfile(UID, PROFILE, "Skland", null);
+        service().deleteProfile(UID, null, null, PROFILE);
+
+        verify(customOperatorService).deleteProfile(UID, PROFILE, "Skland");
+        verify(customOperatorService).deleteProfile(UID, PROFILE, null);
+        verifyNoInteractions(bindingMapper, unbindExecutor);
+    }
+
+    @Test
+    void rejectsConflictingOrIncompleteDeleteTargets() {
+        assertThatThrownBy(() -> service().deleteProfile(UID, "ak-1", "skland", PROFILE))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+        assertThatThrownBy(() -> service().deleteProfile(UID, "ak-1", null, null))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+        verifyNoInteractions(bindingMapper, unbindExecutor, customOperatorService);
+    }
+
+    @Test
     void exposesAccountProfileFieldsFromBinding() {
         AkAccountBinding binding = new AkAccountBinding();
         binding.setAkUid("ak-1");
@@ -386,9 +407,6 @@ class AkAccountServiceImplTest {
         binding.setNickName("管理员");
         binding.setUpdateTime(LocalDateTime.of(2026, 1, 2, 0, 0));
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(List.of(binding));
-        AkPlayerInfo info = new AkPlayerInfo();
-        info.setAkUid("ak-1");
-        when(playerInfoMapper.selectByAkUids(anyList())).thenReturn(List.of(info));
 
         List<AkAccountVO> accounts = service().listBoundAccounts(UID);
 
@@ -404,9 +422,6 @@ class AkAccountServiceImplTest {
         binding.setAkUid("ak-1");
         binding.setOwnerUid(UID);
         when(bindingMapper.selectByOwnerOrderByUpdateTime(UID)).thenReturn(List.of(binding));
-        AkPlayerInfo info = new AkPlayerInfo();
-        info.setAkUid("ak-1");
-        when(playerInfoMapper.selectByAkUids(anyList())).thenReturn(List.of(info));
 
         List<AkAccountVO> accounts = service().listBoundAccounts(UID);
 
@@ -473,8 +488,8 @@ class AkAccountServiceImplTest {
     @Test
     void forwardsAccountProfileFieldsToBindingMapper() {
         when(operatorMapper.selectByAkUidAndIds(eq("ak-1"), anyList())).thenReturn(Collections.emptyList());
-        AkOperatorSaveExecutor executor = new AkOperatorSaveExecutor(bindingMapper, playerInfoMapper,
-                operatorMapper, itemDataMapper, skinMapper,
+        AkOperatorSaveExecutor executor = new AkOperatorSaveExecutor(bindingMapper, operatorMapper,
+                itemDataMapper, skinMapper,
                 mock(com.orange.mapper.ak.AkPlayerInfoSnapshotMapper.class));
         AkOperatorState state = new AkOperatorState();
         state.setAkUid("ak-1");
@@ -499,7 +514,7 @@ class AkAccountServiceImplTest {
     }
 
     private AkAccountServiceImpl service() {
-        return new AkAccountServiceImpl(bindingMapper, defaultSourceMapper, playerInfoMapper, operatorMapper,
+        return new AkAccountServiceImpl(bindingMapper, defaultSourceMapper, operatorMapper,
                 itemDataMapper, skinMapper, customBindingMapper, customOperatorService, saveExecutor, unbindExecutor,
                 stringRedisTemplate, new ObjectMapper());
     }

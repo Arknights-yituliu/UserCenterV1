@@ -121,9 +121,12 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
 
     @Override
     @Transactional
-    public void deleteProfile(Long uid, String subaccountUid) {
+    public void deleteProfile(Long uid, String subaccountUid, String source) {
         AkSubaccountUid.validate(uid, subaccountUid);
         long id = AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, subaccountUid));
+        if (source != null) {
+            AkSubaccountUid.requireMatchingSource(source, customBindingMapper.lockSource(uid, subaccountUid));
+        }
         customOperatorMapper.deleteBySubaccountUid(subaccountUid);
         defaults.deleteByTarget(uid, AkAccountSource.CUSTOM.getValue(), subaccountUid);
         customBindingMapper.deleteById(id);

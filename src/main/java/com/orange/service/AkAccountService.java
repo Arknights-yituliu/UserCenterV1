@@ -58,10 +58,13 @@ public interface AkAccountService {
      */
     void setDefaultSource(Long uid, String akUid, String source);
 
+    /** 按账号列表中的 akUid 和 source 删除档案，或按原有的 subaccountUid 删除个人存档。 */
+    void deleteProfile(Long uid, String akUid, String source, String subaccountUid);
+
     /**
      * 解除当前用户与森空岛游戏账号的绑定
      *
-     * <p>只删除绑定关系与指向该账号的默认偏好。角色信息、干员数据与物品存量按 ak_uid
+     * <p>只删除绑定关系与指向该账号的默认偏好。干员、物品、皮肤和 player/info 快照按 ak_uid
      * 共享，不随解绑删除，其他绑定用户与后续重新导入均不受影响。</p>
      *
      * @param uid   用户中心 UID

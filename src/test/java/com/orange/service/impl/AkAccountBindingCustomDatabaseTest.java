@@ -15,7 +15,6 @@ import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
-import com.orange.mapper.ak.AkPlayerInfoMapper;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -78,7 +77,7 @@ class AkAccountBindingCustomDatabaseTest {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         jdbc.execute("SET MODE MySQL");
         String schema = Files.readString(Path.of("src/main/resources/db/schema-ak.sql"));
-        for (String table : List.of("ak_account_binding", "ak_player_info", "ak_account_binding_custom",
+        for (String table : List.of("ak_account_binding", "ak_account_binding_custom",
                 "ak_operator_state_custom", "ak_default_source")) {
             int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `" + table + "`");
             int end = schema.indexOf(") ENGINE", start);
@@ -99,7 +98,6 @@ class AkAccountBindingCustomDatabaseTest {
 
     @Test
     void updatesAndClearsNotesForBothSourcesWithoutChangingAccountOrder() throws Exception {
-        jdbc.update("INSERT INTO ak_player_info (ak_uid, create_time) VALUES ('game', 0)");
         jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid, note, update_time) VALUES "
                 + "('game', ?, NULL, '2025-01-01 00:00:00'), ('game', ?, '其他用户备注', '2025-01-01 00:00:00')",
                 OWNER, OWNER + 1);
@@ -247,7 +245,7 @@ class AkAccountBindingCustomDatabaseTest {
                 .isEqualTo(new AkProfileCreateResultVO(legacyProfile, "custom"));
         assertThat(service.saveCustomOperators(OWNER, legacyProfile, List.of(operator(1))).getCreatedCount()).isOne();
         assertThat(service.listCustomOperators(OWNER, legacyProfile, "custom")).hasSize(1);
-        service.deleteProfile(OWNER, legacyProfile);
+        service.deleteProfile(OWNER, legacyProfile, null);
         assertThat(customBindingMapper.findSource(OWNER, legacyProfile)).isNull();
     }
 
@@ -264,6 +262,8 @@ class AkAccountBindingCustomDatabaseTest {
         assertThatThrownBy(() -> service.createProfile(OWNER, ALT, "skland", null))
                 .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
         assertThat(customBindingMapper.findSource(OWNER, ALT)).isNull();
+        service.deleteProfile(OWNER, MAIN, "custom");
+        assertThat(customBindingMapper.findSource(OWNER, MAIN)).isNull();
     }
 
     @Test
@@ -284,12 +284,15 @@ class AkAccountBindingCustomDatabaseTest {
         assertThat(jdbc.queryForList("SELECT subaccount_uid FROM ak_operator_state_custom", String.class))
                 .containsExactlyInAnyOrder(MAIN, ALT);
         defaults.upsert(OWNER, "custom", ALT);
-        service.deleteProfile(OWNER, MAIN);
+        assertThatThrownBy(() -> service.deleteProfile(OWNER, MAIN, "custom"))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10002);
+        assertThat(service.listCustomOperators(OWNER, MAIN, "external")).hasSize(1);
+        service.deleteProfile(OWNER, MAIN, "external");
         assertThat(defaults.selectByUid(OWNER).getAkUid()).isEqualTo(ALT);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isOne();
         assertThatThrownBy(() -> service.saveCustomOperators(OWNER, MAIN, List.of(operator(4))))
                 .isInstanceOf(BusinessException.class);
-        service.deleteProfile(OWNER, ALT);
+        service.deleteProfile(OWNER, ALT, null);
         assertThat(defaults.selectByUid(OWNER)).isNull();
         assertThat(customBindingMapper.listByOwner(OWNER)).isEmpty();
     }
@@ -363,7 +366,6 @@ class AkAccountBindingCustomDatabaseTest {
             configuration.addMapper(AkAccountBindingCustomMapper.class);
             configuration.addMapper(AkDefaultSourceMapper.class);
             configuration.addMapper(AkOperatorStateCustomMapper.class);
-            configuration.addMapper(AkPlayerInfoMapper.class);
             return new SqlSessionTemplate(factory);
         }
 
@@ -387,7 +389,7 @@ class AkAccountBindingCustomDatabaseTest {
 
         @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService) {
             return new AkAccountServiceImpl(session.getMapper(AkAccountBindingMapper.class),
-                    session.getMapper(AkDefaultSourceMapper.class), session.getMapper(AkPlayerInfoMapper.class),
+                    session.getMapper(AkDefaultSourceMapper.class),
                     null, null, null, session.getMapper(AkAccountBindingCustomMapper.class), customService,
                     null, null, null, null);
         }

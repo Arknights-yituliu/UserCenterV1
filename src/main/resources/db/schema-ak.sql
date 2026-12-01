@@ -40,19 +40,7 @@ CREATE TABLE IF NOT EXISTS `ak_account_binding` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '游戏账号与用户中心账号多对多绑定关系及账号展示信息，按用户和游戏账号去重';
 
 -- -------------------------------------------------------------
--- 2. 按游戏账号 UID 去重的共享角色信息
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `ak_player_info` (
-    `id`          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '游戏角色数据库行ID',
-    `ak_uid`      VARCHAR(32) NOT NULL COMMENT '游戏角色UID，与绑定表及干员表采用相同类型和排序规则',
-    `create_time` BIGINT      NOT NULL COMMENT '记录创建时间的Unix毫秒时间戳，服务端生成',
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_role_ak_uid` (`ak_uid`) COMMENT '每个游戏角色UID只保存一份角色信息'
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '按游戏角色UID去重的共享游戏角色信息';
-
--- -------------------------------------------------------------
--- 3. 用户默认展示的明日方舟数据来源偏好
+-- 2. 用户默认展示的明日方舟数据来源偏好
 --
 -- 与 ak_account_binding（授权关系，多对多、可共享）不同，本表是用户维度的展示偏好：
 -- 每个用户最多一条，用于标记「读取干员数据不传 akUid 时返回哪一个来源」。
@@ -73,7 +61,7 @@ CREATE TABLE IF NOT EXISTS `ak_default_source` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '用户默认展示的明日方舟数据来源偏好，一行一个用户';
 
 -- -------------------------------------------------------------
--- 4. 游戏账号干员养成状态（一行一个干员，按 ak_uid 归属）
+-- 3. 游戏账号干员养成状态（一行一个干员，按 ak_uid 归属）
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ak_operator_state` (
     `id`               BIGINT      NOT NULL AUTO_INCREMENT COMMENT '数据库自增行ID，响应中称recordId',
@@ -100,7 +88,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '游戏账号干员养成状态（含是否持有），一行一个干员';
 
 -- -------------------------------------------------------------
--- 5. 个人存档及干员明细
+-- 4. 个人存档及干员明细
 CREATE TABLE IF NOT EXISTS `ak_account_binding_custom` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
     `owner_uid` BIGINT NOT NULL COMMENT '所属酸橙云账号',
@@ -139,7 +127,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state_custom` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '个人存档干员数据，按个人存档与干员编码唯一';
 
 -- -------------------------------------------------------------
--- 6. 游戏账号物品存量（一行一个账号，整份 JSON 文本存储）
+-- 5. 游戏账号物品存量（一行一个账号，整份 JSON 文本存储）
 --
 -- 与 ak_operator_state「一行一个干员、按业务字段拆列」不同，物品数量每次上报几乎
 -- 全量变化，按行拆表需要先比对再逐行写入，成本高且没有行级读取需求，因此把
@@ -157,7 +145,7 @@ CREATE TABLE IF NOT EXISTS `ak_item_data` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '游戏账号物品存量，整份JSON文本存储，一行一个账号';
 
 -- -------------------------------------------------------------
--- 7. 游戏账号已拥有皮肤（一行一个皮肤，按 ak_uid 归属）
+-- 6. 游戏账号已拥有皮肤（一行一个皮肤，按 ak_uid 归属）
 --
 -- 与 ak_operator_state 同粒度：按 ak_uid 共享，多个绑定用户看到同一份数据。
 -- skin_id 含 @ 与 #，且区分大小写，故整表使用 utf8mb4_bin；uk_ak_skin 的前缀即
@@ -178,7 +166,7 @@ CREATE TABLE IF NOT EXISTS `ak_skin_state` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '游戏账号已拥有皮肤，一行一个皮肤，按 ak_uid 归属';
 
 -- -------------------------------------------------------------
--- 8. 森空岛 player/info 数据镜像（一行一个 ak_uid，只保留最新一份）
+-- 7. 森空岛 player/info 数据镜像（一行一个 ak_uid，只保留最新一份）
 --
 -- 定位是「原样留存」：前端把 player/info 的数据传回来，服务端不做解析、不做结构校验、
 -- 不抽取 data 节点，收到什么文本就存什么，用于后续离线解析、比对与回溯。
@@ -202,7 +190,7 @@ CREATE TABLE IF NOT EXISTS `ak_player_info_snapshot` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '森空岛 player/info 数据镜像，一行一个账号，原样留存前端上报文本';
 
 -- -------------------------------------------------------------
--- 9. 干员养成数据统计结果表
+-- 8. 干员养成数据统计结果表
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ak_operator_state_statistics` (
     `id`              BIGINT          NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -227,7 +215,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state_statistics` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '干员养成数据统计结果，一行一个干员，只保留最新一轮';
 
 -- -------------------------------------------------------------
--- 10. 皮肤持有统计结果表
+-- 9. 皮肤持有统计结果表
 --
 -- 与 ak_operator_state_statistics 同构：一行一个皮肤，只保留最新一轮统计结果，
 -- 由定时任务在同一事务内「清表 + 批量插入」整表替换，读方要么看到旧快照、要么看到新快照。

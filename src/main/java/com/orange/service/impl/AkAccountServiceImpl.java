@@ -18,7 +18,6 @@ import com.orange.entity.dto.akoperator.SkinEntryRequest;
 import com.orange.entity.po.AkAccountBinding;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkItemData;
-import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkSkinState;
@@ -34,7 +33,6 @@ import com.orange.entity.vo.akoperator.SkinVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
-import com.orange.mapper.ak.AkPlayerInfoMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
@@ -52,10 +50,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -110,7 +106,6 @@ public class AkAccountServiceImpl implements AkAccountService {
 
     private final AkAccountBindingMapper bindingMapper;
     private final AkDefaultSourceMapper defaultSourceMapper;
-    private final AkPlayerInfoMapper playerInfoMapper;
     private final AkOperatorStateMapper operatorMapper;
     private final AkItemDataMapper itemDataMapper;
     private final AkSkinStateMapper skinMapper;
@@ -126,7 +121,6 @@ public class AkAccountServiceImpl implements AkAccountService {
      *
      * @param bindingMapper         绑定关系 Mapper
      * @param defaultSourceMapper   默认数据来源偏好 Mapper
-     * @param playerInfoMapper      角色信息 Mapper
      * @param operatorMapper        干员数据 Mapper
      * @param itemDataMapper        物品存量 Mapper，读取整份 JSON 快照
      * @param skinMapper            皮肤数据 Mapper，读取账号已拥有皮肤
@@ -139,7 +133,6 @@ public class AkAccountServiceImpl implements AkAccountService {
      */
     public AkAccountServiceImpl(AkAccountBindingMapper bindingMapper,
                                 AkDefaultSourceMapper defaultSourceMapper,
-                                AkPlayerInfoMapper playerInfoMapper,
                                 AkOperatorStateMapper operatorMapper,
                                 AkItemDataMapper itemDataMapper,
                                 AkSkinStateMapper skinMapper,
@@ -151,7 +144,6 @@ public class AkAccountServiceImpl implements AkAccountService {
                                 ObjectMapper objectMapper) {
         this.bindingMapper = bindingMapper;
         this.defaultSourceMapper = defaultSourceMapper;
-        this.playerInfoMapper = playerInfoMapper;
         this.operatorMapper = operatorMapper;
         this.itemDataMapper = itemDataMapper;
         this.skinMapper = skinMapper;
@@ -178,21 +170,10 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkDefaultSource defaultSource = defaultSourceMapper.selectByUid(uid);
         List<AkAccountBinding> bindings = bindingMapper.selectByOwnerOrderByUpdateTime(uid);
         List<AkAccountVO> accounts = new ArrayList<>(bindings.size() + 1);
-        if (!bindings.isEmpty()) {
-            List<String> akUids = new ArrayList<>(bindings.size());
-            for (AkAccountBinding binding : bindings) {
-                akUids.add(binding.getAkUid());
-            }
-            Map<String, AkPlayerInfo> infoMap = loadPlayerInfoMap(akUids);
-            for (AkAccountBinding binding : bindings) {
-                // 角色信息缺失时不展示，但保留绑定关系本身
-                if (!infoMap.containsKey(binding.getAkUid())) {
-                    continue;
-                }
-                AkAccountVO account = toAccountVO(binding);
-                account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.SKLAND, account.getAkUid()));
-                accounts.add(account);
-            }
+        for (AkAccountBinding binding : bindings) {
+            AkAccountVO account = toAccountVO(binding);
+            account.setDefaultFlag(matchesDefault(defaultSource, AkAccountSource.SKLAND, account.getAkUid()));
+            accounts.add(account);
         }
         for (AkAccountBindingCustom profile : customBindingMapper.listByOwner(uid)) {
             AkAccountVO account = toCustomAccountVO(profile);
@@ -302,10 +283,26 @@ public class AkAccountServiceImpl implements AkAccountService {
         return new AkAccountNoteVO(akUid, source, savedNote);
     }
 
+    @Override
+    public void deleteProfile(Long uid, String akUid, String source, String subaccountUid) {
+        if (akUid == null && source == null) {
+            customOperatorService.deleteProfile(uid, subaccountUid, null);
+            return;
+        }
+        if (subaccountUid != null || !StringUtils.hasText(akUid) || !StringUtils.hasText(source)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请同时传入 akUid 和 source，或仅传入 subaccountUid");
+        }
+        if (AkAccountSource.SKLAND.matches(source)) {
+            unbindAccount(uid, akUid);
+        } else {
+            customOperatorService.deleteProfile(uid, akUid, source);
+        }
+    }
+
     /**
      * 解除当前用户与森空岛游戏账号的绑定：只删绑定与默认偏好，共享数据保留
      *
-     * <p>{@code ak_player_info / ak_operator_state / ak_item_data} 按 ak_uid 由全部
+     * <p>干员、物品、皮肤和 player/info 快照按 ak_uid 由全部
      * 绑定用户共享，解绑不触碰这些表，其他用户与后续重新导入不受影响。</p>
      *
      * @param uid   用户中心 UID
@@ -625,21 +622,6 @@ public class AkAccountServiceImpl implements AkAccountService {
                     SignUtil.sha256(data.getAkUid()), e);
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "物品数据解析失败");
         }
-    }
-
-    /**
-     * 批量读取角色信息并按 ak_uid 建立映射
-     *
-     * @param akUids 游戏账号 UID 列表，调用方保证非空
-     * @return ak_uid 到角色信息的映射
-     */
-    private Map<String, AkPlayerInfo> loadPlayerInfoMap(List<String> akUids) {
-        List<AkPlayerInfo> infos = playerInfoMapper.selectByAkUids(akUids);
-        Map<String, AkPlayerInfo> infoMap = new HashMap<>(Math.max(16, infos.size() * 2));
-        for (AkPlayerInfo info : infos) {
-            infoMap.put(info.getAkUid(), info);
-        }
-        return infoMap;
     }
 
     /**

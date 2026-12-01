@@ -46,7 +46,7 @@ DROP TABLE IF EXISTS `ak_operator_state_custom`;
 DROP TABLE IF EXISTS `ak_account_binding_custom`;
 DROP TABLE IF EXISTS `ak_operator_state`;
 DROP TABLE IF EXISTS `ak_default_source`;
-DROP TABLE IF EXISTS `ak_player_info`;
+DROP TABLE IF EXISTS `ak_player_info`; -- 清理旧版本遗留表
 DROP TABLE IF EXISTS `ak_account_binding`;
 
 -- -------------------------------------------------------------

@@ -12,7 +12,7 @@ public interface AkOperatorStateCustomService {
 
     AkProfileCreateResultVO createProfile(Long uid, String subaccountUid, String source, String note);
 
-    void deleteProfile(Long uid, String subaccountUid);
+    void deleteProfile(Long uid, String subaccountUid, String source);
 
     /**
      * 读取当前用户的个人存档干员数据

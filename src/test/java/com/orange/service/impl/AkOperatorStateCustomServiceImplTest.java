@@ -145,7 +145,7 @@ class AkOperatorStateCustomServiceImplTest {
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
             assertThatThrownBy(() -> service().saveCustomOperators(UID, value, List.of()))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
-            assertThatThrownBy(() -> service().deleteProfile(UID, value)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service().deleteProfile(UID, value, null)).isInstanceOf(BusinessException.class);
             assertThatThrownBy(() -> service().listCustomOperators(UID, value, "custom"))
                     .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 80008);
         }

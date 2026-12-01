@@ -126,7 +126,7 @@ HTTP `200`：
 
 > 空串表示「尚未获取」，不代表昵称或渠道为空。存量账号在升级后首次上报之前会一直是空串（服务端不补拉历史数据），调用方请按「未知」兜底展示，例如回退显示 `akUid` 或「未获取到昵称」。
 
-无森空岛绑定且无个人存档时 `data` 为 `[]`。个人存档创建后即在列表出现；绑定关系存在但角色信息缺失的账号不会出现在结果中（绑定关系本身仍保留）。读取干员数据时传入所选条目的 `akUid` 和 `source`。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
+列表按令牌所属用户的森空岛绑定关系与个人存档返回条目。两者都为空时，`data` 为 `[]`。读取干员数据时传入所选条目的 `akUid` 和 `source`。未设置默认来源或默认来源已失效时，所有条目 `defaultFlag=false`，顺序回退为最近变更时间倒序。
 
 ### 2.2 失败响应
 
@@ -198,7 +198,7 @@ Authorization: Bearer <access_token>
 
 - 删除当前令牌用户与该账号的绑定关系；
 - 若用户默认来源恰好是该账号，同时清除默认偏好，账号列表恢复按最近变更时间倒序排列；
-- `ak_player_info`、`ak_operator_state`、`ak_item_data` 按 `ak_uid` 由所有绑定用户共享，**解绑不删除这些数据**，其他绑定用户与后续重新导入均不受影响；
+- 干员、物品、皮肤和 `player/info` 快照按 `ak_uid` 共享，解绑后仍保留；
 - 解绑后当前令牌用户无法再读取该账号的数据，重新导入会重新建立绑定；
 - 个人存档通过存档删除接口管理。
 
@@ -511,13 +511,16 @@ HTTP `200`：
 
 读取个人存档使用 [3. 干员数据](#3-干员数据)，原样传入 `GET /oauth2/ak-accounts` 返回的 `akUid` 和 `source`，响应结构为 `data.akUid` 和 `data.items`。
 
-**个人存档管理**
+**存档管理**
 
 | 操作 | 请求示例（当前酸橙云账号为 `12345`） | 成功结果 |
 | --- | --- | --- |
 | 创建或获取 | `POST /oauth2/ak-accounts/profiles`，JSON 请求体 `{"subaccountUid":"12345_1","source":"custom","note":"主号"}` | `code=200`，`data` 包含 `subaccountUid` 和 `source` |
 | 上传 | `POST /oauth2/ak-accounts/operators/save`，JSON 请求体 `{"source":"custom","subaccountInfo":{"subaccountUid":"12345_1"},"operators":[{"id":"char_002_amiya","owned":1,"level":10}]}` | 返回新增、更新和未变更数量 |
-| 删除 | `DELETE /oauth2/ak-accounts/profiles?subaccountUid=12345_1`（查询参数按 UTF-8 编码） | `code=200`，删除本档明细和指向它的默认偏好 |
+| 删除个人存档 | `DELETE /oauth2/ak-accounts/profiles?akUid=12345_1&source=custom` | `code=200`，删除个人存档、干员明细和指向该存档的默认偏好 |
+| 解除森空岛绑定 | `DELETE /oauth2/ak-accounts/profiles?akUid=123456789&source=skland` | `code=200`，删除令牌所属用户的绑定和指向该账号的默认偏好，保留共享游戏数据 |
+
+删除时使用账号列表返回的 `akUid` 和 `source`，查询参数按 UTF-8 编码。只有精确的 `skland` 走解绑，其他来源须和个人存档的来源一致。个人存档也可以沿用 `?subaccountUid=12345_1`，两种传参方式不能混用。
 
 新建时，前端固定登录账号 UID 和一个半角下划线，用户填写一位半角数字作为后缀，范围为 0 至 9。服务端精确校验下划线前的登录 UID。已有存档继续使用原 UID。
 

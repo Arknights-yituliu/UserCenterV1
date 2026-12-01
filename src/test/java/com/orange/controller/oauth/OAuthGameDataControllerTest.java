@@ -231,9 +231,9 @@ class OAuthGameDataControllerTest {
         UserContext.setUid(7L);
         UserContext.setScope("arknights-data.read");
         if (prefix.startsWith("/oauth2")) {
-            mvc.perform(delete(prefix + "/profiles").param("subaccountUid", "7_1"))
+            mvc.perform(delete(prefix + "/profiles").param("akUid", "123456789").param("source", "skland"))
                     .andExpect(jsonPath("$.code").value(80008));
-            verify(customService, never()).deleteProfile(any(), any());
+            verify(accounts, never()).deleteProfile(any(), any(), any(), any());
         }
         UserContext.setScope("arknights-data.write");
         when(customService.createProfile(7L, "7_9", "import", "主号"))
@@ -261,7 +261,10 @@ class OAuthGameDataControllerTest {
         verify(accounts).setDefaultSource(7L, "7_1", "third_party");
         mvc.perform(delete(prefix + "/profiles").param("subaccountUid", "7_1"))
                 .andExpect(jsonPath("$.code").value(200));
-        verify(customService).deleteProfile(7L, "7_1");
+        verify(accounts).deleteProfile(7L, null, null, "7_1");
+        mvc.perform(delete(prefix + "/profiles").param("akUid", "123456789").param("source", "skland"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(accounts).deleteProfile(7L, "123456789", "skland", null);
     }
 
     private void assertAccountRoutes(Class<?> controllerClass, boolean queryParametersRequired) throws NoSuchMethodException {

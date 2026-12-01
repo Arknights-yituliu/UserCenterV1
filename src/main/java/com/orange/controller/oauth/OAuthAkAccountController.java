@@ -161,11 +161,13 @@ public class OAuthAkAccountController {
                 UserContext.requireUid(), request.subaccountUid(), request.source(), request.note()));
     }
 
-    @Operation(summary = "删除个人存档及其干员明细")
+    @Operation(summary = "删除个人存档或解除森空岛账号绑定")
     @DeleteMapping("/profiles")
-    public Result<Void> deleteProfile(@RequestParam(value = "subaccountUid", required = false) String subaccountUid) {
+    public Result<Void> deleteProfile(@RequestParam(value = "akUid", required = false) String akUid,
+                                      @RequestParam(value = "source", required = false) String source,
+                                      @RequestParam(value = "subaccountUid", required = false) String subaccountUid) {
         UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
-        akOperatorStateCustomService.deleteProfile(UserContext.requireUid(), subaccountUid);
+        akAccountService.deleteProfile(UserContext.requireUid(), akUid, source, subaccountUid);
         return Result.success();
     }
 }

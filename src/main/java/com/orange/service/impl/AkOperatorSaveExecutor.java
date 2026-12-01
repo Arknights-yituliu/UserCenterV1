@@ -1,13 +1,11 @@
 package com.orange.service.impl;
 
 import com.orange.entity.po.AkItemData;
-import com.orange.entity.po.AkPlayerInfo;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
-import com.orange.mapper.ak.AkPlayerInfoMapper;
 import com.orange.mapper.ak.AkPlayerInfoSnapshotMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
@@ -26,8 +24,7 @@ import java.util.Map;
  * <p>独立成 Bean 是为了让 {@code @Transactional} 生效（Spring 自调用不走代理），
  * 并由调用方在唯一键冲突/死锁时整事务回滚后重试。</p>
  *
- * <p>单个事务内依次完成：核对/创建本人绑定 → 角色信息比对更新或插入 → 干员比对后增量写入 →
- * 物品存量 JSON 整份覆盖写入 → 皮肤集合全量对齐 → player/info 文本原样覆盖。</p>
+ * <p>在同一个事务中更新本人绑定、物品存量、皮肤集合和 player/info 快照，并增量写入干员。</p>
  *
  * @author UserCenter
  */
@@ -41,7 +38,6 @@ public class AkOperatorSaveExecutor {
     private static final int INSERT_BATCH_SIZE = 100;
 
     private final AkAccountBindingMapper bindingMapper;
-    private final AkPlayerInfoMapper playerInfoMapper;
     private final AkOperatorStateMapper operatorMapper;
     private final AkItemDataMapper itemMapper;
     private final AkSkinStateMapper skinMapper;
@@ -51,20 +47,17 @@ public class AkOperatorSaveExecutor {
      * 构造器注入 Mapper
      *
      * @param bindingMapper        绑定关系 Mapper
-     * @param playerInfoMapper     角色信息 Mapper
      * @param operatorMapper       干员数据 Mapper
      * @param itemMapper           物品存量 Mapper
      * @param skinMapper           皮肤数据 Mapper
      * @param playerSnapshotMapper player/info 数据镜像 Mapper
      */
     public AkOperatorSaveExecutor(AkAccountBindingMapper bindingMapper,
-                                  AkPlayerInfoMapper playerInfoMapper,
                                   AkOperatorStateMapper operatorMapper,
                                   AkItemDataMapper itemMapper,
                                   AkSkinStateMapper skinMapper,
                                   AkPlayerInfoSnapshotMapper playerSnapshotMapper) {
         this.bindingMapper = bindingMapper;
-        this.playerInfoMapper = playerInfoMapper;
         this.operatorMapper = operatorMapper;
         this.itemMapper = itemMapper;
         this.skinMapper = skinMapper;
@@ -72,7 +65,7 @@ public class AkOperatorSaveExecutor {
     }
 
     /**
-     * 在一个写事务内保存绑定关系、角色信息、干员数据、物品存量、皮肤数据与 player/info 文本
+     * 在一个写事务内保存绑定关系、干员数据、物品存量、皮肤数据与 player/info 文本
      *
      * @param akUid              游戏账号 UID
      * @param uid                用户中心 UID
@@ -96,7 +89,6 @@ public class AkOperatorSaveExecutor {
                                      String channelMasterId,
                                      String nickName) {
         ensureBinding(akUid, uid, channelName, channelMasterId, nickName);
-        savePlayerInfo(akUid);
         saveItems(akUid, itemData);
         saveSkins(akUid, submittedSkins);
         savePlayerData(akUid, playerData);
@@ -134,21 +126,6 @@ public class AkOperatorSaveExecutor {
     private void ensureBinding(String akUid, Long uid,
                                String channelName, String channelMasterId, String nickName) {
         bindingMapper.upsertBinding(akUid, uid, channelName, channelMasterId, nickName);
-    }
-
-    /**
-     * 保存角色信息：该 ak_uid 无记录时插入一条仅含 ak_uid 与创建时间的行，已有记录则不再变动
-     *
-     * @param akUid 游戏账号 UID
-     */
-    private void savePlayerInfo(String akUid) {
-        if (playerInfoMapper.selectByAkUid(akUid) != null) {
-            return;
-        }
-        AkPlayerInfo info = new AkPlayerInfo();
-        info.setAkUid(akUid);
-        info.setCreateTime(System.currentTimeMillis());
-        playerInfoMapper.insert(info);
     }
 
     /**
