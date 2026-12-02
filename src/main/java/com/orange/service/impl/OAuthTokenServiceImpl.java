@@ -1973,22 +1973,16 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     }
 
     /**
-     * 计算「用户自助签发」场景的权限上限，并按请求做只减不增的收敛
-     *
-     * <p>上限为系统可自助范围（{@link OAuthScope#selectable()}，不含元范围 {@code all}），
-     * 与个人令牌口径一致；请求携带 scope 时复用 {@link #narrowScope} 做子集校验，
-     * 超出上限即 90003，不支持的标识同样 90003。</p>
-     *
-     * @param requestedScope 期望收敛到的权限范围（可空表示取全部可自助范围）
-     * @return 收敛后的权限串
+     * 校验 PAT 签发时明确选择的权限，至少包含一个系统可自助签发的权限。
      */
     @Override
     public String resolveSelfIssuedScope(String requestedScope) {
-        String heldScope = String.join(",", selectableScopeCodes());
-        if (!StringUtils.hasText(requestedScope)) {
-            return heldScope;
+        Set<String> scopes = splitScopes(requestedScope);
+        if (scopes.isEmpty()) {
+            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 至少须指定一个权限");
         }
-        return narrowScope(heldScope, requestedScope);
+        requireSelectableScopes(scopes);
+        return String.join(",", scopes);
     }
 
     /**

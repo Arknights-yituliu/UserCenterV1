@@ -100,7 +100,7 @@ Authorization: Bearer tlc_pat_0123456789abcdef...
 | `10002` | 参数校验失败 | DTO 注解校验不通过（缺必填字段、长度超限）；新令牌 `payload.game_uid` 缺失或为空白；终末地角色/服务器格式非法或旧令牌无可用默认数据 |
 | `80001` | 未登录或登录已失效 | 消费面 PAT 缺失、格式不符、查不到或已过期；管理面会话/access_token 失效 |
 | `80008` | 无权限操作 | 消费面 scope 不足，或目标游戏账号不归属令牌用户 |
-| `90003` | 请求的权限范围未授权 | 签发时 `scope` 超出可自助范围，或试图签 `all` |
+| `90003` | 请求的权限范围未授权 | 签发时未提供任何权限，或 `scope` 包含不可自助签发的权限（含 `all`） |
 | `90014` | 客户端未开通直连认证能力 | 全部 `/oauth2/pat` 管理接口的准入失败（签发、列表、单条撤销、全部撤销） |
 | `90009` | OAuth 令牌无效 | 迁移完成后旧令牌再打 `/oauth2/userinfo`（预期行为，不是故障） |
 
@@ -125,7 +125,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | --- | --- | --- | --- |
 | `name` | 是 | 去空白后非空、≤ 50 字符 | 用途名称，便于在列表里辨认 |
 | `expires_in` | 是 | 正整数，上限 `318038400` 秒（10 年零 1 个月） | 有效期（秒），签发后不可改 |
-| `scope` | 否 | ≤ 256 字符，英文逗号分隔 | 只能在系统可自助范围内**收敛**；不传取可自助范围全集；不接受元范围 `all` |
+| `scope` | 是 | ≤ 256 字符，至少一个权限标识，多个用英文逗号分隔 | 从系统可自助范围中选择，例如 `arknights-data.read,arknights-data.write`。缺失、空白、只含分隔符或包含不可自助签发的权限时返回 `90003` |
 | `client_id` | 否 | 留空或 `this_land_cloud` | PAT 只承载个人令牌，传其它值返回 `10001` |
 | `payload` | 否 | 必须是 JSON object，序列化后 ≤ 4KB | 自定义结构 `PatPayload`；**所有字段均可为空**，可传 `{}` 或只填部分。消费端使用 `game_uid` 定位账号，终末地另用 `server_id` 定位服务器 |
 
@@ -222,7 +222,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | `refresh_token` | 是 | 有效的 OAuth refresh_token 明文；无效/已过期返回 `90009` |
 | `name` | 是 | 同 5.1，≤ 50 字符 |
 | `expires_in` | 是 | 同 5.1，上限 10 年零 1 个月 |
-| `scope` | 否 | 与 user 侧一致，可选择系统全部自助权限，不受 refresh_token 自身 scope 限制；不传取全部自助权限，`all` 或不支持的 scope 返回 `90003` |
+| `scope` | 是 | 与用户侧一致，至少选择一个系统可自助签发的权限，多个用英文逗号分隔。取值不受 refresh_token 自身 scope 限制。未提供任何权限或包含不可自助签发的权限时返回 `90003` |
 | `payload` | 否 | 同 5.1 的 `PatPayload`，所有字段可空，`game_uid` 规则一致 |
 
 **不接受 `client_id`**：目标应用由凭证自身决定，服务端把 refresh_token 记录里的 `clientId` 写入 `tlc_pat.client_id`。这样签出的 PAT 能被 `/oauth2/pat/list` 列出、被 `/oauth2/pat/revoke` 吊销，用户侧 `/user/pat/list` 同样可见。响应结构与 5.1 的 `PatIssueVO` 完全一致，仅 `clientId` 是应用 ID 而非 `this_land_cloud`。

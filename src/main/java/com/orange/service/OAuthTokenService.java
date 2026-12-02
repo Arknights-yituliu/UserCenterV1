@@ -289,14 +289,11 @@ public interface OAuthTokenService {
     void revokeUserScopes(Long uid, String clientId, List<String> scopes);
 
     /**
-     * 计算「用户自助签发」场景的权限上限，并按请求做只减不增的收敛
+     * 校验 PAT 签发时明确选择的权限。
      *
-     * <p>上限取 {@link com.orange.common.enums.OAuthScope#selectable()}（即不含元范围 {@code all}），
-     * 与个人令牌的权限口径一致。供 PAT 签发复用，避免把收敛规则复制到第二处。</p>
-     *
-     * @param requestedScope 期望收敛到的权限范围（英文逗号分隔，可空表示取全部可自助范围）
-     * @return 收敛后的权限串
-     * @throws com.orange.common.exception.BusinessException 存在未知标识或超出可自助范围（90003）
+     * @param requestedScope 必填，至少包含一个 {@link com.orange.common.enums.OAuthScope#selectable()} 中的标识，多个用英文逗号分隔
+     * @return 去空白、去重后的权限串
+     * @throws com.orange.common.exception.BusinessException 缺少权限或包含不可自助签发的权限（90003）
      */
     String resolveSelfIssuedScope(String requestedScope);
 

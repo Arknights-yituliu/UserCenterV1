@@ -94,7 +94,7 @@ class OAuthPatDirectAuthMvcTest {
     private MockHttpServletRequestBuilder request(String action) {
         return switch (action) {
             case "issue" -> post("/oauth2/pat").contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600}");
+                    .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600,\"scope\":\"user.read\"}");
             case "list" -> get("/oauth2/pat/list").header("Authorization", "Bearer access-raw");
             case "revoke-id" -> post("/oauth2/pat/revoke").header("Authorization", "Bearer access-raw")
                     .contentType(MediaType.APPLICATION_JSON).content("{\"id\":21}");

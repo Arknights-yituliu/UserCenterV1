@@ -84,7 +84,7 @@ class OAuthPatMvcTest {
 
         mockMvc.perform(post("/oauth2/pat")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600}"))
+                        .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600,\"scope\":\"user.read\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.token").value("tlc_pat_test-token"))
@@ -99,7 +99,7 @@ class OAuthPatMvcTest {
         mockMvc.perform(post("/oauth2/pat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600,"
-                                + "\"payload\":[1,2]}"))
+                                + "\"scope\":\"user.read\",\"payload\":[1,2]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(ResultCode.PARAM_ERROR.getCode()));
 
@@ -115,7 +115,7 @@ class OAuthPatMvcTest {
         mockMvc.perform(post("/oauth2/pat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refresh_token\":\"refresh-raw\",\"name\":\"ci\",\"expires_in\":3600,"
-                                + "\"payload\":{\"game_uid\":\"12345678\",\"game_name\":\"明日方舟\","
+                                + "\"scope\":\"user.read\",\"payload\":{\"game_uid\":\"12345678\",\"game_name\":\"明日方舟\","
                                 + "\"future_field\":{\"a\":1}}}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));

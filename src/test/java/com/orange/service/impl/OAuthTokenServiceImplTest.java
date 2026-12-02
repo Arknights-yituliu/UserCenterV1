@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -112,6 +113,25 @@ class OAuthTokenServiceImplTest {
     @AfterEach
     void tearDown() {
         UserContext.clear();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" user.read ", "arknights-data.write", "gama-data.read"})
+    void patIssuanceAcceptsOneSelectableScope(String scope) {
+        assertEquals(scope.trim(), service.resolveSelfIssuedScope(scope));
+    }
+
+    @Test
+    void patIssuanceAcceptsMultipleSelectableScopesAndNormalizesThem() {
+        assertEquals("user.read,config.read", service.resolveSelfIssuedScope(" user.read, config.read, user.read "));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", " , , ", "all", "unknown.read", "user.read,all", "user.read,unknown.read"})
+    void patIssuanceRejectsMissingOrUnavailableScopes(String scope) {
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.resolveSelfIssuedScope(scope));
+        assertEquals(ResultCode.OAUTH_SCOPE_INVALID.getCode(), ex.getCode());
     }
 
     @Test

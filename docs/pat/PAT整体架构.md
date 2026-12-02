@@ -52,7 +52,7 @@
 | `name` | VARCHAR(50) | 用户命名的用途 |
 | `token` | VARCHAR(128) **COLLATE utf8mb4_bin** | **令牌明文**，不做摘要 |
 | `token_prefix` | VARCHAR(16) | 前 12 位，仅用于列表展示 |
-| `scope` | VARCHAR(256) | 签发时权限快照，英文逗号分隔 |
+| `scope` | VARCHAR(256) | 签发时权限快照。至少包含一个权限标识，多个用英文逗号分隔 |
 | `expires_in` | BIGINT | 签发时指定的秒数（回显用） |
 | `expire_time` | DATETIME | 到期时间 |
 | `payload` | TEXT NULL | `PatPayload` 序列化后的 JSON 文本，不参与鉴权 |
@@ -139,7 +139,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 复用点 | 作用 |
 | --- | --- |
-| `OAuthTokenService#resolveSelfIssuedScope` | 用户侧与直连应用签发共用：权限上限 = 系统可自助范围，不受 refresh_token 自身 scope 限制，仍不允许 `all` |
+| `OAuthTokenService#resolveSelfIssuedScope` | 用户侧和直连应用签发共用，至少选择一个系统可自助签发的权限。取值不受 refresh_token 自身 scope 限制 |
 | `OAuthTokenService#requireDirectAuthEnabledClient` | 应用侧四个接口的统一准入：客户端启用、已审批、`direct_auth_enabled=1` |
 | `OAuthTokenService#resolveRefreshToken` | 解析请求体 refresh_token（uid / clientId / scope / familyId），不消费、不轮转 |
 
@@ -212,7 +212,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/user/pat` | 签发；`name`、`expires_in` 必填，`scope`、`client_id`、`payload` 可选；`client_id` 只接受 `this_land_cloud` |
+| POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 至少包含一个权限。`client_id` 和 `payload` 可选。`client_id` 只接受 `this_land_cloud` |
 | GET | `/user/pat/list` | 我的全部令牌（含明文、含已过期，`expiresInSeconds` 体现剩余时间） |
 | POST | `/user/pat/revoke` | 按 `id` 删行，幂等 |
 | POST | `/user/pat/revoke-all` | 按 uid 删全部 |
@@ -221,7 +221,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/oauth2/pat` | **协议级例外**：凭请求体 refresh_token 签发，`client_id` 取凭证所属应用，可选权限与 user 侧一致 |
+| POST | `/oauth2/pat` | 凭请求体 refresh_token 签发，`client_id` 取凭证所属应用，至少选择一个权限，取值与用户侧一致 |
 | GET | `/oauth2/pat/list` | 当前用户的全部令牌（仅按 uid 过滤，跨应用，含用户自助签发与已过期记录） |
 | POST | `/oauth2/pat/revoke` | 按 id 或 token 二选一撤销当前用户的 PAT（跨应用），按 uid + id/token 精确匹配 |
 | POST | `/oauth2/pat/revoke-all` | 与 user 侧一致，仅按 uid 撤销当前用户全部 PAT（跨应用） |
@@ -245,7 +245,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 动作 | 实现 | 语义要点 |
 | --- | --- | --- |
-| 签发 | `INSERT tlc_pat` | 明文原样入库；`name` ≤ 50；`expires_in` ∈ (0, 10年1个月]；scope 只能收敛；payload 序列化 ≤ 4KB |
+| 签发 | `INSERT tlc_pat` | 明文原样入库，`name` ≤ 50，`expires_in` ∈ (0, 10年1个月]，`scope` 至少包含一个可自助签发的权限，payload 序列化 ≤ 4KB |
 | 使用 | `SELECT ... WHERE token=? AND expire_time>now` | 每次查库；过期与不存在返回同一结果 |
 | 列表 | 按 uid（或 uid+client_id）查，不筛过期 | 过期记录仍在列表里，靠 `expiresInSeconds` 表达 |
 | 撤销 | `DELETE` | **物理删行**，没有软删、墓碑或禁用态；生效即时 |

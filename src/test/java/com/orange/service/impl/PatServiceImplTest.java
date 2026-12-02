@@ -65,7 +65,7 @@ class PatServiceImplTest {
 
     @Test
     void issueStoresPlaintextTokenVerbatim() {
-        when(oauthTokenService.resolveSelfIssuedScope(null)).thenReturn(SCOPE);
+        when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         when(tlcPatMapper.insert(any(TlcPat.class))).thenAnswer(invocation -> {
             TlcPat pat = invocation.getArgument(0);
             pat.setId(11L);
@@ -73,7 +73,7 @@ class PatServiceImplTest {
             return 1;
         });
 
-        PatIssueVO vo = service.issue(UID, request("ci-token", 3600L, null));
+        PatIssueVO vo = service.issue(UID, request("ci-token", 3600L, SCOPE));
 
         assertThat(vo.getToken()).hasSize(72).startsWith("tlc_pat_");
         assertThat(vo.getTokenPrefix()).isEqualTo(vo.getToken().substring(0, 12));
@@ -138,8 +138,8 @@ class PatServiceImplTest {
 
     @Test
     void issueRejectsPayloadLargerThan4Kb() {
-        when(oauthTokenService.resolveSelfIssuedScope(null)).thenReturn(SCOPE);
-        PatIssueRequest request = request("ci", 3600L, null);
+        when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
+        PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(payload("x".repeat(5000)));
 
         assertThatThrownBy(() -> service.issue(UID, request))
@@ -150,8 +150,8 @@ class PatServiceImplTest {
 
     @Test
     void issueStoresEmptyPayloadAsNull() {
-        when(oauthTokenService.resolveSelfIssuedScope(null)).thenReturn(SCOPE);
-        PatIssueRequest request = request("ci", 3600L, null);
+        when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
+        PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(new PatPayload());
 
         service.issue(UID, request);
@@ -161,8 +161,8 @@ class PatServiceImplTest {
 
     @Test
     void issueStoresPayloadAsJsonTextAndReturnsEntity() {
-        when(oauthTokenService.resolveSelfIssuedScope(null)).thenReturn(SCOPE);
-        PatIssueRequest request = request("ci", 3600L, null);
+        when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
+        PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(payload("123456789"));
         request.getPayload().setServerId("1");
 
@@ -371,7 +371,7 @@ class PatServiceImplTest {
     void issueByRefreshTokenUsesCredentialIdentityAndSelfIssuedScope() {
         when(oauthTokenService.resolveRefreshToken("refresh-raw"))
                 .thenReturn(refreshPrincipal("app-alpha", "user.read,config.read"));
-        when(oauthTokenService.resolveSelfIssuedScope(null)).thenReturn(SCOPE);
+        when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         when(tlcPatMapper.insert(any(TlcPat.class))).thenAnswer(invocation -> {
             TlcPat pat = invocation.getArgument(0);
             pat.setId(31L);
@@ -379,7 +379,7 @@ class PatServiceImplTest {
             return 1;
         });
 
-        PatIssueByRefreshRequest request = refreshRequest("refresh-raw", "ci-token", 3600L, null);
+        PatIssueByRefreshRequest request = refreshRequest("refresh-raw", "ci-token", 3600L, SCOPE);
         request.setPayload(payload("123456789"));
         request.getPayload().setServerId("1");
         PatIssueVO vo = service.issueByRefreshToken(request);

@@ -114,7 +114,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT：`name`、`expires_in` 必填（有效期上限 10 年零 1 个月），`scope` 只能在可自助范围内收敛（不接受 `all`），`payload` 可选，`client_id` 只能留空或填保留标识 `this_land_cloud`（传其它值返回 `10001`）。返回令牌明文；`payload.game_uid` 和游戏对应的来源字段决定新令牌的读取目标，签发后不可修改。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_uid` 和游戏对应的来源字段决定读取目标。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
 | `/user/pat/revoke-all` | POST | 是 | 用户会话 | 作废本人名下全部 PAT。改密、删除应用等账号侧安全事件**不联动** PAT，需用户自助调用。 |
@@ -206,7 +206,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/pat` | POST | 是（refresh_token） | **无 access_token**；请求体 `refresh_token` 协议级校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT，参数校验与可选权限和 `/user/pat` 一致（`name`、`expires_in` 必填，`scope`、`payload` 可选）。`client_id` 取凭证所属应用、不接受调用方指定。`scope` 可选系统全部自助范围，不受 refresh_token 自身 scope 限制；不可签发 `all`。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，非法 scope `90003`。 |
+| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，`payload` 可选。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。 |
 | `/oauth2/pat/list` | GET | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 查询当前用户的全部 PAT（含完整令牌明文及已过期记录），按 uid 隔离，包含用户自助及其它应用签发的令牌；clientId 仅用于准入校验，未开通直连认证返回 `90014`。 |
 | `/oauth2/pat/revoke` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 按 `id` 撤销当前用户的一条 PAT（与 user 侧一致），也支持按 `token` 明文撤销；两者必须且只能提供一个。按 uid + id/token 精确匹配，跨应用、幂等，不能撤销其它用户的令牌。 |
 | `/oauth2/pat/revoke-all` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 与 user 侧一致，撤销当前用户跨应用的全部 PAT，仅按 access_token 的 uid 删除，幂等。 |
