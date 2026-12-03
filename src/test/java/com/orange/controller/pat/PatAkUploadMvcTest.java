@@ -4,6 +4,7 @@ import com.orange.common.context.PatContext;
 import com.orange.common.context.UserContext;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.common.util.PatUtil;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
@@ -73,7 +74,7 @@ class PatAkUploadMvcTest {
     void setUp() {
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
-        context.register(TestWebConfig.class, WebConfig.class);
+        context.register(TestWebConfig.class, WebConfig.class, AkAccountExceptionHandler.class);
         context.refresh();
         patService = context.getBean(PatService.class);
         akAccountService = context.getBean(AkAccountService.class);

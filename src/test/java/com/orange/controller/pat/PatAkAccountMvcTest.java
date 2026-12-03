@@ -15,12 +15,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -33,6 +35,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -43,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * PAT 干员数据接口的 MVC 契约测试
  *
  * <p>最小 WebMVC 上下文，只注册拦截器、控制器与异常处理器，验证三件事：拦截器确实挂在
- * {@code /pat/**} 上（不带凭证能被拦下）、账号只来自 payload、归属校验失败按 80008 返回。
+ * {@code /pat/**} 上、账号按参数和 payload 的优先级选择、归属校验失败按 80008 返回。
  * 不启动数据库与 Redis。</p>
  *
  * @author UserCenter
@@ -119,14 +123,13 @@ class PatAkAccountMvcTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"custom", "manual", "third_party", "script", "SKLAND", " skland "})
-    void nonSklandPatReadsItsBoundProfileRegardlessOfQueryParameters(String source) throws Exception {
+    void nonSklandPayloadReadsItsBoundProfile(String source) throws Exception {
         String subaccountUid = UID + "_1";
         PatPayload payload = payload(subaccountUid, source);
         when(patService.resolve(PAT)).thenReturn(principal("gama-data.read", payload));
         when(customOperatorService.listCustomOperators(UID, subaccountUid, null)).thenReturn(List.of());
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .param("akUid", UID + "_2").param("source", "skland")
                         .header("Authorization", "Bearer " + PAT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
@@ -159,32 +162,52 @@ class PatAkAccountMvcTest {
         verify(akAccountService, never()).listOperators(any(), any(), any());
     }
 
-    @Test
-    void queryParamsAreIgnoredAndAccountStillComesFromPat() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"999,skland", "7001_2,third_party"})
+    void explicitTargetOverridesPayloadAndUsesPatIdentity(String akUid, String source) throws Exception {
         when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
-        when(akAccountService.listOperators(UID, "123456789", "skland"))
-                .thenReturn(new OperatorListVO("123456789", List.of()));
+        when(akAccountService.listOperators(UID, akUid, source)).thenReturn(new OperatorListVO(akUid, List.of()));
 
-        mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", "999")
-                        .header("Authorization", "Bearer " + PAT))
+        mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", akUid).param("source", source)
+                        .param("uid", "9000").header("Authorization", "Bearer " + PAT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.akUid").value("123456789"));
+                .andExpect(jsonPath("$.data.akUid").value(akUid));
 
-        verify(akAccountService).listOperators(UID, "123456789", "skland");
+        verify(akAccountService).listOperators(UID, akUid, source);
+        verifyNoMoreInteractions(akAccountService);
+        verifyNoInteractions(customOperatorService);
     }
 
-    @Test
-    void legacyTokenWithoutPrefixFallsBackToDefaultSource() throws Exception {
-        // 旧令牌是 64 位小写 hex，由业务层按「默认来源 → 最近变更」选择条目。
-        String legacy = "0123456789abcdef".repeat(4);
-        when(patService.resolve(legacy)).thenReturn(
-                new PatPrincipal(UID, "this_land_cloud", SCOPE, new PatPayload(), false));
+    @ParameterizedTest
+    @CsvSource({"999,", ",skland", "999,''", "'   ',skland", "'',''"})
+    void incompleteExplicitTargetIsRejectedWithoutFallback(String akUid, String source) throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
+        MockHttpServletRequestBuilder request = get("/pat/ak-accounts/operators")
+                .header("Authorization", "Bearer " + PAT);
+        if (akUid != null) {
+            request.param("akUid", akUid);
+        }
+        if (source != null) {
+            request.param("source", source);
+        }
+
+        mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()));
+        verifyNoInteractions(akAccountService, customOperatorService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void missingPayloadFallsBackToDefaultSource(boolean prefixed) throws Exception {
+        String token = prefixed ? PAT : "0123456789abcdef".repeat(4);
+        when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud", SCOPE, null, prefixed));
         when(akAccountService.listOperators(UID, null, null))
                 .thenReturn(new OperatorListVO("123456789", List.of()));
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .header("Authorization", "Bearer " + legacy))
+                        .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-cache"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -192,28 +215,42 @@ class PatAkAccountMvcTest {
     }
 
     @Test
-    void legacyTokenIgnoresPayloadEvenIfPresent() throws Exception {
-        // 表单上旧令牌本不该有 payload；即使库里有残留，也不参与选账号
+    void legacyTokenWithStoredPayloadUsesThatTarget() throws Exception {
         String legacy = "0123456789abcdef".repeat(4);
         when(patService.resolve(legacy)).thenReturn(
-                new PatPrincipal(UID, "this_land_cloud", SCOPE, payload("999"), false));
-        when(akAccountService.listOperators(UID, null, null))
-                .thenReturn(new OperatorListVO("123456789", List.of()));
+                new PatPrincipal(UID, "this_land_cloud", SCOPE, payload("999", "skland"), false));
+        when(akAccountService.listOperators(UID, "999", "skland")).thenReturn(new OperatorListVO("999", List.of()));
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
                         .header("Authorization", "Bearer " + legacy))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.akUid").value("123456789"));
+                .andExpect(jsonPath("$.data.akUid").value("999"));
     }
 
     @Test
     void missingScopeIsRejectedWith80008() throws Exception {
         when(patService.resolve(PAT)).thenReturn(principal("config.read", payload("123456789")));
 
-        mockMvc.perform(get("/pat/ak-accounts/operators")
+        mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", "999").param("source", "skland")
                         .header("Authorization", "Bearer " + PAT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
+    }
+
+    @Test
+    void explicitUnboundAccountIsRejectedWithoutFallingBackToPayload() throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
+        when(akAccountService.listOperators(UID, "999", "skland"))
+                .thenThrow(new BusinessException(ResultCode.FORBIDDEN));
+
+        mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", "999").param("source", "skland")
+                        .header("Authorization", "Bearer " + PAT))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
+
+        verify(akAccountService).listOperators(UID, "999", "skland");
+        verifyNoMoreInteractions(akAccountService);
+        verifyNoInteractions(customOperatorService);
     }
 
     @Test

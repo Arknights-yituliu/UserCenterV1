@@ -11,8 +11,8 @@ import com.orange.entity.dto.pat.PatPayload;
  * 终末地角色，终末地还使用 {@code server_id} 定位服务器，因此 game_uid 的取值口径必须收得
  * 很紧——缺失、空白一律报 10002，绝不返回空串。</p>
  *
- * <p>为什么不能放行空值：业务层把「akUid 为空」解释为「读用户设置的默认来源」，
- * 一旦空串被传下去，请求会静默读到另一个账号的数据，属于越权。账号归属最终由
+ * <p>业务层把「akUid 为空」解释为「读用户设置的默认来源」，因此选用 payload 时必须先校验 UID，
+ * 避免配置无效的请求静默读到其他来源。账号归属最终由
  * {@code ak_account_binding} / {@code ef_account_binding} 的绑定校验把关。</p>
  *
  * <p>{@code game_uid} 在实体里是 {@code String}，JSON 中的整型数字已由 Jackson 转成十进制

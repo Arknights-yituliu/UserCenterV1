@@ -248,7 +248,7 @@ public class PatServiceImpl implements PatService {
             return null;
         }
         return new PatPrincipal(row.getUid(), row.getClientId(), row.getScope(),
-                parsePayloadOrEmpty(row.getPayload()), prefixed);
+                parseStoredPayload(row.getPayload()), prefixed);
     }
 
     /**
@@ -389,16 +389,15 @@ public class PatServiceImpl implements PatService {
     }
 
     /**
-     * 把库里的 JSON 文本转为自定义 payload 实体（消费端使用，恒不返回 null）
-     *
-     * <p>空值与解析失败都返回空实体：payload 是调用方自定义内容，解析不了按「未配置」处理，
-     * 由 {@link com.orange.common.util.PatPayloadUtil} 在取账号时报 10002，
-     * 不应让整个请求以系统错误收场。</p>
+     * 解析消费端的 payload，保留数据库是否配置过 payload 的区别。
      *
      * @param json payload JSON 原文
-     * @return 解析后的实体；空或解析失败时返回全空实体
+     * @return 数据库列为 null 时返回 null，已配置但解析失败或无有效字段时返回空对象
      */
-    private PatPayload parsePayloadOrEmpty(String json) {
+    private PatPayload parseStoredPayload(String json) {
+        if (json == null) {
+            return null;
+        }
         PatPayload payload = parsePayload(json);
         return payload == null ? new PatPayload() : payload;
     }

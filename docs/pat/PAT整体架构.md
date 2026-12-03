@@ -28,7 +28,7 @@
   第三方后端 --refresh_token->  POST /oauth2/pat              OAuthPatController  ─┘─> PatService ─> tlc_pat (MySQL)
 
 消费面（PAT 是「请求的凭证」）
-  调用方     --PAT----------->  /pat/**  PatAuthInterceptor ─> PatService#resolve ─> PatAkAccountController / PatEfPlayerDataController
+  调用方     --PAT----------->  /pat/**  PatAuthInterceptor ─> PatService#resolve ─> 游戏数据控制器
                                                                                         └─> AkAccountService ─> ak_* 表
 ```
 
@@ -71,8 +71,8 @@
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可能有 | 取 `payload.game_uid`，缺失或空白报 `10002`。明日方舟通过精确的 `source=skland` 选择森空岛账号，其他值或省略时选个人存档，终末地另取 `server_id`。读取时核对绑定 |
-| 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 恒为 `null` | 不指定账号；明日方舟按「默认来源 → 最近变更」，终末地读取当前用户已绑定角色中最新保存的数据 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可选 | 明日方舟按第 5.2 节选择来源，终末地按 `payload.game_uid` 和 `server_id` 读取已绑定角色 |
+| 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 迁移时写入 `NULL` | 明日方舟按第 5.2 节选择来源，终末地读取当前用户已绑定角色中最新保存的数据 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
 
@@ -92,7 +92,7 @@
 - 所有字段可空：不传、传 `{}`、只填其中任意几个都合法；全空等价于 `NULL`。
 - 未知键静默忽略（`ignoreUnknown=true`），因此**加字段不需要迁移存量数据**；代价是列表不再回显任意 KV。
 - 序列化后 ≤ 4KB。
-- 取 `game_uid` 走 `PatPayloadUtil.requireGameUid`：trim 后必须非空，**绝不放行空串**（空串会让业务层回落到默认账号，等于越权）。
+- 取 `game_uid` 走 `PatPayloadUtil.requireGameUid`。空白或缺失返回 `10002`，避免选中的 payload 回退到默认账号。
 - `game_uid` 声明为 `String` 后，JSON 里的整型数字、布尔、浮点会被 Jackson 强转成字符串；对象/数组在请求体绑定阶段直接 `10001`。
 
 ### 3.4 存储分布
@@ -112,8 +112,8 @@
 controller/
   user/UserPatController            用户自助：签发 / 列表 / 撤销 / 全撤销（会话）
   oauth/OAuthPatController          直连应用：签发（refresh_token）/ 列表 / 单条撤销 / 全部撤销（access_token）
-  pat/PatAkAccountController        消费面：干员数据（PAT）
-  pat/PatEfPlayerDataController     消费面：终末地玩家数据（PAT）
+  pat/PatAkAccountController        消费面：明日方舟账号列表与干员数据（PAT）
+  pat/PatEfPlayerDataController     消费面：终末地角色列表与玩家数据（PAT）
 interceptor/
   PatAuthInterceptor                解析 PAT → 写上下文（仅 /pat/**）
   WebConfig                         三条链路的路径注册
@@ -175,9 +175,9 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
    ├─ 写 UserContext(uid/clientId/scope) + PatContext(principal)
    ├─ 控制器内 UserContext.requireScope(AK_DATA_READ)        不足 → 80008
    ├─ 分流：
-   │     带前缀 + source=skland → listOperators(uid, gameUid, "skland")
-   │     其他带前缀令牌          → listCustomOperators(uid, gameUid, null)
-   │     无前缀   → listOperators(uid, null, null)        → 默认来源 → 最近变更
+   │     两个查询参数均非空 → listOperators(uid, akUid, source)
+   │     两个参数都省略、payload 有值 → 按 game_uid 和 payload.source 选择森空岛或个人存档
+   │     两个参数都省略、payload 为 SQL NULL → listOperators(uid, null, null) → 默认来源 → 最近变更
    └─ AkAccountService：绑定关系不通过 → 80008；通过 → 200 + Cache-Control: private, no-cache
 ```
 
@@ -201,10 +201,10 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | --- | --- | --- |
 | 拦截器 | 没有/格式不对/已过期/已撤销的 PAT | `80001` |
 | scope | 令牌没有对应数据权限 | `80008` |
-| payload | 新令牌没有可用的 `game_uid` | `10002` |
-| 业务归属 | 目标账号不属于该 uid（`ak_account_binding` 校验） | `80008` |
+| 目标校验 | 只传一个查询参数、参数为空白，或选用的 payload 缺少有效的 `game_uid` | `10002` |
+| 业务归属 | 目标账号或个人存档不属于该 uid | `80008` |
 
-四层都在服务端，任何一层缺失都意味着可以直接读他人数据，因此「payload 空串放行」这类看似无害的宽松处理是被明令禁止的。
+查询参数和 payload 用于选择读取目标。身份取自 PAT，服务按该身份校验绑定。参数或 payload 已指定目标时，查询失败会直接返回业务错误。
 
 ## 6. 接口清单
 
@@ -232,12 +232,14 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/pat/ak-accounts/operators` | 干员全量数据；账号完全由令牌决定，**接口不声明任何查询参数** |
+| GET | `/pat/ak-accounts/operators` | 全量读取干员，目标按显式 `akUid` 和 `source`、payload、默认来源的顺序选择 |
 | POST | `/pat/ak-accounts/operators/save` | 按请求体 `source` 上传干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
 | GET | `/pat/ef-accounts/player-data` | 终末地玩家数据；新令牌按 payload.game_uid + server_id 校验绑定，旧令牌读当前用户最新保存的数据；无查询参数 |
 | POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据；目标角色与服务器取自请求体 roleId + serverId，不受 payload 限制，新旧 PAT 均可用；用户身份取自 PAT，首次上传自动建立绑定 |
 
-终末地接口需要 `endfield-data.read`（`gama-data.read` / `all` 可覆盖），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。新令牌 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
+明日方舟账号列表和终末地角色列表也提供 `/pat` 路径。详见 [PAT 接口文档第 7.7 节](PAT接口文档.md#77-账号和角色列表)。
+
+终末地玩家数据读取需要 `endfield-data.read`（`gama-data.read` / `all` 可覆盖），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。新令牌 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
 
 终末地上传需要 `endfield-data.write`（`gama-data.write` / `all` 可覆盖），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；目标由请求体决定，无需预先绑定，也无需 payload，不使用读取接口的选角色规则。
 
@@ -293,7 +295,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 ### 9.3 三条「绝不」
 
 1. **绝不**让 PAT 进入 `/oauth2/**` 的 access_token 解析链路（要进就必须改分派顺序，且先 OAuth 后 PAT，否则每次 OAuth 调用都白付一次查库）。
-2. **绝不**把 PAT 当作「可以跨账号取数」的凭证：账号归属始终由 `payload` + `ak_account_binding` 双重限定。
+2. **绝不**允许 PAT 跨用户取数。明日方舟查询由 `ak_account_binding` 或 `ak_account_binding_custom` 校验令牌用户的绑定。
 3. **绝不**把明文写进日志、异常消息、监控标签、前端埋点。
 
 ## 10. 关键设计决策

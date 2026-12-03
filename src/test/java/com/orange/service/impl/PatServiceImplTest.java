@@ -568,8 +568,7 @@ class PatServiceImplTest {
         PatPrincipal principal = service.resolve("0123456789abcdef".repeat(4));
 
         assertThat(principal.isPrefixed()).isFalse();
-        assertThat(principal.getPayload()).isNotNull();
-        assertThat(principal.getPayload().isEmpty()).isTrue();
+        assertThat(principal.getPayload()).isNull();
     }
 
     @Test

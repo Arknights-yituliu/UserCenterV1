@@ -16,7 +16,7 @@
 curl -X POST https://<host>/user/pat \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer <会话token>' \
-  -d '{"name":"我的脚本","expires_in":2592000,"scope":"arknights-data.read","payload":{"game_uid":"12345678","game_name":"明日方舟"}}'
+  -d '{"name":"我的脚本","expires_in":2592000,"scope":"arknights-data.read","payload":{"game_uid":"12345678","game_name":"明日方舟","source":"skland"}}'
 # 响应 data.token 就是明文令牌，形如 tlc_pat_<64位hex>
 
 # 2. 随时可以回看（服务端保存明文，不怕丢）
@@ -44,12 +44,12 @@ curl https://<host>/pat/ak-accounts/operators -H 'Authorization: Bearer <PAT明�
 
 ### 2.2 两代令牌
 
-消费面同时接受两种形态，两者都是明文入库、明文比对。读取接口按**是否有前缀**选择目标账号，规则如下；上传接口的新旧令牌均按请求体指定目标，不受 payload 限制（见 7.5、7.6）：
+消费面同时接受两种形态，两者都是明文入库、明文比对。明日方舟读取按第 7.2 节选择目标，上传接口按请求体指定目标。
 
-| 代际 | 形态 | 来源 | 目标账号如何决定 |
+| 代际 | 形态 | 来源 | 终末地玩家数据读取 |
 | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 取 `payload.game_uid`，明日方舟按 `source` 选择森空岛账号或个人存档，终末地另取 `server_id`。读取时校验对应绑定 |
-| 旧令牌 | 纯 **64 位小写 hex**，无前缀 | 由存量自定义令牌迁移进 `tlc_pat` | 忽略 payload；明日方舟按「用户默认来源 → 最近变更」，终末地取当前用户已绑定角色中最近保存的玩家数据 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 按 `payload.game_uid` 和 `server_id` 读取已绑定角色 |
+| 旧令牌 | 纯 **64 位小写 hex**，无前缀 | 由存量自定义令牌迁移进 `tlc_pat` | 读取当前用户已绑定角色中最近保存的玩家数据 |
 
 > 旧令牌迁移时**原样保留明文**写入新表，不换形态、不重算任何值。已经发出去多年的凭证，调用方无需更换字符串，只需把请求打到 `/pat/**`。
 
@@ -97,7 +97,7 @@ Authorization: Bearer tlc_pat_0123456789abcdef...
 | code | 含义 | 本接口族中的典型触发点 |
 | --- | --- | --- |
 | `10001` | 参数错误 | `name` 空/超长、`expires_in` 非正或超上限、`payload` 字段类型不匹配（如传数组）或序列化后超 4KB、`client_id` 传了非保留值、`id`/`token` 为空 |
-| `10002` | 参数校验失败 | DTO 注解校验不通过（缺必填字段、长度超限）；新令牌 `payload.game_uid` 缺失或为空白；终末地角色/服务器格式非法或旧令牌无可用默认数据 |
+| `10002` | 参数校验失败 | 查询参数不成对或为空白，所选 payload 缺少可用的 `game_uid`，DTO 校验失败，或无可用的默认数据 |
 | `80001` | 未登录或登录已失效 | 消费面 PAT 缺失、格式不符、查不到或已过期；管理面会话/access_token 失效 |
 | `80008` | 无权限操作 | 消费面 scope 不足，或目标游戏账号不归属令牌用户 |
 | `90003` | 请求的权限范围未授权 | 签发时未提供任何权限，或 `scope` 包含不可自助签发的权限（含 `all`） |
@@ -138,9 +138,9 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | `server_id` | string / null | 终末地服务器 ID，也接受驼峰别名 `serverId`；读取时 trim，省略或空白按 `""` 精确定位，不自动选择其它服务器；明日方舟接口忽略此字段 |
 | `source` | string / null | 读取明日方舟干员时，精确等于 `skland` 表示森空岛账号。其他值或省略时读取本人个人存档，`game_uid` 填完整存档 UID |
 
-四个字段都**允许全空或部分为空**：不传 payload、传 `{}`、或只填其中任意几个都合法。`game_name` / `source` / `server_id` 单独存在时 `payload` 不算空，会正常落库与回显，但新令牌调用读取接口时仍会因缺 `game_uid` 返回 `10002`；上传接口不要求 payload。后续新增字段不需要迁移存量数据，缺字段的历史行自动为 `null`。
+签发时可以省略 payload 或传 `{}`，两者均存为 SQL `NULL`。单独填写 `game_name`、`source` 或 `server_id` 时仍会保存 payload。读取接口选用该 payload 时，需要填写有效的 `game_uid`。
 
-`payload.game_uid` 的取值规则（读取接口强制）：字段声明为 `String`，JSON 里写成整数会被 Jackson 转成十进制字符串；取值时 trim，空白、缺失一律返回 `10002`。布尔/浮点标量也会被 Jackson 强转成字符串（不再由取值层拒绝，最终由绑定校验挡下），对象/数组则在请求体绑定阶段报 `10001`。**新令牌读取时必须提供 `game_uid`**，否则读取干员或终末地玩家数据时返回 `10002`。签发后没有修改接口，改读取账号或服务器只能撤销后重新签发；上传目标始终由上传请求体指定。
+读取接口使用 payload 时会对 `game_uid` 去掉首尾空白，缺失或为空白返回 `10002`。字段类型为 `String`，Jackson 会把整数、布尔值和浮点数转换成字符串，随后由业务服务校验格式及归属。对象或数组在请求绑定阶段返回 `10001`。已签发令牌的 payload 需通过撤销并重签更换，明日方舟干员读取也可通过查询参数为本次请求选择目标。
 
 请求示例：
 
@@ -277,25 +277,27 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 ### 7.1 `GET /pat/ak-accounts/operators`
 
 - 鉴权：PAT 明文 + `arknights-data.read` scope；上级 `gama-data.read` 与元范围 `all` 可覆盖。
-- 请求参数：**无**。控制器方法不声明任何参数，账号完全由 PAT 决定；多传的 `akUid` 等查询参数由框架忽略，不参与取数，也不会报错。**不要依赖请求参数指定账号**，请以签发时写入的 `payload.game_uid` 为准。
+- 查询参数 `akUid` 和 `source` 可一起省略。显式查询时，两者均须非空，取值来自账号列表 `GET /pat/ak-accounts`。
 - 响应：`Result<OperatorListVO>`，与 `GET /oauth2/ak-accounts/operators` **逐字段一致**，共用同一取数服务；`Cache-Control: private, no-cache`（只允许私人缓存且每次回源校验）。
 
 ### 7.2 明日方舟目标账号如何决定
 
-| 令牌 | 行为 |
+| 优先级 | 目标选择 |
 | --- | --- |
-| 新令牌，`payload.source` 精确等于 `skland` | 用 `payload.game_uid` 读取本人已绑定的森空岛账号，未绑定返回 `80008` |
-| 新令牌，`payload.source` 为其他值或省略 | 用 `payload.game_uid` 读取本人指定的个人存档，按完整存档 UID 和归属匹配 |
-| 旧令牌（无前缀 64 位 hex） | 按「用户默认来源 → 最近变更」取数 |
+| 1. 同时传入 `akUid` 和 `source` | 按参数读取。森空岛传游戏 UID 和 `skland`，个人存档传完整存档 UID 和账号列表返回的来源。 |
+| 2. 两个参数都省略且 `tlc_pat.payload` 有值 | 按 `payload.game_uid` 读取。`payload.source` 精确等于 `skland` 时读取森空岛账号，其他值或省略时读取个人存档。 |
+| 3. 两个参数都省略且 `tlc_pat.payload` 为 SQL `NULL` | 读取用户默认来源。未设置或默认来源已失效时，读取最近变更的来源。 |
 
-签发明日方舟读取 PAT 时可填写 `scope=arknights-data.read`。读取森空岛的示例为 `{"game_uid":"12345678","source":"skland"}`，读取个人存档的示例为 `{"game_uid":"12345_1","source":"third_party"}`。原先省略 `source` 或填渠道值来读取森空岛的带前缀 PAT，需要用 `source=skland` 重新签发。
+只传一个参数、任一参数为空白，或选中的 payload 缺少有效的 `game_uid`，返回 `10002`。选中的目标查询失败时直接返回业务错误。所有分支都按 PAT 所属用户校验归属。显式参数允许选择该用户的其他已绑定数据来源。
+
+森空岛显式查询示例为 `GET /pat/ak-accounts/operators?akUid=12345678&source=skland`。相应的 payload 示例为 `{"game_uid":"12345678","source":"skland"}`。
 
 ### 7.3 明日方舟与 OAuth 版的差异速查
 
 | 维度 | `GET /oauth2/ak-accounts/operators` | `GET /pat/ak-accounts/operators` |
 | --- | --- | --- |
 | 凭证 | access_token（Redis，默认 2 小时） | PAT（库内明文，签发时定有效期） |
-| 目标账号 | 必填查询参数 `akUid` 和 `source` | 令牌自身决定，接口不声明查询参数（多余参数被忽略） |
+| 目标账号 | 必填查询参数 `akUid` 和 `source` | 显式参数优先，其次是 payload，最后是默认来源 |
 | 响应结构 | `OperatorListVO` | 完全一致 |
 | 缓存头 | `private, no-cache` | 完全一致 |
 
@@ -331,7 +333,7 @@ curl https://<host>/pat/ef-accounts/player-data \
   -H 'Authorization: Bearer <PAT明文>'
 ```
 
-`game_name` 与 `source` 仍为展示信息，游戏读取权限由 scope 决定。本接口仅读取已保存的玩家数据；PAT 数据上传见 7.6，角色列表与寻访记录接口见 `docs/oauth/OAuth终末地数据接口文档.md`。
+`game_name` 与 `source` 仍为展示信息，游戏读取权限由 scope 决定。PAT 数据上传见 7.6，角色列表见 7.7。
 
 ### 7.5 `POST /pat/ak-accounts/operators/save`（上传明日方舟干员数据）
 
@@ -422,6 +424,17 @@ Authorization: Bearer <PAT明文>
 ```
 
 凭证缺失、无效或已过期返回 `80001`，权限不足返回 `80008`。Bean Validation 字段校验失败返回 HTTP 400、`10002`；服务层发现非法角色/服务器、非对象或过大的玩家数据返回 `10002`。上传过频返回 `30006`，限流设施不可用返回 `40003`。
+
+### 7.7 账号和角色列表
+
+下表各接口与对应的 OAuth 接口使用相同的请求参数、响应和业务校验。将路径首段 `/oauth2` 改为 `/pat`，并使用 `Authorization: Bearer <PAT明文>`。用户身份取自 PAT，数据归属由对应业务服务校验。
+
+| 方法 | 路径 | 必需 scope | 请求参数 |
+| --- | --- | --- | --- |
+| GET | `/pat/ak-accounts` | `arknights-data.read` | 无，列出已绑定账号和个人存档 |
+| GET | `/pat/ef-accounts` | `endfield-data.read` | 无，列出已绑定角色 |
+
+`gama-data.read` 覆盖两款游戏的读取权限。字段、示例与错误码见 [OAuth 游戏数据接口文档](../oauth/OAuth游戏数据接口文档.md)和 [OAuth 终末地数据接口文档](../oauth/OAuth终末地数据接口文档.md)。
 
 ## 8. 已迁移旧令牌的消费
 

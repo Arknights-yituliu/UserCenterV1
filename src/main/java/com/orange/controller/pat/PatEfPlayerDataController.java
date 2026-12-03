@@ -6,6 +6,7 @@ import com.orange.common.enums.OAuthScope;
 import com.orange.common.util.PatPayloadUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
+import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
 import com.orange.service.EfPlayerDataService;
@@ -20,6 +21,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * PAT 终末地玩家数据接口。
@@ -44,6 +47,13 @@ public class PatEfPlayerDataController {
 
     public PatEfPlayerDataController(EfPlayerDataService efPlayerDataService) {
         this.efPlayerDataService = efPlayerDataService;
+    }
+
+    @Operation(summary = "查询已绑定的终末地角色列表（PAT）")
+    @GetMapping
+    public Result<List<EfAccountVO>> listAccounts() {
+        UserContext.requireScope(OAuthScope.EF_DATA_READ);
+        return Result.success(efPlayerDataService.listBoundAccounts(UserContext.requireUid()));
     }
 
     /**

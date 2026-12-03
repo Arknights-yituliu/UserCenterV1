@@ -230,9 +230,11 @@
 
 > 本组是 PAT 的**消费面**：PAT 在此作为请求凭证，由 `PatAuthInterceptor` 独立校验，不经过 `OAuthAuthInterceptor`。凭证无效、格式不符或已过期统一返回 `80001`；scope 不足或账号不归属返回 `80008`；payload 非法返回 `10002`。
 
+明日方舟账号列表和终末地角色列表也可以使用 `/pat` 路径和 PAT 凭证。详见 [PAT 接口文档第 7.7 节](pat/PAT接口文档.md#77-账号和角色列表)。
+
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 读取 PAT 对应用户的游戏账号干员全量数据，**目标账号不接受请求参数**：带 `tlc_pat_` 前缀的新令牌取 `payload.game_uid` 并强制核对绑定关系；无前缀的迁移旧令牌没有 payload，按「用户默认来源 → 最近变更」取数。接口不声明任何查询参数，多传的参数由框架忽略、不参与取数。响应 `Cache-Control: private, no-cache`，结构与 `/oauth2/ak-accounts/operators` 一致。带前缀的 PAT 在 `payload.source` 精确等于 `skland` 时读取森空岛账号，其他值或省略时读取本人存档。 |
+| `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 目标按显式 `akUid` 和 `source`、PAT payload、默认来源的顺序选择。两个查询参数须一起传入或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
 | `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `arknights-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
 | `/pat/ef-accounts/player-data` | GET | 是 | PAT + `endfield-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 读取终末地玩家数据，新令牌按 `payload.game_uid`（roleId）+ `payload.server_id`（省略按空串）精确校验当前用户角色绑定；旧令牌读取当前用户已绑定角色中最近保存的数据。无查询参数，不能覆盖目标角色、服务器或用户。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
 | `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `endfield-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。目标角色与服务器取自请求体 `roleId + serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |

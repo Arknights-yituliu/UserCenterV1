@@ -28,7 +28,7 @@ public class PatPrincipal {
     /** 签发时的权限快照（英文逗号分隔） */
     private final String scope;
 
-    /** 自定义 payload，解析失败或未配置时为空对象（不为 null） */
+    /** 自定义 payload，未配置时为 null，已配置但无有效字段时为空对象。 */
     private final PatPayload payload;
 
     /** 明文是否带 {@code tlc_pat_} 前缀：false 表示迁移进来的旧令牌 */
@@ -40,7 +40,7 @@ public class PatPrincipal {
      * @param uid      所属用户
      * @param clientId 客户端标识
      * @param scope    权限快照
-     * @param payload  自定义 payload，未配置时传空对象
+     * @param payload  自定义 payload，未配置时传 null
      * @param prefixed 明文是否带 {@code tlc_pat_} 前缀
      */
     public PatPrincipal(Long uid, String clientId, String scope, PatPayload payload,
@@ -71,8 +71,7 @@ public class PatPrincipal {
     /**
      * 明文是否带 {@code tlc_pat_} 前缀
      *
-     * <p>消费端据此区分两代令牌：带前缀的新令牌按 payload 约定取账号，
-     * 无前缀的旧令牌沿用「未指定账号」语义（明日方舟默认来源、终末地最新玩家数据）。</p>
+     * <p>终末地玩家数据接口据此判断使用 payload 指定角色还是读取最新玩家数据。</p>
      *
      * @return true=新令牌；false=迁移进来的旧令牌
      */
