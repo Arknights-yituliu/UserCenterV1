@@ -65,9 +65,7 @@ public class PatAuthInterceptor implements HandlerInterceptor {
             throw new BusinessException(ResultCode.NOT_LOGIN);
         }
 
-        UserContext.setUid(principal.getUid());
-        UserContext.setClientId(principal.getClientId());
-        UserContext.setScope(principal.getScope());
+        UserContext.set(principal.getUid(), principal.getClientId(), principal.getScope());
         PatContext.set(principal);
         return true;
     }

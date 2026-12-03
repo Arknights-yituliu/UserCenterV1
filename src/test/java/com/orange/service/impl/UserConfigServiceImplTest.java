@@ -51,7 +51,7 @@ class UserConfigServiceImplTest {
     void setUp() {
         service = new UserConfigServiceImpl(
                 userConfigMapper, quotaMapper, auditLogMapper, new ObjectMapper());
-        UserContext.setClientId(CLIENT_ID);
+        UserContext.set(null, CLIENT_ID, null);
     }
 
     @AfterEach

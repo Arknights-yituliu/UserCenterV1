@@ -50,7 +50,7 @@ class AccountDeletionServiceImplTest {
     @Test
     void archivesBeforeDeletingAndOnlyKicksSessions() {
         existingUser();
-        UserContext.setClientId("web-app");
+        UserContext.set(null, "web-app", null);
         when(mapper.archiveUser(9L, "session", "web-app")).thenReturn(1);
         when(userMapper.deleteById(9L)).thenReturn(1);
         service.deleteAccount(9L, "123456");
@@ -69,7 +69,7 @@ class AccountDeletionServiceImplTest {
     @Test
     void refreshTokenDeterminesUserAndAuditClient() {
         existingUser();
-        UserContext.setClientId("cannot-override-refresh-client");
+        UserContext.set(null, "cannot-override-refresh-client", null);
         when(oauth.resolveRefreshToken("refresh"))
                 .thenReturn(new OAuthTokenService.RefreshTokenPrincipal(9L, "oauth-app", "user.read", "family"));
         when(mapper.archiveUser(9L, "oauth_refresh", "oauth-app")).thenReturn(1);
@@ -144,7 +144,7 @@ class AccountDeletionServiceImplTest {
         UserInfo user = new UserInfo();
         user.setEmail("bound@example.com");
         when(userMapper.selectById(9L)).thenReturn(user);
-        UserContext.setClientId("web-app");
+        UserContext.set(null, "web-app", null);
         service.sendDeletionCode(9L, "127.0.0.1");
         verify(emailCodes).sendAccountDeletionCode(9L, "bound@example.com", "web-app", "127.0.0.1");
         when(oauth.resolveRefreshToken("refresh"))

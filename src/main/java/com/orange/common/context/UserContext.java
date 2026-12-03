@@ -11,30 +11,30 @@ import com.orange.common.enums.ResultCode;
  * {@link #getUid()} 获取当前用户，通过 {@link #getClientId()} 获取来源客户端标识，
  * 通过 {@link #getScope()} 获取授权范围。</p>
  *
- * <p>本类只放三个认证面共有的身份字段。PAT 独有的令牌属性（payload、令牌前缀、以后的
- * 扩展字段）由 {@link PatContext} 持有，不要加到这里——每加一个字段就多一个需要清理的
- * ThreadLocal，漏清一个就是线程复用串号。</p>
+ * <p>三个认证面共用的身份字段封装为一个对象，统一写入和清理。
+ * PAT 独有的令牌属性（如 payload 和令牌前缀）由 {@link PatContext} 持有。</p>
  *
  * @author UserCenter
  */
 public final class UserContext {
 
-    private static final ThreadLocal<Long> UID_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<Identity> HOLDER = new ThreadLocal<>();
 
-    private static final ThreadLocal<String> CLIENT_ID_HOLDER = new ThreadLocal<>();
-
-    private static final ThreadLocal<String> SCOPE_HOLDER = new ThreadLocal<>();
+    private record Identity(Long uid, String clientId, String scope) {
+    }
 
     private UserContext() {
     }
 
     /**
-     * 写入当前用户 uid
+     * 写入当前请求的完整身份
      *
-     * @param uid 用户 uid
+     * @param uid      用户 uid
+     * @param clientId 来源客户端 id（对应 oauth_client.client_id）
+     * @param scope    OAuth 或 PAT 授权范围（逗号分隔），用户会话传 null
      */
-    public static void setUid(Long uid) {
-        UID_HOLDER.set(uid);
+    public static void set(Long uid, String clientId, String scope) {
+        HOLDER.set(new Identity(uid, clientId, scope));
     }
 
     /**
@@ -43,16 +43,8 @@ public final class UserContext {
      * @return 用户 uid
      */
     public static Long getUid() {
-        return UID_HOLDER.get();
-    }
-
-    /**
-     * 写入来源客户端标识
-     *
-     * @param clientId 来源客户端 id（对应 oauth_client.client_id）
-     */
-    public static void setClientId(String clientId) {
-        CLIENT_ID_HOLDER.set(clientId);
+        Identity identity = HOLDER.get();
+        return identity == null ? null : identity.uid();
     }
 
     /**
@@ -61,29 +53,22 @@ public final class UserContext {
      * @return 来源客户端 id，缺失时返回 null
      */
     public static String getClientId() {
-        return CLIENT_ID_HOLDER.get();
+        Identity identity = HOLDER.get();
+        return identity == null ? null : identity.clientId();
     }
 
     /**
-     * 写入 OAuth 授权范围
+     * 获取 OAuth 或 PAT 授权范围
      *
-     * @param scope 授权范围（逗号分隔），用户会话场景为空
-     */
-    public static void setScope(String scope) {
-        SCOPE_HOLDER.set(scope);
-    }
-
-    /**
-     * 获取 OAuth 授权范围
-     *
-     * @return 授权范围，非 OAuth 场景返回 null
+     * @return 授权范围，缺失时返回 null
      */
     public static String getScope() {
-        return SCOPE_HOLDER.get();
+        Identity identity = HOLDER.get();
+        return identity == null ? null : identity.scope();
     }
 
     /**
-     * 校验当前 OAuth 令牌已获得指定 scope。
+     * 校验当前 OAuth 或 PAT 令牌已获得指定 scope。
      *
      * <p>令牌 scope 含元范围 {@link OAuthScope#ALL}（由管理员手工写库授予的机密客户端）时，
      * 视为已获得全部范围，直接放行。粗粒度范围可以覆盖其细粒度子范围（例如
@@ -93,7 +78,7 @@ public final class UserContext {
      * @param required 所需授权范围
      */
     public static void requireScope(OAuthScope required) {
-        String currentScope = SCOPE_HOLDER.get();
+        String currentScope = getScope();
         if (currentScope == null || currentScope.isBlank()) {
             throw new BusinessException(ResultCode.FORBIDDEN, "缺少授权范围: " + required.getCode());
         }
@@ -111,7 +96,7 @@ public final class UserContext {
      * @return 用户 uid
      */
     public static Long requireUid() {
-        Long uid = UID_HOLDER.get();
+        Long uid = getUid();
         if (uid == null) {
             throw new BusinessException(ResultCode.NOT_LOGIN);
         }
@@ -124,8 +109,6 @@ public final class UserContext {
      * <p>PAT 侧另有 {@link PatContext}，由 {@code PatAuthInterceptor} 在同一处清理。</p>
      */
     public static void clear() {
-        UID_HOLDER.remove();
-        CLIENT_ID_HOLDER.remove();
-        SCOPE_HOLDER.remove();
+        HOLDER.remove();
     }
 }

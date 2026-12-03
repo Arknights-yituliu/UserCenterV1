@@ -32,11 +32,19 @@ class UserAuthInterceptorTest {
         UserAuthInterceptor interceptor = new UserAuthInterceptor(redis, new ObjectMapper());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(header, "existing-session");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        Object handler = new Object();
+        UserContext.set(8L, "oauth-client", "user.read");
 
-        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
+        assertTrue(interceptor.preHandle(request, response, handler));
         assertEquals(9L, UserContext.getUid());
         assertEquals("original-client", UserContext.getClientId());
+        assertNull(UserContext.getScope());
         verify(values).get("tcl:token:existing-session");
+
+        interceptor.afterCompletion(request, response, handler, null);
+        assertNull(UserContext.getUid());
+        assertNull(UserContext.getClientId());
     }
 
     @Test

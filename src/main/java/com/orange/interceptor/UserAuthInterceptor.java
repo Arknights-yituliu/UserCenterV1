@@ -72,8 +72,7 @@ public class UserAuthInterceptor implements HandlerInterceptor {
             if (session == null || session.getUid() == null) {
                 throw new BusinessException(ResultCode.NOT_LOGIN);
             }
-            UserContext.setUid(session.getUid());
-            UserContext.setClientId(session.getClientId());
+            UserContext.set(session.getUid(), session.getClientId(), null);
             return true;
         } catch (IOException e) {
             throw new BusinessException(ResultCode.NOT_LOGIN);

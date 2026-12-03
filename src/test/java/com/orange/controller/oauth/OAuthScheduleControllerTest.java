@@ -30,8 +30,7 @@ class OAuthScheduleControllerTest {
     void scheduleSaveRequiresConfigWriteScope() {
         UserScheduleService scheduleService = mock(UserScheduleService.class);
         OAuthScheduleController controller = new OAuthScheduleController(scheduleService);
-        UserContext.setUid(7L);
-        UserContext.setScope("config.write");
+        UserContext.set(7L, null, "config.write");
         when(scheduleService.saveSchedule(eq(7L), any(UserScheduleSaveRequest.class))).thenReturn(123L);
 
         assertDoesNotThrow(() -> controller.save(new UserScheduleSaveRequest()));
@@ -43,8 +42,7 @@ class OAuthScheduleControllerTest {
     void scheduleDeleteRejectsTokenWithoutConfigWriteScope() {
         UserScheduleService scheduleService = mock(UserScheduleService.class);
         OAuthScheduleController controller = new OAuthScheduleController(scheduleService);
-        UserContext.setUid(7L);
-        UserContext.setScope("gama-data.read");
+        UserContext.set(7L, null, "gama-data.read");
         UserScheduleDeleteRequest request = new UserScheduleDeleteRequest();
         request.setId(123L);
 

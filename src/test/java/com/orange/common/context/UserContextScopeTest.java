@@ -19,14 +19,14 @@ class UserContextScopeTest {
 
     @Test
     void requireScopeAllowsExactGrantedScope() {
-        UserContext.setScope("user.read,config.read");
+        UserContext.set(null, null, "user.read,config.read");
 
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.CONFIG_READ));
     }
 
     @Test
     void requireScopeRejectsMissingScope() {
-        UserContext.setScope("user.read");
+        UserContext.set(null, null, "user.read");
 
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> UserContext.requireScope(OAuthScope.CONFIG_WRITE));
@@ -37,7 +37,7 @@ class UserContextScopeTest {
     @Test
     void requireScopeAllowsEverythingWhenAllGranted() {
         // 元范围 all 视为已获得全部范围
-        UserContext.setScope(OAuthScope.ALL.getCode());
+        UserContext.set(null, null, OAuthScope.ALL.getCode());
 
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.CONFIG_WRITE));
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE));
@@ -46,7 +46,7 @@ class UserContextScopeTest {
     @Test
     void requireScopeAllowsChildScopeWhenParentGranted() {
         // 上级范围 gama-data.read 覆盖两个游戏的读取范围
-        UserContext.setScope("gama-data.read");
+        UserContext.set(null, null, "gama-data.read");
 
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.AK_DATA_READ));
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.EF_DATA_READ));
@@ -59,7 +59,7 @@ class UserContextScopeTest {
     @Test
     void requireScopeRejectsOtherGameAndParentWhenChildGranted() {
         // 只持有明日方舟范围时，不能访问终末地，也不能反向获得上级范围
-        UserContext.setScope("arknights-data.read");
+        UserContext.set(null, null, "arknights-data.read");
 
         assertDoesNotThrow(() -> UserContext.requireScope(OAuthScope.AK_DATA_READ));
         assertThrows(BusinessException.class, () -> UserContext.requireScope(OAuthScope.EF_DATA_READ));

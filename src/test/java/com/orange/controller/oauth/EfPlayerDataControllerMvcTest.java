@@ -36,8 +36,7 @@ class EfPlayerDataControllerMvcTest {
         service = mock(EfPlayerDataService.class);
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new EfPlayerDataController(service), new OAuthEfPlayerDataController(service)).build();
-        UserContext.setUid(1001L);
-        UserContext.setScope("endfield-data.read");
+        UserContext.set(1001L, null, "endfield-data.read");
     }
 
     @AfterEach
@@ -74,7 +73,7 @@ class EfPlayerDataControllerMvcTest {
 
     @Test
     void defaultOauthReadStillRequiresEndfieldReadScope() {
-        UserContext.setScope("arknights-data.read");
+        UserContext.set(1001L, null, "arknights-data.read");
 
         assertThatThrownBy(() -> new OAuthEfPlayerDataController(service).getPlayerData(null, null))
                 .isInstanceOf(BusinessException.class)

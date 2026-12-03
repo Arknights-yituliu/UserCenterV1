@@ -174,7 +174,7 @@ class AccountDeletionMvcTest {
     @Test
     void stalePatCannotAccessDeletedAccountsResources() throws Exception {
         when(context.getBean(PatAuthInterceptor.class).preHandle(any(), any(), any())).thenAnswer(invocation -> {
-            UserContext.setUid(9L);
+            UserContext.set(9L, null, null);
             return true;
         });
         when(users.selectById(9L)).thenReturn(null);
