@@ -83,6 +83,30 @@ class RedisOAuthTokenStoreIntegrationTest {
     }
 
     @Test
+    void consentConsumptionChecksSnapshotAndHasOneWinner() throws Exception {
+        String pendingId = "it-consent-" + UUID.randomUUID();
+        String consentKey = RedisKeyUtil.oauthConsent(pendingId);
+        String usedKey = RedisKeyUtil.oauthConsentUsed(pendingId);
+        String json = "{\"clientId\":\"client-1\",\"uid\":9}";
+        keysToDelete.add(consentKey);
+        keysToDelete.add(usedKey);
+        redisTemplate.opsForValue().set(consentKey, json, 60L, TimeUnit.SECONDS);
+
+        assertFalse(tokenStore.consumeConsent(pendingId, "stale-snapshot", 60L));
+        assertEquals(json, redisTemplate.opsForValue().get(consentKey));
+        assertNull(redisTemplate.opsForValue().get(usedKey));
+
+        redisTemplate.opsForValue().set(usedKey, "1", 60L, TimeUnit.SECONDS);
+        assertFalse(tokenStore.consumeConsent(pendingId, json, 60L));
+        assertEquals(json, redisTemplate.opsForValue().get(consentKey));
+        redisTemplate.delete(usedKey);
+
+        assertEquals(1, runConcurrently(20, () -> tokenStore.consumeConsent(pendingId, json, 60L)));
+        assertNull(redisTemplate.opsForValue().get(consentKey));
+        assertEquals("1", redisTemplate.opsForValue().get(usedKey));
+    }
+
+    @Test
     void twentyConcurrentRefreshesAllIssueAccessAndKeepRefreshToken() throws Exception {
         String suffix = UUID.randomUUID().toString();
         String oldRefresh = "it-old-refresh-" + suffix;

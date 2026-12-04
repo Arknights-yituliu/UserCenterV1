@@ -24,7 +24,7 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
     private static final String REFRESH_MEMBER_PREFIX = "refresh:";
 
     private final StringRedisTemplate redisTemplate;
-    private final DefaultRedisScript<Long> consumeAuthorizationCodeScript;
+    private final DefaultRedisScript<Long> consumeOnceScript;
     private final DefaultRedisScript<Long> issueAccessFromRefreshScript;
     private final DefaultRedisScript<Long> rotateRefreshScript;
     private final DefaultRedisScript<List> issueMigratedTokenScript;
@@ -35,7 +35,7 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
      */
     public RedisOAuthTokenStore(StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
-        this.consumeAuthorizationCodeScript = loadScript("scripts/oauth-code-consume.lua");
+        this.consumeOnceScript = loadScript("scripts/oauth-code-consume.lua");
         this.issueAccessFromRefreshScript = loadScript("scripts/oauth-refresh-issue.lua");
         this.rotateRefreshScript = loadScript("scripts/oauth-refresh-rotate.lua");
         this.issueMigratedTokenScript = loadMultiValueScript("scripts/oauth-migrate-issue.lua");
@@ -53,10 +53,18 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
 
     @Override
     public boolean consumeAuthorizationCode(String code, String expectedJson, long usedTtlSeconds) {
-        List<String> keys = Arrays.asList(
-                RedisKeyUtil.oauthCode(code),
-                RedisKeyUtil.oauthCodeUsed(code));
-        Long result = redisTemplate.execute(consumeAuthorizationCodeScript, keys,
+        return consumeOnce(RedisKeyUtil.oauthCode(code), RedisKeyUtil.oauthCodeUsed(code),
+                expectedJson, usedTtlSeconds);
+    }
+
+    @Override
+    public boolean consumeConsent(String pendingId, String expectedJson, long usedTtlSeconds) {
+        return consumeOnce(RedisKeyUtil.oauthConsent(pendingId), RedisKeyUtil.oauthConsentUsed(pendingId),
+                expectedJson, usedTtlSeconds);
+    }
+
+    private boolean consumeOnce(String key, String usedKey, String expectedJson, long usedTtlSeconds) {
+        Long result = redisTemplate.execute(consumeOnceScript, List.of(key, usedKey),
                 expectedJson, Long.toString(usedTtlSeconds));
         return Long.valueOf(1L).equals(result);
     }

@@ -74,7 +74,7 @@ public interface OAuthTokenService {
      *
      * @param pendingId 确认单 ID
      * @param approve   是否同意授权
-     * @param scopes    用户在确认页最终确定的权限集合（可空：沿用确认单里的申请范围）；
+     * @param scopes    用户在确认页最终确定的权限集合（可空：沿用确认页初始勾选）；
      *                  非空时须为系统可授予的权限（不受应用登记范围限制），
      *                  覆盖写入用户自定义授权范围表并按该集合签发授权码
      * @param request   HTTP 请求（解析登录会话）

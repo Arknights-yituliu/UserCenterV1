@@ -318,17 +318,22 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     @Override
     public String createAuthorizationCode(String clientId, String redirectUri, String scope,
                                           String codeChallenge, String codeChallengeMethod, Long uid) {
-        // 1. 校验客户端状态（存在、启用、管理员审核通过）
-        OAuthClient client = requireEnabledClient(clientId);
-        // 2. 客户端必须显式登记 authorization_code；数据库字段不能再只是展示信息。
-        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
-        // 3. 校验回调地址白名单（精确匹配，防开放重定向）
-        checkRedirectUri(client, redirectUri);
-        // 4. 归一化并校验 scope（空则按客户端全部范围），再与用户自定义范围取交集
+        OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
         String finalScope = resolveGrantScope(client, scope, uid);
-        // 5. PKCE 预校验：携带 challenge 时必须为 S256；公共客户端始终必须带 challenge。
         validatePkce(client, codeChallenge, codeChallengeMethod);
-        // 6. 生成一次性授权码并存储（值绑定 client/uid/scope/redirectUri/PKCE challenge）
+        return storeAuthorizationCode(clientId, redirectUri, finalScope, codeChallenge, uid);
+    }
+
+    private OAuthClient requireAuthorizationCodeClient(String clientId, String redirectUri) {
+        OAuthClient client = requireEnabledClient(clientId);
+        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
+        checkRedirectUri(client, redirectUri);
+        return client;
+    }
+
+    /** 保存已完成客户端、权限和 PKCE 校验的一次性授权码。 */
+    private String storeAuthorizationCode(String clientId, String redirectUri, String finalScope,
+                                          String codeChallenge, Long uid) {
         String code = OAuthUtil.generateToken();
         Map<String, Object> record = new HashMap<>();
         record.put("clientId", clientId);
@@ -361,23 +366,18 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     @Override
     public String buildConsentRedirectUrl(String clientId, String redirectUri, String scope,
                                           String state, String codeChallenge, String codeChallengeMethod, Long uid) {
-        // 1. 前置校验客户端状态
-        OAuthClient client = requireEnabledClient(clientId);
-        // 2. 确认客户端具备授权码能力；确认单不能成为绕过 grant type 的入口。
-        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
-        // 3. 预校验回调地址/scope/PKCE，无效请求直接拒绝，不进入确认页
-        checkRedirectUri(client, redirectUri);
-        // 申请范围同样受用户自定义范围约束：确认页默认勾选的就是用户此前选定的范围
-        String finalScope = resolveGrantScope(client, scope, uid);
+        OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
+        String requestedScope = normalizeScope(client, scope);
+        String defaultScope = normalizeScope(client, null);
+        String initialScope = applyCustomGrantScope(client.getId(), uid, defaultScope);
         validatePkce(client, codeChallenge, codeChallengeMethod);
-        // 4. 生成一次性确认单 ID，把待确认参数存入 Redis（TTL=确认单有效期）
-        //    确认单只保存服务端校验后的最终参数，确认页/{confirm} 接口不接收任何授权参数回传
         String pendingId = OAuthUtil.generateToken();
         Map<String, Object> record = new HashMap<>();
         record.put("uid", uid);
         record.put("clientId", client.getId());
         record.put("redirectUri", redirectUri);
-        record.put("scope", finalScope);
+        record.put("requestedScope", requestedScope);
+        record.put("scope", initialScope);
         // state / PKCE 字段统一用空串占位，避免反序列化时出现 null 分支
         record.put("state", state == null ? "" : state);
         record.put("codeChallenge", codeChallenge == null ? "" : codeChallenge);
@@ -421,7 +421,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         vo.setClientId(client.getId());
         vo.setClientName(client.getClientName());
         vo.setRedirectUri((String) record.get("redirectUri"));
-        // 本次将授予的范围（已按用户自定义范围收敛，见 resolveGrantScope）
+        // 确认页初始勾选的范围。用户沿用时，签发前核对该范围仍然有效。
         vo.setScopes(toScopeItems(splitScopes((String) record.get("scope"))));
         // 用户在确认页可查看并调整的授权范围：
         // grantedScopes 只取用户自定义表（从未自定义过则为空，此时前端以 scopes 作为默认勾选），
@@ -434,56 +434,72 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     /**
      * 处理授权确认页的“同意 / 拒绝”提交。
      *
-     * <p>确认单为一次性凭证：先用 setIfAbsent 抢占 used 标记，保证并发/重复提交只有一个请求生效；
-     * 同意则签发授权码回跳，拒绝则按 OAuth 规范以 error=access_denied 回跳，两种结果都带上 state。</p>
+     * <p>校验确认人及授权参数后原子消费确认单。只有消费成功的请求可以保存权限和签发授权码。
+     * 拒绝时以 error=access_denied 回跳，两种结果都带上 state。</p>
      *
      * @param pendingId 确认单 ID
      * @param approve   true=同意授权，false=拒绝授权
-     * @param scopes    用户在确认页最终确定的权限集合（可空：沿用确认单里的申请范围）；
-     *                  非空时须为系统可授予的权限，覆盖写入用户自定义范围表后按该集合签发
+     * @param scopes    用户在确认页最终确定的权限集合。省略时沿用初始勾选，调整后保存用户自定义范围
      * @param request   HTTP 请求（校验确认人身份）
      * @return 客户端回调地址（携带 code 或 error，必要时带 state）
      */
     @Override
     public String confirmAuthorization(String pendingId, boolean approve, List<String> scopes, HttpServletRequest request) {
-        // 1. 一次性占用确认单：并发/重复提交只有第一次能进入
-        Boolean first = stringRedisTemplate.opsForValue().setIfAbsent(
-                RedisKeyUtil.oauthConsentUsed(pendingId), "1", oauthProperties.getConsentTtlSeconds(), TimeUnit.SECONDS);
-        if (!Boolean.TRUE.equals(first)) {
+        String rawRecord = stringRedisTemplate.opsForValue().get(RedisKeyUtil.oauthConsent(pendingId));
+        if (rawRecord == null) {
             throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
         }
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthConsent(pendingId));
-        if (record == null) {
-            throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
-        }
-        // 2. 校验确认人必须是发起授权的用户本人
+        Map<String, Object> record = readJsonMapValue(rawRecord);
         Long uid = resolveLoginUid(request);
         if (uid == null || !uid.equals(((Number) record.get("uid")).longValue())) {
             throw new BusinessException(ResultCode.NOT_LOGIN, "请以发起授权的账号确认");
         }
-        // 3. 消费确认单（配合 used 标记双保险防重放）
-        stringRedisTemplate.delete(RedisKeyUtil.oauthConsent(pendingId));
+
+        String clientId = (String) record.get("clientId");
         String redirectUri = (String) record.get("redirectUri");
+        String codeChallenge = (String) record.get("codeChallenge");
+        Set<String> selectedScopes = null;
+        String grantedScope = null;
+        if (approve) {
+            OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
+            String requestedScope = stringValue(record.get("requestedScope"));
+            normalizeScope(client, requestedScope);
+            validatePkce(client, codeChallenge, (String) record.get("codeChallengeMethod"));
+            String initialScope = stringValue(record.get("scope"));
+            Set<String> initialScopes = splitScopes(initialScope);
+            if (scopes != null) {
+                selectedScopes = normalizeRequestedScopes(scopes);
+                requireSelectableScopes(selectedScopes);
+                if (selectedScopes.equals(initialScopes)) {
+                    selectedScopes = null;
+                }
+            }
+            if (selectedScopes == null) {
+                String defaultScope = requestedScope == null ? null : normalizeScope(client, null);
+                grantedScope = applyCustomGrantScope(clientId, uid, defaultScope);
+                if (grantedScope == null) {
+                    // 旧确认单只有展示范围。没有当前自定义权限时，重新校验该范围。
+                    grantedScope = normalizeScope(client, initialScope);
+                }
+                if (!initialScopes.equals(splitScopes(grantedScope))) {
+                    throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
+                }
+            } else {
+                grantedScope = String.join(",", selectedScopes);
+            }
+        }
+        if (!oauthTokenStore.consumeConsent(pendingId, rawRecord, oauthProperties.getConsentTtlSeconds())) {
+            throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
+        }
+
         String state = (String) record.get("state");
         StringBuilder target = new StringBuilder(redirectUri)
                 .append(redirectUri.contains("?") ? "&" : "?");
         if (approve) {
-            String clientId = (String) record.get("clientId");
-            // 4a. 用户在确认页可调整最终权限（追加或通过不勾选取消）：
-            //     非空时校验后覆盖写入自定义范围表，并按调整结果签发；为 null 时沿用确认单里的申请范围。
-            String grantedScope = (String) record.get("scope");
-            if (scopes != null) {
-                // 先校验客户端仍可用，避免权限已落库后才发现客户端被停用/封禁
-                requireEnabledClient(clientId);
-                Set<String> requested = normalizeRequestedScopes(scopes);
-                requireSelectableScopes(requested);
-                saveUserScopes(uid, clientId, requested);
-                grantedScope = String.join(",", requested);
+            if (selectedScopes != null) {
+                saveUserScopes(uid, clientId, selectedScopes);
             }
-            // 4b. 同意：签发一次性授权码并回跳（内部再次校验 client/redirect_uri/scope/PKCE）
-            String code = createAuthorizationCode(clientId, redirectUri,
-                    grantedScope, (String) record.get("codeChallenge"),
-                    (String) record.get("codeChallengeMethod"), uid);
+            String code = storeAuthorizationCode(clientId, redirectUri, grantedScope, codeChallenge, uid);
             target.append("code=").append(code);
         } else {
             // 4c. 拒绝：按 OAuth 规范回跳 error=access_denied（不签发授权码）
@@ -1327,14 +1343,16 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
      * @return 最终授权的范围（英文逗号分隔）
      */
     private String resolveGrantScope(OAuthClient client, String requestedScope, Long uid) {
-        // 1. 先完成客户端侧校验（登记项是否合法、all 是否仅限机密客户端），同时得到「申请范围」兜底值
         String normalized = normalizeScope(client, requestedScope);
-        // 2. 用户自定义范围为权威：存在自定义记录时覆盖客户端本次申请范围
-        Set<String> custom = loadCustomScopes(uid, client.getId());
+        return applyCustomGrantScope(client.getId(), uid, normalized);
+    }
+
+    private String applyCustomGrantScope(String clientId, Long uid, String normalized) {
+        Set<String> custom = loadCustomScopes(uid, clientId);
         if (custom.isEmpty()) {
             return normalized;
         }
-        // 3. 与系统可选权限目录求交，剔除枚举已下线的历史权限，避免签发出系统无法解释的 scope
+        // 与系统可选权限目录求交，剔除枚举已下线的历史权限。
         Set<String> selectable = selectableScopeCodes();
         Set<String> granted = new LinkedHashSet<>();
         for (String scope : custom) {
@@ -1345,7 +1363,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (granted.isEmpty()) {
             LogUtil.debug(OAuthTokenServiceImpl.class,
                     "[OAuth] 用户自定义范围已无有效权限，按申请范围签发: uid={}, clientId={}",
-                    uid, client.getId());
+                    uid, clientId);
             return normalized;
         }
         return String.join(",", granted);

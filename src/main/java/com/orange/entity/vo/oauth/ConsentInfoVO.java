@@ -28,7 +28,7 @@ public class ConsentInfoVO {
     /** 授权回调地址 */
     private String redirectUri;
 
-    /** 本次将授予的权限列表（已按用户自定义授权范围收敛，见 resolveGrantScope） */
+    /** 确认页初始勾选的权限列表。优先沿用用户自定义权限，首次授权使用应用登记范围。 */
     private List<ScopeItemVO> scopes;
 
     /** 当前已授予该应用的权限（来自用户自定义授权范围表；从未自定义过则为空列表） */

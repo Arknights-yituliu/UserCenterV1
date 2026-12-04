@@ -10,12 +10,14 @@ import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.OAuthGrant;
+import com.orange.entity.po.OAuthUserScope;
 import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.oauth.OAuthClientGrantGroupVO;
 import com.orange.entity.vo.oauth.OAuthGrantItemVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
 import com.orange.entity.vo.oauth.OAuthTokenVO;
 import com.orange.entity.vo.oauth.RefreshGrantVO;
+import com.orange.entity.vo.oauth.ScopeItemVO;
 import com.orange.mapper.oauth.OAuthClientMapper;
 import com.orange.mapper.oauth.OAuthGrantMapper;
 import com.orange.mapper.oauth.OAuthUserScopeMapper;
@@ -42,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -57,6 +60,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -147,8 +151,9 @@ class OAuthTokenServiceImplTest {
     }
 
     @Test
-    void consentUsesPageAndExpiryFromProperties() {
+    void consentUsesPageAndExpiryFromProperties() throws Exception {
         OAuthClient client = client("none", "authorization_code", null, 1);
+        client.setScopes("user.read,user.profile");
         when(oauthClientMapper.selectById("client-1")).thenReturn(client);
 
         String redirect = service.buildConsentRedirectUrl(
@@ -157,8 +162,148 @@ class OAuthTokenServiceImplTest {
 
         String prefix = "https://auth.example.com/consent?pending_id=";
         assertTrue(redirect.startsWith(prefix));
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(valueOperations).set(eq(RedisKeyUtil.oauthConsent(redirect.substring(prefix.length()))),
-                anyString(), eq(300L), eq(java.util.concurrent.TimeUnit.SECONDS));
+                json.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        var record = objectMapper.readTree(json.getValue());
+        assertEquals("user.read", record.get("requestedScope").asText());
+        assertEquals("user.read,user.profile", record.get("scope").asText());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unchangedConsentUsesRegisteredDefaultsWithoutCreatingCustomScopes(boolean sendsInitialSelection)
+            throws Exception {
+        OAuthClient client = client("none", "authorization_code", null, 1);
+        client.setScopes("user.read,user.profile");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        MockHttpServletRequest request = consentSession(9L);
+        String record = consentRecord("user.read").replace("\"scope\":\"user.read\"", "\"scope\":\"user.read,user.profile\"");
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(record);
+        when(oauthTokenStore.consumeConsent("pending-1", record, 300L)).thenReturn(true);
+
+        var consentInfo = service.getConsentInfo("pending-1", request);
+        assertEquals(List.of("user.read", "user.profile"),
+                consentInfo.getScopes().stream().map(ScopeItemVO::getCode).toList());
+        assertTrue(consentInfo.getGrantedScopes().isEmpty());
+        List<String> scopes = sendsInitialSelection ? List.of("user.profile", "user.read") : null;
+        service.confirmAuthorization("pending-1", true, scopes, request);
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(anyString(), json.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        assertEquals("user.read,user.profile", objectMapper.readTree(json.getValue()).get("scope").asText());
+        verify(oauthUserScopeMapper, never()).upsert(anyLong(), anyString(), anyString());
+        verifyNoInteractions(oauthGrantMapper, setOperations);
+    }
+
+    @Test
+    void changedDefaultsCannotSilentlyReplaceTheDisplayedSelection() {
+        OAuthClient client = client("none", "authorization_code", null, 1);
+        client.setScopes("user.read,user.profile");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        MockHttpServletRequest request = consentSession(9L);
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(consentRecord("user.read"));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, null, request));
+
+        assertEquals(ResultCode.OAUTH_CONSENT_INVALID.getCode(), error.getCode());
+        verifyNoInteractions(oauthTokenStore, oauthGrantMapper);
+    }
+
+    @Test
+    void consentCanRetryAnInvalidSelectionAndIssuesTheScopesTheUserApproves() throws Exception {
+        MockHttpServletRequest request = consentSession(9L);
+        String record = consentRecord("user.read");
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(record);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, List.of("all"), request));
+        assertEquals(ResultCode.OAUTH_SCOPE_INVALID.getCode(), error.getCode());
+        verifyNoInteractions(oauthTokenStore, oauthUserScopeMapper, oauthGrantMapper, setOperations);
+        verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), eq(TimeUnit.SECONDS));
+
+        when(oauthTokenStore.consumeConsent("pending-1", record, 300L)).thenReturn(true, false);
+        List<String> selected = List.of("user.read", "user.profile");
+        String redirect = service.confirmAuthorization("pending-1", true, selected, request);
+        String prefix = REDIRECT_URI + "?code=";
+        assertTrue(redirect.startsWith(prefix));
+        assertTrue(redirect.endsWith("&state=state-1"));
+        String code = redirect.substring(prefix.length(), redirect.indexOf("&state="));
+
+        BusinessException repeated = assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, selected, request));
+        assertEquals(ResultCode.OAUTH_CONSENT_INVALID.getCode(), repeated.getCode());
+        verify(oauthUserScopeMapper).upsert(9L, "client-1", "user.read,user.profile");
+        verify(oauthGrantMapper).updateScopeByUidAndClient(9L, "client-1", "user.read,user.profile");
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(RedisKeyUtil.oauthCode(code)), json.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        assertEquals("user.read,user.profile", objectMapper.readTree(json.getValue()).get("scope").asText());
+        verify(valueOperations, times(1)).set(anyString(), anyString(), anyLong(), eq(TimeUnit.SECONDS));
+    }
+
+    @Test
+    void consentFromAnotherAccountDoesNotConsumeThePendingRecord() {
+        MockHttpServletRequest request = consentSession(10L);
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(consentRecord("user.read"));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, List.of("user.read"), request));
+
+        assertEquals(ResultCode.NOT_LOGIN.getCode(), error.getCode());
+        verifyNoInteractions(oauthTokenStore, oauthClientMapper, oauthUserScopeMapper, oauthGrantMapper);
+    }
+
+    @Test
+    void consentStillRejectsAnInvalidApplicationRequestBeforeConsumption() {
+        MockHttpServletRequest request = consentSession(9L);
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(consentRecord("config.read"));
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, List.of("user.read"), request));
+
+        assertEquals(ResultCode.OAUTH_SCOPE_INVALID.getCode(), error.getCode());
+        verifyNoInteractions(oauthTokenStore, oauthUserScopeMapper, oauthGrantMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void consentWithOmittedSelectionKeepsExistingUserScopes(boolean legacyRecord) throws Exception {
+        MockHttpServletRequest request = consentSession(9L);
+        String record = consentRecord("user.read").replace("\"scope\":\"user.read\"", "\"scope\":\"user.profile\"");
+        if (legacyRecord) {
+            record = record.replace("\"requestedScope\":\"user.read\",", "");
+        }
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(record);
+        when(oauthTokenStore.consumeConsent("pending-1", record, 300L)).thenReturn(true);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        OAuthUserScope custom = new OAuthUserScope();
+        custom.setScopes("user.profile");
+        when(oauthUserScopeMapper.selectByUidAndClient(9L, "client-1")).thenReturn(custom);
+
+        service.confirmAuthorization("pending-1", true, null, request);
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(anyString(), json.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        assertEquals("user.profile", objectMapper.readTree(json.getValue()).get("scope").asText());
+        verify(oauthUserScopeMapper, never()).upsert(anyLong(), anyString(), anyString());
+        verifyNoInteractions(oauthGrantMapper);
+    }
+
+    private MockHttpServletRequest consentSession(long uid) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer session-1");
+        when(valueOperations.get(RedisKeyUtil.token("session-1"))).thenReturn("{\"uid\":" + uid + "}");
+        return request;
+    }
+
+    private String consentRecord(String requestedScope) {
+        return """
+                {"uid":9,"clientId":"client-1","redirectUri":"%s","requestedScope":"%s","scope":"user.read",
+                 "state":"state-1","codeChallenge":"%s","codeChallengeMethod":"S256"}
+                """.formatted(REDIRECT_URI, requestedScope, OAuthUtil.pkceS256(VERIFIER));
     }
 
     @Test

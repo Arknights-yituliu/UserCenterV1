@@ -45,6 +45,9 @@ public interface OAuthTokenStore {
      */
     boolean consumeAuthorizationCode(String code, String expectedJson, long usedTtlSeconds);
 
+    /** 原子消费仍与已校验快照一致的授权确认单。 */
+    boolean consumeConsent(String pendingId, String expectedJson, long usedTtlSeconds);
+
     /**
      * 读取 refresh token 原始 JSON，供业务层完成客户端归属、认证方式和 grant 校验。
      *
