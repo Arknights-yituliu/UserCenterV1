@@ -9,8 +9,8 @@ import com.orange.service.OAuthClientOriginCache;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.AccountDeletionService;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -40,22 +41,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class OAuthControllerMvcTest {
 
+    private static final String ENABLE_ORIGIN_ALLOWLIST = "cors.origin-allowlist-enabled=true";
+
     private AnnotationConfigWebApplicationContext context;
     private OAuthTokenService oauthTokenService;
     private OAuthClientOriginCache originCache;
-    private MockMvc mockMvc;
 
-    @BeforeEach
-    void setUp() {
+    private MockMvc createMockMvc(String... properties) {
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
+        TestPropertyValues.of(properties).applyTo(context);
         context.register(TestWebConfig.class, CorsConfig.class);
         context.refresh();
         oauthTokenService = context.getBean(OAuthTokenService.class);
         originCache = context.getBean(OAuthClientOriginCache.class);
         when(originCache.isAllowed("https://spa.example.com")).thenReturn(true);
         when(originCache.isAllowed("http://localhost:5173")).thenReturn(true);
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+        return MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(CorsFilter.class))
                 .build();
     }
@@ -67,6 +69,7 @@ class OAuthControllerMvcTest {
 
     @Test
     void publicClientTokenRequestDoesNotRequireClientSecretParameter() throws Exception {
+        MockMvc mockMvc = createMockMvc("cors.origin-allowlist-enabled=false");
         OAuthTokenVO response = new OAuthTokenVO();
         response.setAccessToken("access-1");
         response.setTokenType("Bearer");
@@ -78,6 +81,7 @@ class OAuthControllerMvcTest {
                 .thenReturn(response);
 
         mockMvc.perform(post("/oauth2/token")
+                        .header("Origin", "https://unlisted.example.com")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("grant_type", "authorization_code")
                         .param("client_id", "client-1")
@@ -85,6 +89,8 @@ class OAuthControllerMvcTest {
                         .param("redirect_uri", "https://spa.example.com/callback")
                         .param("code_verifier", "verifier-1"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://unlisted.example.com"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.access_token").value("access-1"))
                 .andExpect(jsonPath("$.data.refresh_token").value("refresh-1"));
@@ -95,7 +101,22 @@ class OAuthControllerMvcTest {
     }
 
     @Test
+    void defaultCorsAllowsUnlistedOriginPreflight() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+        mockMvc.perform(options("/open/ak-operator-statistics/result")
+                        .header("Origin", "https://unlisted.example.com")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "Authorization"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://unlisted.example.com"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                .andExpect(header().string("Access-Control-Allow-Headers", "Authorization"));
+        verifyNoInteractions(originCache);
+    }
+
+    @Test
     void allowedOriginPreflightReturnsCorsHeaders() throws Exception {
+        MockMvc mockMvc = createMockMvc(ENABLE_ORIGIN_ALLOWLIST);
         mockMvc.perform(options("/oauth2/token")
                         .header("Origin", "https://spa.example.com")
                         .header("Access-Control-Request-Method", "POST"))
@@ -106,6 +127,7 @@ class OAuthControllerMvcTest {
 
     @Test
     void allowedOriginPreflightReturnsCorsHeadersForAnyPath() throws Exception {
+        MockMvc mockMvc = createMockMvc(ENABLE_ORIGIN_ALLOWLIST);
         mockMvc.perform(options("/open/ak-operator-statistics/result")
                         .header("Origin", "https://spa.example.com")
                         .header("Access-Control-Request-Method", "GET"))
@@ -116,6 +138,7 @@ class OAuthControllerMvcTest {
 
     @Test
     void unknownOriginPreflightDoesNotReceiveCorsPermission() throws Exception {
+        MockMvc mockMvc = createMockMvc(ENABLE_ORIGIN_ALLOWLIST);
         mockMvc.perform(options("/oauth2/token")
                         .header("Origin", "https://attacker.example")
                         .header("Access-Control-Request-Method", "POST"))
@@ -125,6 +148,7 @@ class OAuthControllerMvcTest {
 
     @Test
     void businessFailureKeepsUnifiedResponseEnvelope() throws Exception {
+        MockMvc mockMvc = createMockMvc();
         when(oauthTokenService.issueToken(any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new BusinessException(ResultCode.OAUTH_PKCE_INVALID));
 

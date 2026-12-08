@@ -2,6 +2,7 @@ package com.orange.common.config;
 
 import com.orange.service.OAuthClientOriginCache;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -12,10 +13,7 @@ import org.springframework.web.filter.CorsFilter;
 import java.util.List;
 
 /**
- * CORS 跨域配置：所有请求路径均按已审批 Origin 白名单开放。
- *
- * <p>白名单来源取 oauth_client_origin 的运行时内存快照；不在白名单中的 Origin
- * 仍会由 Spring CORS 处理器直接拒绝。</p>
+ * 全局 CORS 配置。默认允许任意 Origin，开启白名单后只允许已审批的 Origin。
  *
  * @author UserCenter
  */
@@ -23,19 +21,24 @@ import java.util.List;
 public class CorsConfig {
 
     /**
-     * 创建动态 CORS 配置源。只把当前请求 Origin 放入响应配置，避免在请求路径上
-     * 对完整白名单进行线性扫描；未审批的 Origin 会由 Spring CORS 处理器直接拒绝。
+     * 创建 CORS 配置源。开启白名单时，从内存快照检查当前请求的 Origin。
      *
      * @param originCache 已审批 Origin 缓存
-     * @return 动态 CORS 配置源
+     * @param originAllowlistEnabled 是否启用 Origin 白名单
+     * @return CORS 配置源
      */
     @Bean
-    public CorsConfigurationSource oauthCorsConfigurationSource(OAuthClientOriginCache originCache) {
+    public CorsConfigurationSource oauthCorsConfigurationSource(
+            OAuthClientOriginCache originCache,
+            @Value("${cors.origin-allowlist-enabled:false}") boolean originAllowlistEnabled) {
         return request -> {
             CorsConfiguration configuration = new CorsConfiguration();
-            String origin = request.getHeader(HttpHeaders.ORIGIN);
-            configuration.setAllowedOrigins(originCache.isAllowed(origin)
-                    ? List.of(origin) : List.of());
+            if (originAllowlistEnabled) {
+                String origin = request.getHeader(HttpHeaders.ORIGIN);
+                configuration.setAllowedOrigins(originCache.isAllowed(origin) ? List.of(origin) : List.of());
+            } else {
+                configuration.setAllowedOriginPatterns(List.of("*"));
+            }
             configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
             configuration.setAllowedHeaders(List.of("*"));
             configuration.setAllowCredentials(true);

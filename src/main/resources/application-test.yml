@@ -59,6 +59,10 @@ tencent:
     # secret-id: ${CI_SECRET_ID}
     # secret-key: ${CI_SECRET_KEY}
 
+# 全局 CORS。设为 true 时只允许已启用且通过审批的 Origin。
+cors:
+  origin-allowlist-enabled: false
+
 # OAuth2 通知与页面地址；令牌等有效期在 OAuthProperties 中维护
 oauth:
   # OAuth 客户端注册或更新后的管理员通知邮箱；留空则不发送
