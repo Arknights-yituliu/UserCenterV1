@@ -19,10 +19,6 @@ import java.util.List;
 @Component
 public class RedisOAuthTokenStore implements OAuthTokenStore {
 
-    private static final String ACCESS_MEMBER_PREFIX = "access:";
-
-    private static final String REFRESH_MEMBER_PREFIX = "refresh:";
-
     private final StringRedisTemplate redisTemplate;
     private final DefaultRedisScript<Long> consumeOnceScript;
     private final DefaultRedisScript<Long> issueAccessFromRefreshScript;
@@ -85,7 +81,7 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
                 request.expectedOldRefreshJson(),
                 request.newAccessJson(),
                 Long.toString(request.accessTtlSeconds()),
-                ACCESS_MEMBER_PREFIX + request.newAccessToken());
+                OAuthTokenIndex.ACCESS_MEMBER_PREFIX + request.newAccessToken());
         return Long.valueOf(1L).equals(result);
     }
 
@@ -105,9 +101,9 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
                 request.newAccessJson(),
                 Long.toString(request.accessTtlSeconds()),
                 request.newRefreshJson(),
-                ACCESS_MEMBER_PREFIX + request.newAccessToken(),
-                REFRESH_MEMBER_PREFIX + request.newRefreshToken(),
-                REFRESH_MEMBER_PREFIX + request.oldRefreshToken(),
+                OAuthTokenIndex.ACCESS_MEMBER_PREFIX + request.newAccessToken(),
+                OAuthTokenIndex.REFRESH_MEMBER_PREFIX + request.newRefreshToken(),
+                OAuthTokenIndex.REFRESH_MEMBER_PREFIX + request.oldRefreshToken(),
                 request.tombstoneJson(),
                 Long.toString(request.graceTtlSeconds()),
                 request.newRefreshToken(),
@@ -130,10 +126,10 @@ public class RedisOAuthTokenStore implements OAuthTokenStore {
                 request.newRefreshJson(),
                 Long.toString(request.accessTtlSeconds()),
                 Long.toString(request.refreshTtlSeconds()),
-                ACCESS_MEMBER_PREFIX + request.newAccessToken(),
-                REFRESH_MEMBER_PREFIX + request.newRefreshToken(),
+                OAuthTokenIndex.ACCESS_MEMBER_PREFIX + request.newAccessToken(),
+                OAuthTokenIndex.REFRESH_MEMBER_PREFIX + request.newRefreshToken(),
                 RedisKeyUtil.oauthRefreshPrefix(),
-                REFRESH_MEMBER_PREFIX,
+                OAuthTokenIndex.REFRESH_MEMBER_PREFIX,
                 request.newRefreshToken(),
                 Long.toString(request.refreshTtlSeconds()));
         if (result == null || result.size() < 2) {

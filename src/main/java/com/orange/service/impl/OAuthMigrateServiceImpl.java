@@ -7,7 +7,6 @@ import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.RedisRateLimiter;
 import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.oauth.MigrateTokenRequest;
-import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.oauth.MigrateTokenVO;
 import com.orange.entity.vo.oauth.OAuthTokenVO;
@@ -51,7 +50,7 @@ public class OAuthMigrateServiceImpl implements OAuthMigrateService {
     private static final long RATE_WINDOW_SECONDS = 60L;
 
     private final StringRedisTemplate stringRedisTemplate;
-    private final OAuthClientMapper oauthClientMapper;
+    private final OAuthClientPolicy clients;
     private final UserInfoMapper userInfoMapper;
     private final OAuthTokenService oauthTokenService;
 
@@ -101,7 +100,7 @@ public class OAuthMigrateServiceImpl implements OAuthMigrateService {
                                    UserInfoMapper userInfoMapper,
                                    OAuthTokenService oauthTokenService) {
         this.stringRedisTemplate = stringRedisTemplate;
-        this.oauthClientMapper = oauthClientMapper;
+        this.clients = new OAuthClientPolicy(oauthClientMapper);
         this.userInfoMapper = userInfoMapper;
         this.oauthTokenService = oauthTokenService;
     }
@@ -163,7 +162,7 @@ public class OAuthMigrateServiceImpl implements OAuthMigrateService {
         }
 
         // 7. 客户端校验：存在、启用、审批通过且已开通直连认证能力（迁移复用同一开关）
-        requireMigratableClient(request.clientId());
+        clients.requireDirectClient(request.clientId());
 
         // 8. 用户校验：必须存在且未被封禁。此步不可省，否则该端点就是绕过封禁的后门
         UserInfo user = userInfoMapper.selectById(uid);
@@ -249,29 +248,6 @@ public class OAuthMigrateServiceImpl implements OAuthMigrateService {
     }
 
     /**
-     * 加载并校验迁移用的客户端：存在、所有者启用、管理员审批通过、已开通直连认证能力
-     *
-     * @param clientId 客户端 ID
-     * @return 客户端实体
-     */
-    private OAuthClient requireMigratableClient(String clientId) {
-        if (!StringUtils.hasText(clientId)) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        OAuthClient client = oauthClientMapper.selectById(clientId);
-        if (client == null || client.getOwnerEnabled() == null || client.getOwnerEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        if (client.getAdminApproved() == null || client.getAdminApproved() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_BANNED);
-        }
-        if (client.getDirectAuthEnabled() == null || client.getDirectAuthEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_DIRECT_AUTH_NOT_ALLOWED);
-        }
-        return client;
-    }
-
-    /**
      * 应用层限流：按 IP / uid / client 三个维度分别计数，任一维度超限即拒绝
      *
      * @param ip       请求来源 IP
@@ -290,7 +266,6 @@ public class OAuthMigrateServiceImpl implements OAuthMigrateService {
             throw new BusinessException(ResultCode.IP_RATE_LIMITED);
         }
     }
-
 
     /**
      * 组装迁移兑换响应（最小响应面：只回令牌与 scope，不回带用户资料）

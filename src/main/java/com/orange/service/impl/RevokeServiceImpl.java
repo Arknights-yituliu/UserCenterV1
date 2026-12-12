@@ -17,12 +17,6 @@ import java.util.Set;
 @Service
 public class RevokeServiceImpl implements RevokeService {
 
-    /** uid 反向索引中 access_token 成员前缀 */
-    private static final String OAUTH_ACCESS_MEMBER_PREFIX = "access:";
-
-    /** uid 反向索引中 refresh_token 成员前缀 */
-    private static final String OAUTH_REFRESH_MEMBER_PREFIX = "refresh:";
-
     private final StringRedisTemplate stringRedisTemplate;
 
     private final OAuthGrantMapper oauthGrantMapper;
@@ -78,12 +72,9 @@ public class RevokeServiceImpl implements RevokeService {
         Set<String> members = stringRedisTemplate.opsForSet().members(indexKey);
         if (members != null) {
             for (String member : members) {
-                if (member.startsWith(OAUTH_ACCESS_MEMBER_PREFIX)) {
-                    String token = member.substring(OAUTH_ACCESS_MEMBER_PREFIX.length());
-                    stringRedisTemplate.delete(RedisKeyUtil.oauthAccess(token));
-                } else if (member.startsWith(OAUTH_REFRESH_MEMBER_PREFIX)) {
-                    String token = member.substring(OAUTH_REFRESH_MEMBER_PREFIX.length());
-                    stringRedisTemplate.delete(RedisKeyUtil.oauthRefresh(token));
+                String key = OAuthTokenIndex.tokenKey(member);
+                if (key != null) {
+                    stringRedisTemplate.delete(key);
                 }
             }
         }

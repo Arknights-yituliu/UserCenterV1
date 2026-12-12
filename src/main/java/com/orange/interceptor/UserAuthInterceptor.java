@@ -2,9 +2,9 @@ package com.orange.interceptor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
+import com.orange.common.context.UserSessionResolver;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
-import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.RequestUtil;
 import com.orange.entity.dto.SessionInfo;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,8 +13,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
-
-import java.io.IOException;
 
 /**
  * 用户认证拦截器（仅处理用户会话，OAuth 令牌由 {@link OAuthAuthInterceptor} 单独负责）
@@ -28,8 +26,7 @@ import java.io.IOException;
 @Component
 public class UserAuthInterceptor implements HandlerInterceptor {
 
-    private final StringRedisTemplate stringRedisTemplate;
-    private final ObjectMapper objectMapper;
+    private final UserSessionResolver sessions;
 
     /**
      * 构造器注入依赖
@@ -38,8 +35,7 @@ public class UserAuthInterceptor implements HandlerInterceptor {
      * @param objectMapper        JSON 序列化器
      */
     public UserAuthInterceptor(StringRedisTemplate stringRedisTemplate, ObjectMapper objectMapper) {
-        this.stringRedisTemplate = stringRedisTemplate;
-        this.objectMapper = objectMapper;
+        this.sessions = new UserSessionResolver(stringRedisTemplate, objectMapper);
     }
 
     /**
@@ -57,26 +53,17 @@ public class UserAuthInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String token = resolveToken(request);
+        String token = RequestUtil.resolveToken(request);
         if (token == null) {
             throw new BusinessException(ResultCode.NOT_LOGIN, "缺少登录凭证");
         }
 
-        String sessionJson = stringRedisTemplate.opsForValue().get(RedisKeyUtil.token(token));
-        if (sessionJson == null) {
+        SessionInfo session = sessions.resolve(token);
+        if (session == null) {
             throw new BusinessException(ResultCode.NOT_LOGIN);
         }
-
-        try {
-            SessionInfo session = objectMapper.readValue(sessionJson, SessionInfo.class);
-            if (session == null || session.getUid() == null) {
-                throw new BusinessException(ResultCode.NOT_LOGIN);
-            }
-            UserContext.set(session.getUid(), session.getClientId(), null);
-            return true;
-        } catch (IOException e) {
-            throw new BusinessException(ResultCode.NOT_LOGIN);
-        }
+        UserContext.set(session.getUid(), session.getClientId(), null);
+        return true;
     }
 
     /**
@@ -90,15 +77,5 @@ public class UserAuthInterceptor implements HandlerInterceptor {
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         UserContext.clear();
-    }
-
-    /**
-     * 从请求头解析 token：优先 Authorization: Bearer xxx，其次 TCL-Token（兼容 UC-Token）
-     *
-     * @param request 请求
-     * @return token，未携带时返回 null
-     */
-    private String resolveToken(HttpServletRequest request) {
-        return RequestUtil.resolveToken(request);
     }
 }

@@ -1,64 +1,45 @@
 package com.orange.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.config.OAuthProperties;
-import com.orange.common.enums.OAuthClientAuthMethod;
+import com.orange.common.context.UserSessionResolver;
 import com.orange.common.enums.OAuthGrantType;
-import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
 import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
-import com.orange.common.util.RequestUtil;
-import com.orange.entity.dto.SessionInfo;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.OAuthGrant;
-import com.orange.entity.po.OAuthUserScope;
 import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.oauth.ConsentInfoVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
-import com.orange.entity.vo.oauth.OAuthTokenVO;
 import com.orange.entity.vo.oauth.OAuthClientGrantGroupVO;
 import com.orange.entity.vo.oauth.OAuthGrantItemVO;
+import com.orange.entity.vo.oauth.OAuthTokenVO;
 import com.orange.entity.vo.oauth.OAuthUserScopeVO;
 import com.orange.entity.vo.oauth.RefreshGrantVO;
-import com.orange.entity.vo.oauth.ScopeItemVO;
 import com.orange.entity.vo.oauth.UserInfoVO;
 import com.orange.mapper.oauth.OAuthClientMapper;
 import com.orange.mapper.oauth.OAuthGrantMapper;
 import com.orange.mapper.oauth.OAuthUserScopeMapper;
 import com.orange.mapper.user.UserInfoMapper;
-import com.orange.service.OAuthTokenStore;
 import com.orange.service.OAuthTokenService;
+import com.orange.service.OAuthTokenStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 
 /**
  * OAuth2 授权服务器核心实现（自研授权码模式）
@@ -80,457 +61,71 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class OAuthTokenServiceImpl implements OAuthTokenService {
 
-    /** PKCE 算法常量：S256 */
-    private static final String CODE_CHALLENGE_METHOD_S256 = "S256";
-
-    /** uid 反向索引中 access_token 成员前缀 */
-    private static final String OAUTH_ACCESS_MEMBER_PREFIX = "access:";
-
-    /** uid 反向索引中 refresh_token 成员前缀 */
-    private static final String OAUTH_REFRESH_MEMBER_PREFIX = "refresh:";
-
-    /** 反向索引惰性清理触发概率分母（每签发 1/100 概率触发一次） */
-    private static final int GRANT_INDEX_CLEANUP_PROBABILITY = 100;
-
-    /** 反向索引惰性清理最小集合规模：成员太少时清理价值低，直接跳过 */
-    private static final int GRANT_INDEX_CLEANUP_MIN_SIZE = 500;
-
-    /** 反向索引单次惰性清理最多检查的成员数，避免一次性拉取整表造成长尾 */
-    private static final int GRANT_INDEX_CLEANUP_CHECK_LIMIT = 200;
-
-    private final OAuthClientMapper oauthClientMapper;
+    private final OAuthClientPolicy clients;
+    private final OAuthAuthorization authorization;
+    private final OAuthScopes permissions;
+    private final OAuthRecords records;
+    private final OAuthTokenIndex index;
     private final OAuthGrantMapper oauthGrantMapper;
-    private final OAuthUserScopeMapper oauthUserScopeMapper;
     private final UserInfoMapper userInfoMapper;
     private final StringRedisTemplate stringRedisTemplate;
-    private final ObjectMapper objectMapper;
     private final OAuthTokenStore oauthTokenStore;
-    private final PasswordEncoder passwordEncoder;
-
     private final OAuthProperties oauthProperties;
 
-    /**
-     * 构造器注入依赖
-     *
-     * @param oauthClientMapper    OAuth 客户端 Mapper
-     * @param oauthGrantMapper     授权台账 Mapper
-     * @param oauthUserScopeMapper 用户自定义授权范围 Mapper
-     * @param userInfoMapper       用户表 Mapper（userinfo 组装用户资料）
-     * @param stringRedisTemplate  Redis 客户端
-     * @param objectMapper         JSON 序列化器
-     * @param oauthTokenStore      OAuth 一次性凭证原子存储
-     * @param oauthProperties      OAuth 授权服务器参数
-     */
     public OAuthTokenServiceImpl(OAuthClientMapper oauthClientMapper, OAuthGrantMapper oauthGrantMapper,
                                  OAuthUserScopeMapper oauthUserScopeMapper,
                                  UserInfoMapper userInfoMapper,
                                  StringRedisTemplate stringRedisTemplate, ObjectMapper objectMapper,
                                  OAuthTokenStore oauthTokenStore, OAuthProperties oauthProperties) {
-        this.oauthClientMapper = oauthClientMapper;
         this.oauthGrantMapper = oauthGrantMapper;
-        this.oauthUserScopeMapper = oauthUserScopeMapper;
         this.userInfoMapper = userInfoMapper;
         this.stringRedisTemplate = stringRedisTemplate;
-        this.objectMapper = objectMapper;
         this.oauthTokenStore = oauthTokenStore;
         this.oauthProperties = oauthProperties;
-        this.passwordEncoder = new BCryptPasswordEncoder();
+        this.clients = new OAuthClientPolicy(oauthClientMapper);
+        this.records = new OAuthRecords(stringRedisTemplate, objectMapper);
+        this.index = new OAuthTokenIndex(stringRedisTemplate, records);
+        this.permissions = new OAuthScopes(clients, oauthUserScopeMapper, oauthGrantMapper, index);
+        this.authorization = new OAuthAuthorization(clients, permissions,
+                new UserSessionResolver(stringRedisTemplate, objectMapper), records,
+                stringRedisTemplate, oauthTokenStore, oauthProperties);
     }
 
-    /**
-     * 解析当前登录用户：优先跨站登录票据（tcl_ticket（兼容 uc_ticket）），其次请求头携带的本系统会话 token
-     *
-     * <p>静默解析：未登录或会话无效时返回 null（不抛异常），由调用方决定跳登录页或报错。</p>
-     *
-     * @param request HTTP 请求
-     * @return 用户 uid，未登录返回 null
-     */
-    private Long resolveLoginUid(HttpServletRequest request) {
-        // 1. 优先解析跨站登录票据（短时一次性，随 authorize 的 query/form 参数携带）
-        Long uid = resolveUidByTicket(RequestUtil.resolveLoginTicket(request));
-        if (uid != null) {
-            return uid;
-        }
-        // 2. 其次解析请求头携带的本系统会话 token（Authorization: Bearer / TCL-Token（兼容 UC-Token））
-        String token = RequestUtil.resolveToken(request);
-        if (token == null || token.isBlank()) {
-            return null;
-        }
-        String sessionJson = stringRedisTemplate.opsForValue().get(RedisKeyUtil.token(token));
-        if (sessionJson == null) {
-            return null;
-        }
-        try {
-            SessionInfo session = objectMapper.readValue(sessionJson, SessionInfo.class);
-            if (session == null || session.getUid() == null) {
-                return null;
-            }
-            return session.getUid();
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    /**
-     * 解析一次性跨站登录票据对应的用户 uid（消费即失效，防重放）
-     *
-     * <p>校验顺序：先用 setIfAbsent 抢占"已使用"标记（并发/重放仅一次成功），
-     * 再读取票据内 uid，读取后删除票据数据。</p>
-     *
-     * @param ticket 登录票据（可为空）
-     * @return 用户 uid，票据无效/已使用/为空时返回 null
-     */
-    private Long resolveUidByTicket(String ticket) {
-        if (!StringUtils.hasText(ticket)) {
-            return null;
-        }
-        // 一次性占用标记：只有第一个请求能拿到 true，后续重放直接拒绝
-        Boolean first = stringRedisTemplate.opsForValue().setIfAbsent(
-                RedisKeyUtil.oauthTicketUsed(ticket), "1", oauthProperties.getLoginTicketTtlSeconds(), TimeUnit.SECONDS);
-        if (!Boolean.TRUE.equals(first)) {
-            return null;
-        }
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthTicket(ticket));
-        if (record == null) {
-            return null;
-        }
-        // 消费后删除票据数据，配合 used 标记实现双保险
-        stringRedisTemplate.delete(RedisKeyUtil.oauthTicket(ticket));
-        Object uid = record.get("uid");
-        return (uid instanceof Number) ? ((Number) uid).longValue() : null;
-    }
-
-    /**
-     * 签发跨站登录票据：登录页登录成功后携带本系统会话 token 调用，换取短时一次性凭证
-     *
-     * @param request HTTP 请求（Authorization / TCL-Token（兼容 UC-Token） 携带会话 token）
-     * @return 一次性登录票据
-     */
     @Override
     public LoginTicketVO createLoginTicket(HttpServletRequest request) {
-        Long uid = resolveLoginUid(request);
-        if (uid == null) {
-            throw new BusinessException(ResultCode.NOT_LOGIN);
-        }
-        String ticket = OAuthUtil.generateToken();
-        Map<String, Object> record = new HashMap<>();
-        record.put("uid", uid);
-        writeJson(RedisKeyUtil.oauthTicket(ticket), record, oauthProperties.getLoginTicketTtlSeconds());
-        LoginTicketVO vo = new LoginTicketVO();
-        vo.setTicket(ticket);
-        vo.setExpiresIn(oauthProperties.getLoginTicketTtlSeconds());
-        return vo;
+        return authorization.createLoginTicket(request);
     }
 
-    /**
-     * 构建授权端点（/oauth/authorize）的 302 跳转地址。
-     *
-     * <p>整体流程：校验 response_type → 校验客户端状态与授权能力 → 解析登录用户
-     * （未登录则跳登录页）→ 客户端要求授权确认时跳确认页 → 否则直接签发一次性授权码并回跳。</p>
-     *
-     * <p>本方法只做“决定跳到哪里”，真正的授权码/确认单落库在内部方法中完成，
-     * 且所有校验（客户端、回调地址、scope、PKCE）都在跳转前执行，避免非法请求进入登录流程。</p>
-     *
-     * @param responseType       OAuth 响应类型，仅支持 code
-     * @param clientId           OAuth 客户端 ID
-     * @param redirectUri        授权成功后的回跳地址，必须命中客户端白名单（精确匹配）
-     * @param scope              申请的权限范围，逗号分隔（可空，空则取客户端登记的全部范围）
-     * @param state              客户端透传的防 CSRF 随机串，会原样回传
-     * @param codeChallenge      PKCE code_challenge（可空，公共客户端必填）
-     * @param codeChallengeMethod PKCE 摘要算法，仅支持 S256
-     * @param request            HTTP 请求，用于解析登录态与拼装回跳参数
-     * @return 需要 302 跳转的地址：TCL 登录页 / 授权确认页 / 客户端回调地址（携带 code）
-     */
     @Override
     public String buildAuthorizeRedirectUrl(String responseType, String clientId, String redirectUri, String scope,
                                             String state, String codeChallenge, String codeChallengeMethod,
                                             HttpServletRequest request) {
-        // 1. 仅支持授权码模式（OAuth2 中唯一会返回临时 code 的流程）
-        if (!"code".equals(responseType)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "response_type 仅支持 code");
-        }
-        // 2. 在跳转登录页前先验证客户端及授权能力，避免无效/未授权客户端也能进入登录流程。
-        OAuthClient client = requireEnabledClient(clientId);
-        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
-        checkRedirectUri(client, redirectUri);
-
-        // 3. 解析当前登录用户（复用本系统会话 token，未登录走登录页）
-        Long uid = resolveLoginUid(request);
-        if (uid == null) {
-            String loginPageUrl = oauthProperties.getLoginPageUrl();
-            if (!StringUtils.hasText(loginPageUrl)) {
-                throw new BusinessException(ResultCode.NOT_LOGIN, "请在授权前先登录用户中心");
-            }
-            // 未登录：302 到 TCL 登录页，登录成功后携带 tcl_ticket（兼容 uc_ticket） 回跳当前 authorize 地址（走跨站登录票据）
-            // 回跳地址拼入请求全部参数（GET query 与 POST form 统一处理），避免登录后丢失参数
-            // TreeMap 对参数名排序，保证同一请求多次生成的回跳地址完全一致（便于排查与去重）
-            Map<String, String[]> params = new TreeMap<>(request.getParameterMap());
-            StringBuilder back = new StringBuilder(request.getRequestURL().toString()).append('?');
-            // 逐参数做 URL 编码，既防止特殊字符破坏 query 结构，也避免参数值注入到登录页地址
-            for (Map.Entry<String, String[]> entry : params.entrySet()) {
-                for (String value : entry.getValue()) {
-                    back.append(URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8))
-                            .append('=').append(URLEncoder.encode(value, StandardCharsets.UTF_8)).append('&');
-                }
-            }
-            // 去掉末尾多余的 '&'
-            back.setLength(back.length() - 1);
-            // 登录页地址自身可能已带 query，需要按情况选择 ? 或 & 拼接
-            return loginPageUrl + (loginPageUrl.contains("?") ? "&" : "?")
-                    + "redirect=" + URLEncoder.encode(back.toString(), StandardCharsets.UTF_8);
-        }
-        // 4. requireAuthConsent=1 的客户端：先生成一次性确认单，由确认页同意后再签发授权码
-        if (isConsentRequired(client)) {
-            if (!StringUtils.hasText(oauthProperties.getConsentPageUrl())) {
-                throw new BusinessException(ResultCode.SYSTEM_ERROR, "客户端要求授权确认但未配置确认页地址 consent-page-url");
-            }
-            return buildConsentRedirectUrl(clientId, redirectUri, scope, state,
-                    codeChallenge, codeChallengeMethod, uid);
-        }
-        // 5. 签发一次性授权码（内部再次完成 client/redirect_uri/scope/PKCE 校验）
-        String code = createAuthorizationCode(clientId, redirectUri, scope, codeChallenge, codeChallengeMethod, uid);
-        // 6. 拼装 302 跳转地址，附带 code 与 state（回调地址自带 query 时用 & 拼接）
-        StringBuilder target = new StringBuilder(redirectUri)
-                .append(redirectUri.contains("?") ? "&" : "?")
-                .append("code=").append(code);
-        if (state != null && !state.isBlank()) {
-            // state 原样回传前做 URL 编码，防止客户端传入的 state 破坏回调地址结构
-            target.append("&state=").append(URLEncoder.encode(state, StandardCharsets.UTF_8));
-        }
-        return target.toString();
+        return authorization.buildAuthorizeRedirectUrl(responseType, clientId, redirectUri, scope, state,
+                codeChallenge, codeChallengeMethod, request);
     }
 
-    /**
-     * 签发一次性授权码并写入 Redis。
-     *
-     * <p>授权码是“客户端 ↔ 用户 ↔ 回调地址 ↔ PKCE”四元绑定关系的载体：兑换时必须全部匹配，
-     * 因此这里把 clientId、uid、scope、redirectUri、codeChallenge 一并存入记录。
-     * 授权码短时有效且一次性使用，兑换成功后由 Lua 原子消费。</p>
-     *
-     * @param clientId           OAuth 客户端 ID
-     * @param redirectUri        授权时绑定的回调地址，兑换时必须原样一致
-     * @param scope              申请范围（可空，空则归一化为客户端登记范围）
-     * @param codeChallenge      PKCE code_challenge（可空）
-     * @param codeChallengeMethod PKCE 摘要算法，仅支持 S256
-     * @param uid                授权用户 uid
-     * @return 新生成的授权码明文
-     */
     @Override
     public String createAuthorizationCode(String clientId, String redirectUri, String scope,
                                           String codeChallenge, String codeChallengeMethod, Long uid) {
-        OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
-        String finalScope = resolveGrantScope(client, scope, uid);
-        validatePkce(client, codeChallenge, codeChallengeMethod);
-        return storeAuthorizationCode(clientId, redirectUri, finalScope, codeChallenge, uid);
+        return authorization.createAuthorizationCode(clientId, redirectUri, scope,
+                codeChallenge, codeChallengeMethod, uid);
     }
 
-    private OAuthClient requireAuthorizationCodeClient(String clientId, String redirectUri) {
-        OAuthClient client = requireEnabledClient(clientId);
-        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
-        checkRedirectUri(client, redirectUri);
-        return client;
-    }
-
-    /** 保存已完成客户端、权限和 PKCE 校验的一次性授权码。 */
-    private String storeAuthorizationCode(String clientId, String redirectUri, String finalScope,
-                                          String codeChallenge, Long uid) {
-        String code = OAuthUtil.generateToken();
-        Map<String, Object> record = new HashMap<>();
-        record.put("clientId", clientId);
-        record.put("uid", uid);
-        record.put("scope", finalScope);
-        record.put("redirectUri", redirectUri);
-        record.put("codeChallenge", codeChallenge);
-        writeJson(RedisKeyUtil.oauthCode(code), record, oauthProperties.getAuthorizationCodeTtlSeconds());
-        return code;
-    }
-
-    /**
-     * 生成授权确认单并返回确认页跳转地址。
-     *
-     * <p>仅用于 requireAuthConsent=1 的客户端：授权参数不直接生成 code，而是先转成一次性
-     * 确认单（pending_id）落 Redis，用户在确认页点击“同意”后才签发授权码。这样既满足
-     * “显式授权”的合规要求，又避免确认页直接信任前端回传的授权参数。</p>
-     *
-     * <p>注意：确认单同样不成为绕过 grant type 的入口，前置校验与直接签发授权码完全一致。</p>
-     *
-     * @param clientId           OAuth 客户端 ID
-     * @param redirectUri        授权回跳地址
-     * @param scope              申请范围（可空）
-     * @param state              客户端透传参数，随确认单暂存
-     * @param codeChallenge      PKCE code_challenge（可空）
-     * @param codeChallengeMethod PKCE 摘要算法
-     * @param uid                授权用户 uid
-     * @return 确认页跳转地址（携带 pending_id）
-     */
     @Override
     public String buildConsentRedirectUrl(String clientId, String redirectUri, String scope,
                                           String state, String codeChallenge, String codeChallengeMethod, Long uid) {
-        OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
-        String requestedScope = normalizeScope(client, scope);
-        String defaultScope = normalizeScope(client, null);
-        String initialScope = applyCustomGrantScope(client.getId(), uid, defaultScope);
-        validatePkce(client, codeChallenge, codeChallengeMethod);
-        String pendingId = OAuthUtil.generateToken();
-        Map<String, Object> record = new HashMap<>();
-        record.put("uid", uid);
-        record.put("clientId", client.getId());
-        record.put("redirectUri", redirectUri);
-        record.put("requestedScope", requestedScope);
-        record.put("scope", initialScope);
-        // state / PKCE 字段统一用空串占位，避免反序列化时出现 null 分支
-        record.put("state", state == null ? "" : state);
-        record.put("codeChallenge", codeChallenge == null ? "" : codeChallenge);
-        record.put("codeChallengeMethod", codeChallengeMethod == null ? "" : codeChallengeMethod);
-        writeJson(RedisKeyUtil.oauthConsent(pendingId), record, oauthProperties.getConsentTtlSeconds());
-        // 5. 跳转确认页并携带确认单 ID
-        String consentPageUrl = oauthProperties.getConsentPageUrl();
-        return consentPageUrl + (consentPageUrl.contains("?") ? "&" : "?") + "pending_id=" + pendingId;
+        return authorization.buildConsentRedirectUrl(clientId, redirectUri, scope, state,
+                codeChallenge, codeChallengeMethod, uid);
     }
 
-    /**
-     * 查询授权确认单详情，供确认页展示“哪个应用申请了哪些权限”。
-     *
-     * <p>除确认单有效性外，还要求当前登录人与发起授权的用户一致，
-     * 防止授权链接被转发后由他人替原用户确认。</p>
-     *
-     * @param pendingId 确认单 ID
-     * @param request   HTTP 请求（解析当前登录用户）
-     * @return 确认页展示信息（用户名下客户端名称 + 权限中文描述列表）
-     */
     @Override
     public ConsentInfoVO getConsentInfo(String pendingId, HttpServletRequest request) {
-        // 1. 确认单必须存在，且确认人必须是发起授权的用户本人
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthConsent(pendingId));
-        if (record == null) {
-            // 确认单不存在：已被确认消费、已过期或 ID 非法
-            throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
-        }
-        Long uid = resolveLoginUid(request);
-        // uid 不一致时按“未登录”处理：既不泄露确认单内容，也引导用户切换回原账号
-        if (uid == null || !uid.equals(((Number) record.get("uid")).longValue())) {
-            throw new BusinessException(ResultCode.NOT_LOGIN, "请以发起授权的账号确认");
-        }
-        // 2. 组装确认页展示信息（客户端名称 + 权限中文描述）
-        OAuthClient client = oauthClientMapper.selectById((String) record.get("clientId"));
-        if (client == null) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        ConsentInfoVO vo = new ConsentInfoVO();
-        vo.setUid(uid);
-        vo.setClientId(client.getId());
-        vo.setClientName(client.getClientName());
-        vo.setRedirectUri((String) record.get("redirectUri"));
-        // 确认页初始勾选的范围。用户沿用时，签发前核对该范围仍然有效。
-        vo.setScopes(toScopeItems(splitScopes((String) record.get("scope"))));
-        // 用户在确认页可查看并调整的授权范围：
-        // grantedScopes 只取用户自定义表（从未自定义过则为空，此时前端以 scopes 作为默认勾选），
-        // selectableScopes 为系统全部可选权限——用户追加的权限不受该应用登记范围限制
-        vo.setGrantedScopes(toScopeItems(loadCustomScopes(uid, client.getId())));
-        vo.setSelectableScopes(toScopeItems(selectableScopeCodes()));
-        return vo;
+        return authorization.getConsentInfo(pendingId, request);
     }
 
-    /**
-     * 处理授权确认页的“同意 / 拒绝”提交。
-     *
-     * <p>校验确认人及授权参数后原子消费确认单。只有消费成功的请求可以保存权限和签发授权码。
-     * 拒绝时以 error=access_denied 回跳，两种结果都带上 state。</p>
-     *
-     * @param pendingId 确认单 ID
-     * @param approve   true=同意授权，false=拒绝授权
-     * @param scopes    用户在确认页最终确定的权限集合。省略时沿用初始勾选，调整后保存用户自定义范围
-     * @param request   HTTP 请求（校验确认人身份）
-     * @return 客户端回调地址（携带 code 或 error，必要时带 state）
-     */
     @Override
     public String confirmAuthorization(String pendingId, boolean approve, List<String> scopes, HttpServletRequest request) {
-        String rawRecord = stringRedisTemplate.opsForValue().get(RedisKeyUtil.oauthConsent(pendingId));
-        if (rawRecord == null) {
-            throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
-        }
-        Map<String, Object> record = readJsonMapValue(rawRecord);
-        Long uid = resolveLoginUid(request);
-        if (uid == null || !uid.equals(((Number) record.get("uid")).longValue())) {
-            throw new BusinessException(ResultCode.NOT_LOGIN, "请以发起授权的账号确认");
-        }
-
-        String clientId = (String) record.get("clientId");
-        String redirectUri = (String) record.get("redirectUri");
-        String codeChallenge = (String) record.get("codeChallenge");
-        Set<String> selectedScopes = null;
-        String grantedScope = null;
-        if (approve) {
-            OAuthClient client = requireAuthorizationCodeClient(clientId, redirectUri);
-            String requestedScope = stringValue(record.get("requestedScope"));
-            normalizeScope(client, requestedScope);
-            validatePkce(client, codeChallenge, (String) record.get("codeChallengeMethod"));
-            String initialScope = stringValue(record.get("scope"));
-            Set<String> initialScopes = splitScopes(initialScope);
-            if (scopes != null) {
-                selectedScopes = normalizeRequestedScopes(scopes);
-                requireSelectableScopes(selectedScopes);
-                if (selectedScopes.equals(initialScopes)) {
-                    selectedScopes = null;
-                }
-            }
-            if (selectedScopes == null) {
-                String defaultScope = requestedScope == null ? null : normalizeScope(client, null);
-                grantedScope = applyCustomGrantScope(clientId, uid, defaultScope);
-                if (grantedScope == null) {
-                    // 旧确认单只有展示范围。没有当前自定义权限时，重新校验该范围。
-                    grantedScope = normalizeScope(client, initialScope);
-                }
-                if (!initialScopes.equals(splitScopes(grantedScope))) {
-                    throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
-                }
-            } else {
-                grantedScope = String.join(",", selectedScopes);
-            }
-        }
-        if (!oauthTokenStore.consumeConsent(pendingId, rawRecord, oauthProperties.getConsentTtlSeconds())) {
-            throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
-        }
-
-        String state = (String) record.get("state");
-        StringBuilder target = new StringBuilder(redirectUri)
-                .append(redirectUri.contains("?") ? "&" : "?");
-        if (approve) {
-            if (selectedScopes != null) {
-                saveUserScopes(uid, clientId, selectedScopes);
-            }
-            String code = storeAuthorizationCode(clientId, redirectUri, grantedScope, codeChallenge, uid);
-            target.append("code=").append(code);
-        } else {
-            // 4c. 拒绝：按 OAuth 规范回跳 error=access_denied（不签发授权码）
-            target.append("error=access_denied");
-        }
-        if (state != null && !state.isBlank()) {
-            target.append("&state=").append(URLEncoder.encode(state, StandardCharsets.UTF_8));
-        }
-        return target.toString();
-    }
-
-    /**
-     * 判断客户端是否需要展示授权确认页
-     *
-     * @param client 客户端实体
-     * @return 是否展示确认页
-     */
-    private boolean isConsentRequired(OAuthClient client) {
-        return client.getRequireAuthConsent() != null && client.getRequireAuthConsent() == 1;
-    }
-
-    /**
-     * scope 标识转中文描述（未知 scope 返回原始标识，避免确认页空白）
-     *
-     * @param scope 权限标识
-     * @return 中文描述
-     */
-    private String describeScope(String scope) {
-        return OAuthScope.findByCode(scope)
-                .map(OAuthScope::getDescription)
-                .orElse(scope);
+        return authorization.confirmAuthorization(pendingId, approve, scopes, request);
     }
 
     /**
@@ -566,7 +161,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             }
             throw new BusinessException(ResultCode.OAUTH_CODE_INVALID);
         }
-        Map<String, Object> record = readJsonMapValue(rawRecord);
+        Map<String, Object> record = records.decode(rawRecord);
 
         // 2. 授权码只能由原客户端、在授权时绑定的完整 redirect_uri 下兑换。
         //    redirect_uri 做全等比较（不允许拼接参数或部分匹配），防止授权码被转发到其他地址。
@@ -580,9 +175,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 3. 即使签发 code 时已经检查过，也必须在兑换时重新检查客户端状态与 grant。
         // 两个步骤之间客户端可能被停用，或数据库配置可能已被管理员调整。
         // authenticateClient 按 auth_methods 严格认证，公共客户端不接受 client_secret。
-        OAuthClient client = requireEnabledClient(clientId);
-        requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
-        authenticateClient(client, clientSecret);
+        OAuthClient client = clients.requireEnabledClient(clientId);
+        clients.requireGrantAllowed(client, OAuthGrantType.AUTHORIZATION_CODE);
+        clients.authenticateClient(client, clientSecret);
 
         // 4. PKCE 校验。公共客户端在签发阶段必然绑定 challenge；这里验证 verifier
         // 后才允许进入原子消费步骤。
@@ -592,7 +187,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             if (!StringUtils.hasText(codeVerifier) || !storedChallenge.equals(OAuthUtil.pkceS256(codeVerifier))) {
                 throw new BusinessException(ResultCode.OAUTH_PKCE_INVALID);
             }
-        } else if (isPkceRequired(client) || OAuthClientAuthMethod.NONE.matches(client.getAuthMethods())) {
+        } else if (clients.isPkceRequired(client)) {
             // 防御历史脏数据：即使旧版本曾为公共客户端签发过未绑定 challenge 的 code，
             // 新版本也不能在兑换阶段接受它。
             throw new BusinessException(ResultCode.OAUTH_PKCE_INVALID, "授权码未绑定 PKCE challenge");
@@ -608,7 +203,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 6. 授权码成功消费后签发令牌。是否附带 refresh token 由客户端登记值决定。
         Long uid = ((Number) record.get("uid")).longValue();
         String scope = (String) record.get("scope");
-        return issueTokens(client, uid, scope);
+        requireExistingUser(uid);
+        return issueTokens(client, uid, scope, false);
     }
 
     /**
@@ -644,9 +240,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 2. 客户端状态、认证方式和 refresh_token grant 校验。除原有的安全意义外，
         // 轮转分支与重放判定同样依赖客户端配置，因此先完成这一层校验再决定走哪条分支；
         // 两者都只在全部校验通过后才会改动令牌数据。
-        OAuthClient client = requireEnabledClient(clientId);
-        requireGrantAllowed(client, OAuthGrantType.REFRESH_TOKEN);
-        authenticateClient(client, clientSecret);
+        OAuthClient client = clients.requireEnabledClient(clientId);
+        clients.requireGrantAllowed(client, OAuthGrantType.REFRESH_TOKEN);
+        clients.authenticateClient(client, clientSecret);
 
         // 3. 记录不存在：可能是刚被轮转的旧凭证被重放，也可能是从未签发或已过期的令牌。
         // 交由重放判定区分：没有轮转墓碑时与改造前一致，直接按无效令牌返回。
@@ -655,7 +251,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         }
 
         // 4. 先校验令牌归属，再继续后续流程
-        Map<String, Object> record = readJsonMapValue(rawRecord);
+        Map<String, Object> record = records.decode(rawRecord);
         if (!Objects.equals(clientId, record.get("clientId"))) {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID, "刷新令牌与客户端不匹配");
         }
@@ -672,13 +268,13 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (!isRefreshRotationEnabled(client)) {
             OAuthTokenStore.RefreshAccessRequest request = new OAuthTokenStore.RefreshAccessRequest(
                     refreshToken, rawRecord,
-                    newAccessToken, writeJsonValue(createAccessRecord(client, uid, scope)), accessTtl,
+                    newAccessToken, records.encode(createAccessRecord(client, uid, scope)), accessTtl,
                     uid);
             if (!oauthTokenStore.issueAccessFromRefresh(request)) {
                 throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID, "刷新令牌已失效或已被吊销");
             }
             // 刷新只签发新 access_token：refresh_token 未变、scope 未变，均无需回传
-            maybeCleanupExpiredGrantMembers(uid);
+            index.cleanupExpiredMembers(uid);
             return buildTokenResponse(newAccessToken, null, accessTtl, null);
         }
 
@@ -708,9 +304,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 家族标识沿轮转链继承；本次改造前签发的历史记录没有该字段，在此现场补一个
         String familyId = resolveFamilyId(rawRecord);
         long refreshTtl = resolveRefreshTokenTtl(client);
-        String accessJson = writeJsonValue(createAccessRecord(client, uid, scope));
-        String refreshJson = writeJsonValue(createRefreshRecord(client, uid, scope, familyId));
-        String tombstoneJson = writeJsonValue(createRotationTombstone(client.getId(), uid, familyId));
+        String accessJson = records.encode(createAccessRecord(client, uid, scope));
+        String refreshJson = records.encode(createRefreshRecord(client, uid, scope, familyId));
+        String tombstoneJson = records.encode(createRotationTombstone(client.getId(), uid, familyId));
 
         String snapshot = rawRecord;
         long result = OAuthTokenStore.ROTATE_STALE;
@@ -741,7 +337,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
 
         // 台账沿用同一条记录：只替换摘要与家族标识，授权时间与到期时间不变，刷新不会新增条目
         rotateGrantTokenHash(oldRefreshToken, newRefreshToken, familyId);
-        maybeCleanupExpiredGrantMembers(uid);
+        index.cleanupExpiredMembers(uid);
         LogUtil.debug(OAuthTokenServiceImpl.class, "[OAuth] 轮转刷新令牌: clientId={}, uid={}, familyId={}",
                 client.getId(), uid, familyId);
         return buildTokenResponse(newAccessToken, newRefreshToken, accessTtl, null);
@@ -766,7 +362,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             // 无轮转记录：从未签发、已过期或已被吊销，与改造前行为一致，仅报无效
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
-        Map<String, Object> tombstone = readJsonMapValue(tombstoneJson);
+        Map<String, Object> tombstone = records.decode(tombstoneJson);
         if (!Objects.equals(client.getId(), tombstone.get("clientId"))) {
             // 墓碑属于其他客户端：既不泄露判定结果，也不做任何吊销
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
@@ -800,18 +396,18 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             // 新凭证也已失效（整族已被吊销或已过期）：不能再换发，按无效令牌处理
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
-        Map<String, Object> record = readJsonMapValue(nextRecordJson);
+        Map<String, Object> record = records.decode(nextRecordJson);
         Long uid = ((Number) record.get("uid")).longValue();
         String scope = (String) record.get("scope");
         long accessTtl = resolveAccessTokenTtl(client);
         String accessToken = OAuthUtil.generateToken();
         requireExistingUser(uid);
-        writeJson(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
+        records.put(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
         stringRedisTemplate.opsForSet().add(
-                RedisKeyUtil.uidOauth(uid), OAUTH_ACCESS_MEMBER_PREFIX + accessToken);
+                RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken);
         // 补签的 access 同属该家族，供后续整族吊销时一并作废
-        addFamilyMember((String) tombstone.get("familyId"),
-                OAUTH_ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
+        index.addFamilyMember((String) tombstone.get("familyId"),
+                OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
         return buildTokenResponse(accessToken, nextRefreshToken, accessTtl, null);
     }
 
@@ -843,29 +439,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         } catch (Exception e) {
             LogUtil.warn(OAuthTokenServiceImpl.class, "[OAuth] 更新重放家族的台账状态失败: familyId={}", familyId, e);
         }
-        if (!StringUtils.hasText(familyId)) {
-            return;
-        }
-        try {
-            String familyKey = RedisKeyUtil.oauthFamily(familyId);
-            Set<String> members = stringRedisTemplate.opsForSet().members(familyKey);
-            if (members != null) {
-                for (String member : members) {
-                    String tokenKey = resolveTokenKeyByMember(member);
-                    if (tokenKey == null) {
-                        // 无法识别的成员（历史格式/脏数据）：跳过，不做删除以免误删他键
-                        continue;
-                    }
-                    stringRedisTemplate.delete(tokenKey);
-                    if (uid != null) {
-                        stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidOauth(uid), member);
-                    }
-                }
-            }
-            stringRedisTemplate.delete(familyKey);
-        } catch (Exception e) {
-            LogUtil.warn(OAuthTokenServiceImpl.class, "[OAuth] 清理重放家族的令牌失败: familyId={}", familyId, e);
-        }
+        index.revokeFamily(familyId, uid);
     }
 
     /**
@@ -917,7 +491,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (rawRecord == null) {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
-        Map<String, Object> record = readJsonMapValue(rawRecord);
+        Map<String, Object> record = records.decode(rawRecord);
         Long uid = numberToLong(record.get("uid"));
         String clientId = stringValue(record.get("clientId"));
         if (uid == null || !StringUtils.hasText(clientId)) {
@@ -928,37 +502,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
                 stringValue(record.get("scope")), stringValue(record.get("familyId")));
     }
 
-    /**
-     * 计算「凭证范围 ∩ 系统可自助范围」，供 PAT 这类自助凭证确定权限上限
-     *
-     * <p>请求带 scope 时先按凭证范围做只减不增收敛（复用 {@link #narrowScope}，含上级范围覆盖
-     * 子范围的判断），再确认结果都在可自助集合内，从而挡住元范围 {@code all} 与 manualOnly 权限。
-     * 不带 scope 时按枚举顺序取交集全集；凭证一个可自助权限都没授予则拒绝签发，避免签出空权限令牌。</p>
-     *
-     * @param heldScope      凭证已有权限串
-     * @param requestedScope 请求收敛到的权限串（可空）
-     * @return 最终权限串
-     */
     @Override
     public String resolveSelfIssuedScopeWithin(String heldScope, String requestedScope) {
-        if (StringUtils.hasText(requestedScope)) {
-            String narrowed = narrowScope(heldScope, requestedScope);
-            requireSelectableScopes(splitScopes(narrowed));
-            return narrowed;
-        }
-        Set<String> held = splitScopes(heldScope);
-        List<String> granted = new ArrayList<>();
-        for (String code : selectableScopeCodes()) {
-            OAuthScope target = OAuthScope.findByCode(code).orElse(null);
-            if (target != null && held.stream().anyMatch(value -> OAuthScope.covers(value, target))) {
-                granted.add(code);
-            }
-        }
-        if (granted.isEmpty()) {
-            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID,
-                    "凭证未授予任何可自助签发的权限");
-        }
-        return String.join(",", granted);
+        return permissions.resolveSelfIssuedScopeWithin(heldScope, requestedScope);
     }
 
     /**
@@ -977,36 +523,11 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     public OAuthTokenVO issueDirectToken(String clientId, Long uid) {
         requireExistingUser(uid);
         // 1. 重新加载客户端：兑换瞬间客户端可能已被停用或封禁
-        OAuthClient client = requireEnabledClient(clientId);
+        OAuthClient client = clients.requireEnabledClient(clientId);
         // 直连流程没有 scope 协商环节，传 null 即取客户端登记的全部范围，
         // 但若该用户自定义过授权范围，则按自定义范围签发（下次登录自动延续用户的选择）
-        String scope = resolveGrantScope(client, null, uid);
-        long accessTtl = resolveAccessTokenTtl(client);
-        long refreshTtl = resolveRefreshTokenTtl(client);
-
-        // 2. 签发 access_token：写令牌记录并登记反向索引（供整体撤销定位）
-        String accessToken = OAuthUtil.generateToken();
-        writeJson(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
-        stringRedisTemplate.opsForSet().add(
-                RedisKeyUtil.uidOauth(uid), OAUTH_ACCESS_MEMBER_PREFIX + accessToken);
-
-        // 3. 无条件签发 refresh_token：固定凭证，有效期内可反复刷新，不受 grant_types 登记限制
-        String refreshToken = OAuthUtil.generateToken();
-        // 开启轮转的客户端在签发时即确定家族标识，之后每次轮转都继承同一个家族
-        String familyId = isRefreshRotationEnabled(client) ? OAuthUtil.generateToken() : null;
-        writeJson(RedisKeyUtil.oauthRefresh(refreshToken),
-                createRefreshRecord(client, uid, scope, familyId), refreshTtl);
-        stringRedisTemplate.opsForSet().add(
-                RedisKeyUtil.uidOauth(uid), OAUTH_REFRESH_MEMBER_PREFIX + refreshToken);
-        // 家族索引登记首发的 access 与 refresh，使重放判定后能整族吊销
-        addFamilyMember(familyId, OAUTH_REFRESH_MEMBER_PREFIX + refreshToken, refreshTtl);
-        addFamilyMember(familyId, OAUTH_ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
-        // 授权台账：持久化查询与审计，失败不阻断签发
-        recordGrant(client, uid, scope, refreshToken, refreshTtl, familyId);
-
-        maybeCleanupExpiredGrantMembers(uid);
-        LogUtil.debug(OAuthTokenServiceImpl.class, "[OAuth] 直连登录签发令牌: clientId={}, uid={}", clientId, uid);
-        return buildTokenResponse(accessToken, refreshToken, accessTtl, scope);
+        String scope = permissions.resolveGrantScope(client, null, uid);
+        return issueTokens(client, uid, scope, true);
     }
 
     /**
@@ -1024,8 +545,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     public OAuthTokenVO issueMigratedToken(String clientId, Long uid) {
         requireExistingUser(uid);
         // 1. 重新加载客户端：兑换瞬间客户端可能已被停用或封禁
-        OAuthClient client = requireEnabledClient(clientId);
-        String scope = normalizeScope(client, null);
+        OAuthClient client = clients.requireEnabledClient(clientId);
+        String scope = permissions.normalizeScope(client, null);
         long accessTtl = resolveAccessTokenTtl(client);
         long refreshTtl = resolveRefreshTokenTtl(client);
 
@@ -1036,8 +557,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         String familyId = isRefreshRotationEnabled(client) ? OAuthUtil.generateToken() : null;
         OAuthTokenStore.MigrateIssueRequest request = new OAuthTokenStore.MigrateIssueRequest(
                 clientId, uid,
-                accessToken, writeJsonValue(createAccessRecord(client, uid, scope)), accessTtl,
-                refreshToken, writeJsonValue(createRefreshRecord(client, uid, scope, familyId)), refreshTtl);
+                accessToken, records.encode(createAccessRecord(client, uid, scope)), accessTtl,
+                refreshToken, records.encode(createRefreshRecord(client, uid, scope, familyId)), refreshTtl);
         OAuthTokenStore.MigrateIssueResult result = oauthTokenStore.issueMigratedToken(request);
         if (!result.success()) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "迁移令牌签发失败");
@@ -1046,7 +567,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 3. 台账：先把被本次替换撤销的上一轮迁移凭证置为已吊销，再登记本次授权
         if (result.revokedRefreshToken() != null) {
             try {
-                oauthGrantMapper.markRevokedByTokenHash(sha256Hex(result.revokedRefreshToken()));
+                oauthGrantMapper.markRevokedByTokenHash(SignUtil.sha256(result.revokedRefreshToken()));
             } catch (Exception e) {
                 LogUtil.warn(OAuthTokenServiceImpl.class,
                         "[OAuth] 更新被替换迁移凭证的台账状态失败: clientId={}, uid={}", clientId, uid, e);
@@ -1054,10 +575,10 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         }
         recordGrant(client, uid, scope, refreshToken, refreshTtl, familyId);
         // 迁移脚本不维护家族索引，这里补登记首发凭证，使轮转后仍能整族吊销
-        addFamilyMember(familyId, OAUTH_REFRESH_MEMBER_PREFIX + refreshToken, refreshTtl);
-        addFamilyMember(familyId, OAUTH_ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
+        index.addFamilyMember(familyId, OAuthTokenIndex.REFRESH_MEMBER_PREFIX + refreshToken, refreshTtl);
+        index.addFamilyMember(familyId, OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
 
-        maybeCleanupExpiredGrantMembers(uid);
+        index.cleanupExpiredMembers(uid);
         LogUtil.debug(OAuthTokenServiceImpl.class, "[OAuth] 迁移兑换签发令牌: clientId={}, uid={}", clientId, uid);
         return buildTokenResponse(accessToken, refreshToken, accessTtl, scope);
     }
@@ -1082,8 +603,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID, "缺少 token");
         }
         // 2. 客户端认证：吊销的必须是客户端自己名下的令牌
-        OAuthClient client = requireEnabledClient(clientId);
-        authenticateClient(client, clientSecret);
+        OAuthClient client = clients.requireEnabledClient(clientId);
+        clients.authenticateClient(client, clientSecret);
         // 3. 自动识别令牌类型，并把已认证的 clientId 传入底层归属检查。
         // 不属于当前客户端的 token 必须保持原样，不能因调用方知道 token 字符串就允许越权吊销。
         // 先试 access 再试 refresh：两类 token 都是随机串，只有 Redis 中存在的那个能命中。
@@ -1100,7 +621,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
      * @return 是否实际吊销（存在且已删除）
      */
     private boolean revokeAccessToken(String token, String expectedClientId) {
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthAccess(token));
+        Map<String, Object> record = records.get(RedisKeyUtil.oauthAccess(token));
         // 必须先比较归属再执行任何删除或索引变更。false 不区分“不存在”和“不属于”，
         // 上层会按 RFC 7009 的幂等语义统一返回成功。
         if (record == null || !Objects.equals(expectedClientId, record.get("clientId"))) {
@@ -1110,7 +631,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         Object uidObj = record.get("uid");
         if (uidObj != null) {
             stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidOauth(((Number) uidObj).longValue()),
-                    OAUTH_ACCESS_MEMBER_PREFIX + token);
+                    OAuthTokenIndex.ACCESS_MEMBER_PREFIX + token);
         }
         return true;
     }
@@ -1125,7 +646,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
      * @return 是否实际吊销（存在且已删除）
      */
     private boolean revokeRefreshToken(String token, String expectedClientId) {
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthRefresh(token));
+        Map<String, Object> record = records.get(RedisKeyUtil.oauthRefresh(token));
         // 归属不匹配时不允许触碰，否则可借 refresh token 字符串越权中断另一个客户端的会话。
         if (record == null || !Objects.equals(expectedClientId, record.get("clientId"))) {
             return false;
@@ -1134,11 +655,11 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         Long uid = uidObj == null ? null : ((Number) uidObj).longValue();
         stringRedisTemplate.delete(RedisKeyUtil.oauthRefresh(token));
         if (uid != null) {
-            stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidOauth(uid), OAUTH_REFRESH_MEMBER_PREFIX + token);
+            stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.REFRESH_MEMBER_PREFIX + token);
         }
         // 同步置台账为已吊销；Redis 已删除即吊销生效，台账更新失败只告警不阻断
         try {
-            oauthGrantMapper.markRevokedByTokenHash(sha256Hex(token));
+            oauthGrantMapper.markRevokedByTokenHash(SignUtil.sha256(token));
         } catch (Exception e) {
             LogUtil.warn(OAuthTokenServiceImpl.class, "[OAuth] 更新授权台账吊销状态失败: clientId={}", expectedClientId, e);
         }
@@ -1159,7 +680,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (!StringUtils.hasText(accessToken)) {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
-        Map<String, Object> record = readJsonMap(RedisKeyUtil.oauthAccess(accessToken));
+        Map<String, Object> record = records.get(RedisKeyUtil.oauthAccess(accessToken));
         if (record == null) {
             // key 不存在：令牌未签发、已过期或已被吊销（如 revokeClientAuthorization）
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
@@ -1231,396 +752,22 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     public void revokeClientAuthorization(Long uid, String clientId) {
         // 1. 台账先置为已吊销：列表/统计立即收敛；无记录时也幂等成功
         oauthGrantMapper.markRevokedByUidAndClient(uid, clientId);
-
-        // 2. 清理 Redis 反向索引中属于该 clientId 的令牌
-        String indexKey = RedisKeyUtil.uidOauth(uid);
-        Set<String> members = stringRedisTemplate.opsForSet().members(indexKey);
-        if (members == null) {
-            // 无反向索引：该用户可能从未签发过令牌，属正常情况，直接结束
-            return;
-        }
-        for (String member : members) {
-            String tokenKey = resolveTokenKeyByMember(member);
-            if (tokenKey == null) {
-                // 无法识别的成员（历史格式/脏数据）：跳过，不做删除以免误删他键
-                continue;
-            }
-            String raw = stringRedisTemplate.opsForValue().get(tokenKey);
-            if (raw == null) {
-                // 令牌 key 已消失（过期/被吊销）：顺手摘除索引残留成员
-                stringRedisTemplate.opsForSet().remove(indexKey, member);
-                continue;
-            }
-            Map<String, Object> record = readJsonMapValue(raw);
-            // 只删除归属该 clientId 的令牌，其他应用的授权不受影响
-            if (!Objects.equals(clientId, record.get("clientId"))) {
-                continue;
-            }
-            stringRedisTemplate.delete(tokenKey);
-            stringRedisTemplate.opsForSet().remove(indexKey, member);
-        }
+        index.revokeClient(uid, clientId);
     }
 
-    /**
-     * 查询用户对某应用的自定义授权范围（用户自助）
-     *
-     * <p>已授予范围优先取用户自定义表；从未自定义过时等于该应用登记范围，
-     * 以此作基线可保证用户首次追加/取消不会意外丢失原有权限。</p>
-     *
-     * <p>可选范围是系统全部可选权限，不受该应用登记范围限制：
-     * 用户可以在管理页为该应用追加它从未登记/申请过的能力。</p>
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @return 已授予权限 + 系统全部可选权限
-     */
     @Override
     public OAuthUserScopeVO getUserScopeInfo(Long uid, String clientId) {
-        OAuthClient client = requireEnabledClient(clientId);
-        OAuthUserScopeVO vo = new OAuthUserScopeVO();
-        vo.setClientId(client.getId());
-        vo.setClientName(client.getClientName());
-        vo.setGrantedScopes(toScopeItems(currentGrantedScopes(uid, client)));
-        vo.setSelectableScopes(toScopeItems(selectableScopeCodes()));
-        return vo;
+        return permissions.getUserScopeInfo(uid, clientId);
     }
 
-    /**
-     * 为用户追加对某应用的授权权限（只增不减）
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @param scopes   本次要追加的权限标识集合（非空，必须是系统可授予的权限）
-     */
     @Override
     public void grantUserScopes(Long uid, String clientId, List<String> scopes) {
-        OAuthClient client = requireEnabledClient(clientId);
-        Set<String> requested = normalizeRequestedScopes(scopes);
-        requireSelectableScopes(requested);
-        // 基线取当前已授予范围（未自定义过时为应用登记范围），因此追加是一次并集，
-        // 不会因为用户只提交新增项而把原有权限意外收窄
-        Set<String> merged = new LinkedHashSet<>(currentGrantedScopes(uid, client));
-        merged.addAll(requested);
-        saveUserScopes(uid, clientId, merged);
-        LogUtil.debug(OAuthTokenServiceImpl.class, "[OAuth] 追加应用授权范围: uid={}, clientId={}, scopes={}",
-                uid, clientId, String.join(",", merged));
+        permissions.grantUserScopes(uid, clientId, scopes);
     }
 
-    /**
-     * 取消用户对某应用的已授权权限（只减不增）
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @param scopes   本次要取消的权限标识集合（非空；未授予的项会被忽略，便于重试幂等）
-     */
     @Override
     public void revokeUserScopes(Long uid, String clientId, List<String> scopes) {
-        OAuthClient client = requireEnabledClient(clientId);
-        Set<String> requested = normalizeRequestedScopes(scopes);
-        Set<String> remaining = new LinkedHashSet<>(currentGrantedScopes(uid, client));
-        remaining.removeAll(requested);
-        if (remaining.isEmpty()) {
-            // 剩余为空意味着该应用不再有任何权限，令牌也就失去意义，应改走整体撤销授权
-            throw new BusinessException(ResultCode.PARAM_ERROR, "至少保留一项权限；如需全部取消请撤销该应用授权");
-        }
-        saveUserScopes(uid, clientId, remaining);
-        LogUtil.debug(OAuthTokenServiceImpl.class, "[OAuth] 取消应用授权范围: uid={}, clientId={}, scopes={}",
-                uid, clientId, String.join(",", remaining));
-    }
-
-    /**
-     * 计算最终授权范围：用户自定义范围为权威，覆盖客户端本次申请范围
-     *
-     * <p>用户一旦在确认页或管理页自定义过该应用的权限（oauth_user_scope 有记录），
-     * 之后每次签发都严格按该记录执行：用户追加的权限即使不在客户端登记/申请范围内也会签发，
-     * 用户剔除的权限则不再签发，从而让「下次登录自动授权」与用户的裁剪保持一致。</p>
-     *
-     * <p>用户从未自定义过时保持原有语义：按客户端本次申请范围签发（申请为空则按登记全量）。</p>
-     *
-     * @param client         应用实体
-     * @param requestedScope 客户端申请的权限范围（可空，空则按登记全量）
-     * @param uid            授权用户 uid（可空表示无用户上下文，此时跳过自定义范围）
-     * @return 最终授权的范围（英文逗号分隔）
-     */
-    private String resolveGrantScope(OAuthClient client, String requestedScope, Long uid) {
-        String normalized = normalizeScope(client, requestedScope);
-        return applyCustomGrantScope(client.getId(), uid, normalized);
-    }
-
-    private String applyCustomGrantScope(String clientId, Long uid, String normalized) {
-        Set<String> custom = loadCustomScopes(uid, clientId);
-        if (custom.isEmpty()) {
-            return normalized;
-        }
-        // 与系统可选权限目录求交，剔除枚举已下线的历史权限。
-        Set<String> selectable = selectableScopeCodes();
-        Set<String> granted = new LinkedHashSet<>();
-        for (String scope : custom) {
-            if (selectable.contains(scope)) {
-                granted.add(scope);
-            }
-        }
-        if (granted.isEmpty()) {
-            LogUtil.debug(OAuthTokenServiceImpl.class,
-                    "[OAuth] 用户自定义范围已无有效权限，按申请范围签发: uid={}, clientId={}",
-                    uid, clientId);
-            return normalized;
-        }
-        return String.join(",", granted);
-    }
-
-    /**
-     * 读取用户对某应用的自定义授权范围
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @return 自定义范围集合；未自定义过或无用户上下文时返回空集合
-     */
-    private Set<String> loadCustomScopes(Long uid, String clientId) {
-        if (uid == null || !StringUtils.hasText(clientId)) {
-            return Collections.emptySet();
-        }
-        OAuthUserScope record = oauthUserScopeMapper.selectByUidAndClient(uid, clientId);
-        return record == null ? Collections.emptySet() : splitScopes(record.getScopes());
-    }
-
-    /**
-     * 计算用户对某应用当前已授予的权限集合
-     *
-     * <p>未自定义过时返回应用登记范围，并以登记范围作为「追加/取消」的基线，
-     * 保证用户首次操作不会因为基线为空而意外丢失原有权限。</p>
-     *
-     * @param uid    用户 uid
-     * @param client 应用实体
-     * @return 当前已授予的权限集合
-     */
-    private Set<String> currentGrantedScopes(Long uid, OAuthClient client) {
-        Set<String> custom = loadCustomScopes(uid, client.getId());
-        return custom.isEmpty() ? registeredScopeCodes(client) : custom;
-    }
-
-    /**
-     * 解析应用登记的权限标识（排除仅限管理员授予的元范围 all）
-     *
-     * <p>用作「用户从未自定义过」场景下已授予范围的基线。</p>
-     *
-     * @param client 应用实体
-     * @return 该应用登记范围内可用的权限集合
-     */
-    private Set<String> registeredScopeCodes(OAuthClient client) {
-        Set<String> codes = new LinkedHashSet<>();
-        if (!StringUtils.hasText(client.getScopes())) {
-            return codes;
-        }
-        for (String item : client.getScopes().split(",")) {
-            String code = item.trim();
-            if (!StringUtils.hasText(code) || OAuthScope.ALL.getCode().equals(code)) {
-                continue;
-            }
-            if (OAuthScope.findByCode(code).isPresent()) {
-                codes.add(code);
-            }
-        }
-        return codes;
-    }
-
-    /**
-     * 系统可供用户自选的权限标识集合
-     *
-     * <p>取自 {@link OAuthScope#selectable()}，即枚举中所有非 manualOnly 的权限；
-     * 元范围 all 仅限管理员写库授予，不向用户暴露。</p>
-     *
-     * @return 可选权限标识集合，顺序与枚举声明一致
-     */
-    private Set<String> selectableScopeCodes() {
-        Set<String> codes = new LinkedHashSet<>();
-        for (OAuthScope scope : OAuthScope.selectable()) {
-            codes.add(scope.getCode());
-        }
-        return codes;
-    }
-
-    /**
-     * 校验请求的权限集合必须都是系统可授予的权限
-     *
-     * <p>用户追加的范围不受应用登记范围限制（可授予该应用从未登记/申请过的能力），
-     * 但必须是系统已知且允许用户自选的权限，元范围 all 不在此列。</p>
-     *
-     * @param requested 请求的权限集合
-     */
-    private void requireSelectableScopes(Set<String> requested) {
-        if (!selectableScopeCodes().containsAll(requested)) {
-            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "存在系统不支持的授权范围");
-        }
-    }
-
-    /**
-     * 归一化权限入参：去空白、去重，并保证结果非空
-     *
-     * @param scopes 权限标识列表
-     * @return 归一化后的有序权限集合
-     */
-    private Set<String> normalizeRequestedScopes(List<String> scopes) {
-        Set<String> requested = new LinkedHashSet<>();
-        if (scopes != null) {
-            for (String item : scopes) {
-                if (StringUtils.hasText(item)) {
-                    requested.add(item.trim());
-                }
-            }
-        }
-        if (requested.isEmpty()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "授权范围不能为空");
-        }
-        return requested;
-    }
-
-    /**
-     * 英文逗号串切分为有序去重集合（忽略空白项）
-     *
-     * @param scopeText 权限范围串（可空）
-     * @return 权限标识集合
-     */
-    private Set<String> splitScopes(String scopeText) {
-        Set<String> scopes = new LinkedHashSet<>();
-        if (!StringUtils.hasText(scopeText)) {
-            return scopes;
-        }
-        for (String item : scopeText.split(",")) {
-            if (StringUtils.hasText(item)) {
-                scopes.add(item.trim());
-            }
-        }
-        return scopes;
-    }
-
-    /**
-     * 权限收敛：把请求范围限制在凭证已有范围之内（只减不增）。
-     *
-     * <p>用于按凭证签发短期令牌时的最小权限场景（PAT 签发、授权确认页裁剪）：调用方可指定一个子集换取更小权限的
-     * 短时 access_token，但不能借此扩大权限。凭证范围为元范围 {@code all} 时视为覆盖全部已知权限。
-     * 范围存在上下级关系，凭证持有上级范围（如 {@code gama-data.read}）时可收敛为其子范围
-     * （如 {@code arknights-data.read}），判断见 {@link OAuthScope#covers(String, OAuthScope)}。</p>
-     *
-     * @param heldScope      凭证已有权限串（英文逗号分隔，可能为元范围 all）
-     * @param requestedScope 请求收敛到的权限串
-     * @return 收敛后的权限串（保持请求顺序）
-     */
-    private String narrowScope(String heldScope, String requestedScope) {
-        Set<String> requested = splitScopes(requestedScope);
-        if (requested.isEmpty()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "scope 不能为空");
-        }
-        // 逐项校验：必须是系统已知标识，避免任意字符串被写进令牌
-        for (String code : requested) {
-            if (OAuthScope.findByCode(code).isEmpty()) {
-                throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "存在系统不支持的授权范围: " + code);
-            }
-        }
-        // 逐项校验覆盖关系：凭证的任一已授予范围能覆盖所需范围即可（含上级范围覆盖子范围）
-        Set<String> held = splitScopes(heldScope);
-        for (String code : requested) {
-            OAuthScope required = OAuthScope.findByCode(code).orElseThrow();
-            boolean covered = held.stream().anyMatch(value -> OAuthScope.covers(value, required));
-            if (!covered) {
-                throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 不能超出凭证已有权限");
-            }
-        }
-        return String.join(",", requested);
-    }
-
-    /**
-     * 权限标识集合转确认页/管理页展示条目
-     *
-     * @param scopeCodes 权限标识集合
-     * @return 权限条目列表（描述取自 OAuthScope，未知标识原样返回）
-     */
-    private List<ScopeItemVO> toScopeItems(Set<String> scopeCodes) {
-        List<ScopeItemVO> items = new ArrayList<>(scopeCodes.size());
-        for (String code : scopeCodes) {
-            items.add(new ScopeItemVO(code, describeScope(code)));
-        }
-        return items;
-    }
-
-    /**
-     * 覆盖写入用户自定义授权范围，并把变更同步到已签发令牌与授权台账
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @param scopes   调整后的权限集合（非空）
-     */
-    private void saveUserScopes(Long uid, String clientId, Set<String> scopes) {
-        if (scopes.isEmpty()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "授权范围不能为空");
-        }
-        String joined = String.join(",", scopes);
-        // upsert 依赖 uk_uid_client 唯一键，避免「先查再写」在并发提交下产生两行
-        oauthUserScopeMapper.upsert(uid, clientId, joined);
-        // 同步已签发令牌：调整后应立即生效，而不是等令牌自然过期或用户重新授权
-        syncIssuedTokenScopes(uid, clientId, joined);
-        // 同步授权台账：台账是「我的授权」列表的数据来源，否则列表仍展示调整前的范围
-        oauthGrantMapper.updateScopeByUidAndClient(uid, clientId, joined);
-    }
-
-    /**
-     * 把新的授权范围同步到该用户在该应用下已签发的令牌（access_token 与 refresh_token）
-     *
-     * <p>令牌以明文作为 Redis key，反向索引 tcl:uid:oauth:{uid} 记录了该用户全部令牌，
-     * 因此可据此定位并逐个改写记录内的 scope。回写时沿用剩余 TTL，避免变相延长授权有效期。</p>
-     *
-     * @param uid      用户 uid
-     * @param clientId 应用客户端 ID
-     * @param scope    调整后的授权范围（英文逗号分隔）
-     */
-    private void syncIssuedTokenScopes(Long uid, String clientId, String scope) {
-        String indexKey = RedisKeyUtil.uidOauth(uid);
-        Set<String> members = stringRedisTemplate.opsForSet().members(indexKey);
-        if (members == null) {
-            return;
-        }
-        for (String member : members) {
-            String tokenKey = resolveTokenKeyByMember(member);
-            if (tokenKey == null) {
-                continue;
-            }
-            String raw = stringRedisTemplate.opsForValue().get(tokenKey);
-            if (raw == null) {
-                // 令牌已过期或被吊销：顺手摘除索引残留成员
-                stringRedisTemplate.opsForSet().remove(indexKey, member);
-                continue;
-            }
-            Map<String, Object> record = readJsonMapValue(raw);
-            // 只改写归属该应用的令牌，其他应用的授权不受影响
-            if (!Objects.equals(clientId, record.get("clientId"))) {
-                continue;
-            }
-            record.put("scope", scope);
-            Long remainingSeconds = stringRedisTemplate.getExpire(tokenKey, TimeUnit.SECONDS);
-            if (remainingSeconds == null || remainingSeconds <= 0) {
-                continue;
-            }
-            stringRedisTemplate.opsForValue()
-                    .set(tokenKey, writeJsonValue(record), remainingSeconds, TimeUnit.SECONDS);
-        }
-    }
-
-    /**
-     * 把反向索引成员（access:/refresh: 前缀）映射为对应的令牌 key
-     *
-     * @param member 反向索引成员
-     * @return 令牌 key；无法识别的成员返回 null
-     */
-    private String resolveTokenKeyByMember(String member) {
-        if (member.startsWith(OAUTH_ACCESS_MEMBER_PREFIX)) {
-            String token = member.substring(OAUTH_ACCESS_MEMBER_PREFIX.length());
-            return RedisKeyUtil.oauthAccess(token);
-        }
-        if (member.startsWith(OAUTH_REFRESH_MEMBER_PREFIX)) {
-            String token = member.substring(OAUTH_REFRESH_MEMBER_PREFIX.length());
-            return RedisKeyUtil.oauthRefresh(token);
-        }
-        return null;
+        permissions.revokeUserScopes(uid, clientId, scopes);
     }
 
     /**
@@ -1643,7 +790,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             grant.setUid(uid);
             grant.setClientId(client.getId());
             grant.setScope(scope);
-            grant.setTokenHash(sha256Hex(refreshToken));
+            grant.setTokenHash(SignUtil.sha256(refreshToken));
             grant.setFamilyId(familyId);
             LocalDateTime now = LocalDateTime.now();
             grant.setIssueTime(now);
@@ -1656,136 +803,40 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         }
     }
 
-    /**
-     * 计算字符串的 SHA-256 十六进制摘要（用于台账存储 refresh_token 摘要）
-     *
-     * @param value 原始字符串
-     * @return 64 位十六进制摘要
-     */
-    private String sha256Hex(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                String segment = Integer.toHexString(0xFF & b);
-                if (segment.length() == 1) {
-                    hex.append('0');
-                }
-                hex.append(segment);
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "令牌摘要计算失败");
-        }
-    }
-
-    /**
-     * 签发客户端获准获得的令牌并写入 Redis。
-     *
-     * <p>access token 始终签发；只有客户端登记了 {@code refresh_token} grant 时才创建
-     * refresh token、Redis 记录、反向索引成员，并同步写入授权台账表。
-     * 这样 grant_types 不再只是展示字段。</p>
-     *
-     * @param client 客户端
-     * @param uid    用户 uid
-     * @param scope  授权范围
-     * @return 令牌响应
-     */
-    private OAuthTokenVO issueTokens(OAuthClient client, Long uid, String scope) {
-        requireExistingUser(uid);
+    /** 直连登录总是签发刷新令牌，授权码登录按客户端登记的 grant 类型决定。 */
+    private OAuthTokenVO issueTokens(OAuthClient client, Long uid, String scope, boolean directLogin) {
         long accessTtl = resolveAccessTokenTtl(client);
 
         // 1. access_token：写令牌记录（uid/clientId/scope，TTL 由客户端或全局默认决定）
         String accessToken = OAuthUtil.generateToken();
-        writeJson(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
+        records.put(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
         // 同步登记 uid 反向索引，供“按用户整体撤销某应用”时定位令牌
         stringRedisTemplate.opsForSet().add(
-                RedisKeyUtil.uidOauth(uid), OAUTH_ACCESS_MEMBER_PREFIX + accessToken);
+                RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken);
 
         // 2. refresh_token 按客户端登记能力决定是否签发（grant_types 参与实际判断，而非仅展示）
         String refreshToken = null;
         // 开启轮转的客户端在签发时即确定家族标识，之后每次轮转都继承同一个家族
         String familyId = isRefreshRotationEnabled(client) ? OAuthUtil.generateToken() : null;
-        if (isGrantAllowed(client, OAuthGrantType.REFRESH_TOKEN)) {
+        if (directLogin || clients.isGrantAllowed(client, OAuthGrantType.REFRESH_TOKEN)) {
             long refreshTtl = resolveRefreshTokenTtl(client);
             refreshToken = OAuthUtil.generateToken();
-            writeJson(RedisKeyUtil.oauthRefresh(refreshToken),
+            records.put(RedisKeyUtil.oauthRefresh(refreshToken),
                     createRefreshRecord(client, uid, scope, familyId), refreshTtl);
             stringRedisTemplate.opsForSet().add(
-                    RedisKeyUtil.uidOauth(uid), OAUTH_REFRESH_MEMBER_PREFIX + refreshToken);
+                    RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.REFRESH_MEMBER_PREFIX + refreshToken);
             // 家族索引登记首发的 access 与 refresh，使重放判定后能整族吊销
-            addFamilyMember(familyId, OAUTH_REFRESH_MEMBER_PREFIX + refreshToken, refreshTtl);
-            addFamilyMember(familyId, OAUTH_ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
+            index.addFamilyMember(familyId, OAuthTokenIndex.REFRESH_MEMBER_PREFIX + refreshToken, refreshTtl);
+            index.addFamilyMember(familyId, OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken, accessTtl);
             // 授权台账：持久化查询与审计，失败不阻断签发
             recordGrant(client, uid, scope, refreshToken, refreshTtl, familyId);
         }
 
         // 3. 低频触发反向索引清理，控制 Set 体积；失败不影响本次签发结果
-        maybeCleanupExpiredGrantMembers(uid);
+        index.cleanupExpiredMembers(uid);
         return buildTokenResponse(accessToken, refreshToken, accessTtl, scope);
     }
 
-    /**
-     * 概率性惰性清理 uid 反向索引中的过期令牌成员
-     *
-     * <p>令牌 key 各自带 TTL 自动过期，但反向索引 Set 永不过期、Redis 不会摘除死成员；
-     * 逐条吊销只能清理当次，整体吊销前集合会随每次刷新持续膨胀。因此每次签发
-     * access_token 时以低概率触发一次清理：只检查有意义的规模（集合较大），且单次
-     * 检查数量受限，把偶发开销控制在可接受范围。清理失败只告警，不阻断签发。</p>
-     *
-     * @param uid 用户 uid
-     */
-    private void maybeCleanupExpiredGrantMembers(Long uid) {
-        // 概率闸门：1/100 的签发请求才会继续往下走，把清理开销摊薄到大量正常请求上
-        if (ThreadLocalRandom.current().nextInt(GRANT_INDEX_CLEANUP_PROBABILITY) != 0) {
-            return;
-        }
-        String indexKey = RedisKeyUtil.uidOauth(uid);
-        try {
-            Set<String> members = stringRedisTemplate.opsForSet().members(indexKey);
-            // 集合太小说明残留成员有限，清理收益低于一次 SMEMBERS 的网络开销，直接跳过
-            if (members == null || members.size() < GRANT_INDEX_CLEANUP_MIN_SIZE) {
-                return;
-            }
-            int checked = 0;
-            for (String member : members) {
-                // 单次最多检查 200 个成员，避免大集合一次性遍历造成请求长尾
-                if (checked >= GRANT_INDEX_CLEANUP_CHECK_LIMIT) {
-                    break;
-                }
-                checked++;
-                // 按成员前缀还原出对应的令牌 key（access:/refresh:）
-                String tokenKey = null;
-                if (member.startsWith(OAUTH_ACCESS_MEMBER_PREFIX)) {
-                    String token = member.substring(OAUTH_ACCESS_MEMBER_PREFIX.length());
-                    tokenKey = RedisKeyUtil.oauthAccess(token);
-                } else if (member.startsWith(OAUTH_REFRESH_MEMBER_PREFIX)) {
-                    String token = member.substring(OAUTH_REFRESH_MEMBER_PREFIX.length());
-                    tokenKey = RedisKeyUtil.oauthRefresh(token);
-                }
-                // 令牌 key 已消失（过期/被吊销）则摘除残留成员；删除幂等
-                if (tokenKey != null && !Boolean.TRUE.equals(stringRedisTemplate.hasKey(tokenKey))) {
-                    stringRedisTemplate.opsForSet().remove(indexKey, member);
-                }
-            }
-        } catch (Exception e) {
-            // 清理属旁路优化，任何异常只告警，绝不阻断令牌签发主流程
-            LogUtil.warn(OAuthTokenServiceImpl.class, "[OAuth] 反向索引惰性清理失败: uid={}", uid, e);
-        }
-    }
-
-    /**
-     * 创建持久化到 Redis 的 access token 记录。
-     *
-     * <p>记录内容刻意保持精简：uid（资源归属）、clientId（签发方，用于归属校验与整体撤销）、
-     * scope（授权范围，供资源服务器鉴权）。令牌明文即 Redis key，记录内不再冗余保存。</p>
-     *
-     * @param client 签发该令牌的客户端
-     * @param uid    用户 uid
-     * @param scope  授权范围
-     * @return 可直接序列化写入 Redis 的记录
-     */
     /** 将 Redis JSON 中的数字字段安全转换为 uid。 */
     private Long numberToLong(Object value) {
         return value instanceof Number number ? number.longValue() : null;
@@ -1795,6 +846,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     private String stringValue(Object value) {
         return value instanceof String text ? text : null;
     }
+
     private Map<String, Object> createAccessRecord(OAuthClient client, Long uid, String scope) {
         Map<String, Object> record = new HashMap<>();
         record.put("uid", uid);
@@ -1803,25 +855,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         return record;
     }
 
-    /**
-     * 创建 refresh token 记录（不记录与派生 access 的父子关联）。
-     *
-     * <p>refresh 与 access 之间不维护引用关系，因此 refresh 刷新或吊销都不影响已签发的
-     * access，后者由自身 TTL 与反向索引惰性清理收敛。开启轮转的客户端会写入家族标识，
-     * 使同一条轮转链上的凭证可通过家族索引被整体吊销。</p>
-     *
-     * @param client   签发该令牌的客户端
-     * @param uid      用户 uid
-     * @param scope    授权范围
-     * @param familyId 令牌家族标识（未开启轮转时为 null，不写入该字段）
-     * @return 可直接序列化写入 Redis 的记录
-     */
-
     private Map<String, Object> createRefreshRecord(OAuthClient client, Long uid, String scope, String familyId) {
-        Map<String, Object> record = new HashMap<>();
-        record.put("uid", uid);
-        record.put("clientId", client.getId());
-        record.put("scope", scope);
+        Map<String, Object> record = createAccessRecord(client, uid, scope);
         if (StringUtils.hasText(familyId)) {
             record.put("familyId", familyId);
         }
@@ -1845,7 +880,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
      * @return 令牌家族标识
      */
     private String resolveFamilyId(String rawRecord) {
-        Object familyId = readJsonMapValue(rawRecord).get("familyId");
+        Object familyId = records.decode(rawRecord).get("familyId");
         if (familyId instanceof String value && StringUtils.hasText(value)) {
             return value;
         }
@@ -1871,28 +906,6 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     }
 
     /**
-     * 把令牌成员登记进令牌家族索引
-     *
-     * <p>家族索引整体 TTL 只在小于成员有效期时才被延长，保证家族不会先于成员过期而失去
-     * 整族吊销能力，也不会因为登记短期 access 而缩短已有的家族有效期。</p>
-     *
-     * @param familyId   令牌家族标识（为空表示未开启轮转，直接跳过）
-     * @param member     索引成员（access:{token} 或 refresh:{token}）
-     * @param ttlSeconds 该成员的有效期（秒）
-     */
-    private void addFamilyMember(String familyId, String member, long ttlSeconds) {
-        if (!StringUtils.hasText(familyId) || ttlSeconds <= 0) {
-            return;
-        }
-        String familyKey = RedisKeyUtil.oauthFamily(familyId);
-        stringRedisTemplate.opsForSet().add(familyKey, member);
-        Long remaining = stringRedisTemplate.getExpire(familyKey, TimeUnit.SECONDS);
-        if (remaining == null || remaining < ttlSeconds) {
-            stringRedisTemplate.expire(familyKey, ttlSeconds, TimeUnit.SECONDS);
-        }
-    }
-
-    /**
      * 轮转后同步授权台账：把授权行的令牌摘要替换为新 refresh_token 的摘要并补写家族标识
      *
      * <p>授权行沿用同一条记录（授权时间与到期时间不变），因此刷新不会让「我的授权」列表
@@ -1904,7 +917,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
      */
     private void rotateGrantTokenHash(String oldRefreshToken, String newRefreshToken, String familyId) {
         try {
-            oauthGrantMapper.rotateTokenHash(sha256Hex(oldRefreshToken), sha256Hex(newRefreshToken), familyId);
+            oauthGrantMapper.rotateTokenHash(SignUtil.sha256(oldRefreshToken), SignUtil.sha256(newRefreshToken), familyId);
         } catch (Exception e) {
             LogUtil.warn(OAuthTokenServiceImpl.class, "[OAuth] 轮转同步授权台账失败: familyId={}", familyId, e);
         }
@@ -1956,291 +969,13 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         }
     }
 
-    /** 加载客户端并校验启用状态。 */
-    private OAuthClient requireEnabledClient(String clientId) {
-        if (!StringUtils.hasText(clientId)) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        OAuthClient client = oauthClientMapper.selectById(clientId);
-        if (client == null || client.getOwnerEnabled() == null || client.getOwnerEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        if (client.getAdminApproved() == null || client.getAdminApproved() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_BANNED);
-        }
-        return client;
-    }
-
-    /**
-     * 校验客户端已启用、已审批且已开通直连认证能力（direct_auth_enabled=1）
-     *
-     * <p>用于自定义令牌查询等「仅限直连应用」的 OAuth 侧接口：直连能力由管理员逐应用显式开通，
-     * 天然排除公共客户端（无法通过直连认证流程）与未经审批的应用。任一条件不满足即拒绝，
-     * 避免普通第三方应用凭 access_token 读取用户的自定义令牌明文。</p>
-     *
-     * @param clientId 客户端 ID
-     * @throws BusinessException 客户端无效/未审批（沿用 requireEnabledClient 的错误码）
-     *                           或未开通直连认证能力（90014）
-     */
     @Override
     public void requireDirectAuthEnabledClient(String clientId) {
-        OAuthClient client = requireEnabledClient(clientId);
-        if (client.getDirectAuthEnabled() == null || client.getDirectAuthEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_DIRECT_AUTH_NOT_ALLOWED);
-        }
+        clients.requireDirectClient(clientId);
     }
 
-    /**
-     * 校验 PAT 签发时明确选择的权限，至少包含一个系统可自助签发的权限。
-     */
     @Override
     public String resolveSelfIssuedScope(String requestedScope) {
-        Set<String> scopes = splitScopes(requestedScope);
-        if (scopes.isEmpty()) {
-            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 至少须指定一个权限");
-        }
-        requireSelectableScopes(scopes);
-        return String.join(",", scopes);
-    }
-
-    /**
-     * 校验回调地址是否在白名单内（精确匹配）
-     *
-     * @param client      客户端实体
-     * @param redirectUri 回调地址
-     */
-    private void checkRedirectUri(OAuthClient client, String redirectUri) {
-        if (!StringUtils.hasText(redirectUri) || !StringUtils.hasText(client.getRedirectUris())) {
-            throw new BusinessException(ResultCode.OAUTH_REDIRECT_URI_INVALID);
-        }
-        Set<String> whitelist = new HashSet<>(Arrays.asList(client.getRedirectUris().split(",")));
-        if (!whitelist.contains(redirectUri)) {
-            throw new BusinessException(ResultCode.OAUTH_REDIRECT_URI_INVALID);
-        }
-    }
-
-    /**
-     * 归一化并校验 scope：请求的 scope 必须是客户端已授权范围的子集
-     *
-     * <p>元范围 {@code all} 只可能由管理员手工写库授予，且仅对机密客户端生效；登记了 all
-     * 的客户端视为可申请任意具体范围，未显式申请范围时签发通配令牌（scope=all）。</p>
-     *
-     * @param client 客户端实体
-     * @param scope  请求的 scope（可空）
-     * @return 最终授权的 scope（逗号分隔）
-     */
-    private String normalizeScope(OAuthClient client, String scope) {
-        // 1. 把客户端登记在库中的 scopes（英文逗号分隔）解析为集合。
-        //    使用 LinkedHashSet：一是去重（管理员可能重复登记同一 scope），
-        //    二是保留登记顺序，保证未传 scope 时 String.join 的输出稳定、可复现。
-        Set<String> allowed = new LinkedHashSet<>(Arrays.asList(client.getScopes().split(",")));
-        // 2. 配置兜底校验：登记项必须都是系统已知的 scope 标识。
-        //    出现未知值说明数据库配置与代码枚举已发生漂移，此时直接拒绝服务，
-        //    而不是"忽略未知项"继续放行——否则客户端可能带着代码无法解释的权限标签走完授权流程。
-        if (allowed.stream().anyMatch(value -> OAuthScope.findByCode(value).isEmpty())) {
-            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "客户端存在不支持的授权范围");
-        }
-        // 3. 判断客户端是否登记了元范围 all（通配全部接口权限）
-        boolean hasAll = allowed.contains(OAuthScope.ALL.getCode());
-        // 公共客户端的 redirect_uri 一旦被劫持，all 等于交出全部接口权限，因此即使被手工写库也直接拒绝。
-        // 判定依据是 auth_methods 是否声明 client_secret_post（机密客户端），而不是 client_secret 是否为空，
-        // 避免公共客户端残留了一个密钥字段就被误判为机密客户端、进而放行 all。
-        if (hasAll && !OAuthClientAuthMethod.CLIENT_SECRET_POST.matches(client.getAuthMethods())) {
-            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "all 仅限机密客户端使用");
-        }
-        // 4. 计算"本次可申请集合"，两种客户端语义不同：
-        //    - 未登记 all：可申请集合 = 登记集合本身，保持"只能申请登记过的具体 scope"的子集语义；
-        //    - 已登记 all：该客户端被视为可申请任意具体范围，因此把可申请集合展开为
-        //      「全部可选的具体范围 + all 本身」，使请求具体 scope 与请求 all 都能通过校验。
-        Set<String> effectiveAllowed = allowed;
-        if (hasAll) {
-            Set<String> expanded = new LinkedHashSet<>();
-            for (OAuthScope item : OAuthScope.selectable()) {
-                expanded.add(item.getCode());
-            }
-            expanded.add(OAuthScope.ALL.getCode());
-            effectiveAllowed = expanded;
-        }
-        // 5. 请求未显式携带 scope（空/null）：按客户端能力给出默认授权范围
-        //    - 登记 all：返回通配标识 all，表示不受具体范围约束；
-        //    - 未登记 all：返回登记范围内全部具体 scope 的逗号串（即默认授予全部已登记权限）。
-        if (!StringUtils.hasText(scope)) {
-            return hasAll ? OAuthScope.ALL.getCode() : String.join(",", effectiveAllowed);
-        }
-        // 6. 请求携带了 scope：逐项做双重校验，两项都通过才允许
-        //    ① 必须是系统已知标识（OAuthScope 可解析），防任意字符串写进令牌；
-        //    ② 必须落在本次可申请集合内，防客户端申请未登记权限（权限提升）。
-        //    逐项校验而非整体字符串比较，避免"部分合法 + 部分越权"的请求被整体放行。
-        for (String s : scope.split(",")) {
-            String value = s.trim();
-            if (OAuthScope.findByCode(value).isEmpty() || !effectiveAllowed.contains(value)) {
-                throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 不在授权范围内: " + s.trim());
-            }
-        }
-        // 7. 校验通过后原样返回请求值（保留客户端传入的顺序与写法），不再做二次归一化，
-        //    确保授权码中记录的 scope 与用户实际申请、确认页展示的内容完全一致。
-        return scope;
-    }
-
-    /**
-     * 强制要求客户端登记指定授权类型。
-     *
-     * <p>数据库仍使用英文逗号保存 grantTypes。解析时逐项严格校验白名单；若发现空项
-     * 或未知值，说明存量配置发生漂移，此时拒绝服务而不是猜测管理员意图。</p>
-     *
-     * @param client    客户端实体
-     * @param grantType 当前流程要求的授权类型
-     */
-    private void requireGrantAllowed(OAuthClient client, OAuthGrantType grantType) {
-        if (!isGrantAllowed(client, grantType)) {
-            throw new BusinessException(ResultCode.OAUTH_GRANT_INVALID,
-                    "客户端未登记授权类型: " + grantType.getValue());
-        }
-    }
-
-    /**
-     * 判断客户端是否登记授权类型，同时验证整段数据库配置没有未知值。
-     *
-     * @param client    客户端实体
-     * @param grantType 要查询的授权类型
-     * @return 是否登记
-     */
-    private boolean isGrantAllowed(OAuthClient client, OAuthGrantType grantType) {
-        if (!StringUtils.hasText(client.getGrantTypes())) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID, "客户端 grant_types 配置为空");
-        }
-        boolean allowed = false;
-        for (String configured : client.getGrantTypes().split(",", -1)) {
-            if (!OAuthGrantType.supports(configured)) {
-                throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID,
-                        "客户端存在不受支持的 grant_types 配置");
-            }
-            if (grantType.matches(configured)) {
-                allowed = true;
-            }
-        }
-        return allowed;
-    }
-
-    /**
-     * 严格按数据库声明的认证方式执行客户端认证。
-     *
-     * <p>{@code none} 客户端必须没有存量密钥；即使请求附带了 client_secret 也不把它
-     * 当作认证依据。{@code client_secret_post} 客户端则必须同时具备 BCrypt 哈希和
-     * 正确的表单密钥。未知声明一律视为客户端配置错误。</p>
-     *
-     * @param client       客户端实体
-     * @param clientSecret 请求携带的密钥
-     */
-    private void authenticateClient(OAuthClient client, String clientSecret) {
-        String authMethod = client.getAuthMethods();
-        if (OAuthClientAuthMethod.NONE.matches(authMethod)) {
-            if (StringUtils.hasText(client.getClientSecret())) {
-                throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID, "公共客户端配置不一致");
-            }
-            return;
-        }
-        if (OAuthClientAuthMethod.CLIENT_SECRET_POST.matches(authMethod)) {
-            if (!StringUtils.hasText(client.getClientSecret())
-                    || !StringUtils.hasText(clientSecret)
-                    || !passwordEncoder.matches(clientSecret, client.getClientSecret())) {
-                throw new BusinessException(ResultCode.OAUTH_SECRET_INVALID);
-            }
-            return;
-        }
-        throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID, "客户端认证方式不受支持");
-    }
-
-    /**
-     * 判断客户端是否强制 PKCE
-     *
-     * @param client 客户端实体
-     * @return 是否强制
-     */
-    private boolean isPkceRequired(OAuthClient client) {
-        return client.getRequirePkce() != null && client.getRequirePkce() == 1;
-    }
-
-    /**
-     * PKCE 预校验：携带 challenge 时必须为 S256；公共客户端或配置强制 PKCE 的客户端必须携带 challenge。
-     *
-     * <p>公共客户端的判断依据是 auth_methods 声明，不再从 client_secret 是否为空推断。
-     * 这样残留密钥会在客户端认证阶段被作为配置漂移拒绝，而不会悄悄改变客户端类型。</p>
-     *
-     * @param client              客户端实体
-     * @param codeChallenge       PKCE code_challenge（可空）
-     * @param codeChallengeMethod PKCE 算法
-     */
-    private void validatePkce(OAuthClient client, String codeChallenge, String codeChallengeMethod) {
-        if (StringUtils.hasText(codeChallenge)) {
-            if (!CODE_CHALLENGE_METHOD_S256.equals(codeChallengeMethod)) {
-                throw new BusinessException(ResultCode.OAUTH_PKCE_INVALID, "code_challenge_method 仅支持 S256");
-            }
-        } else if (isPkceRequired(client) || OAuthClientAuthMethod.NONE.matches(client.getAuthMethods())) {
-            throw new BusinessException(ResultCode.OAUTH_PKCE_INVALID, "该客户端必须使用 PKCE");
-        }
-    }
-
-    /**
-     * 写 JSON 对象到 Redis 并设置过期时间
-     *
-     * <p>过期时间由 Redis 自身保证：key 到期即消失，等价于令牌/授权码失效，
-     * 因此无需额外的失效清理任务。</p>
-     *
-     * @param key   Redis key
-     * @param value 待序列化对象
-     * @param ttl   过期秒数
-     */
-    private void writeJson(String key, Object value, long ttl) {
-        stringRedisTemplate.opsForValue().set(key, writeJsonValue(value), ttl, TimeUnit.SECONDS);
-    }
-
-    /**
-     * 将对象序列化为 Redis 使用的 JSON 文本。刷新轮换会先生成文本再交给 Lua，
-     * 保证脚本比较和写入的都是确定值。
-     *
-     * @param value 待序列化对象
-     * @return JSON 文本
-     */
-    private String writeJsonValue(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "OAuth 数据序列化失败");
-        }
-    }
-
-    /**
-     * 从 Redis 读取 JSON 并反序列化为 Map
-     *
-     * @param key Redis key
-     * @return 反序列化结果，key 不存在时返回 null
-     */
-    private Map<String, Object> readJsonMap(String key) {
-        String json = stringRedisTemplate.opsForValue().get(key);
-        if (json == null) {
-            // key 不存在（未签发/已过期/已吊销）统一返回 null，由调用方决定错误语义
-            return null;
-        }
-        return readJsonMapValue(json);
-    }
-
-    /**
-     * 解析已读取的 Redis JSON。调用方保留原始文本时仍使用本方法转换业务字段，
-     * 避免二次读取造成校验对象与原子比较对象不一致。
-     *
-     * @param json Redis 中读取到的原始 JSON 文本
-     * @return 反序列化后的字段 Map
-     */
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> readJsonMapValue(String json) {
-        try {
-            return objectMapper.readValue(json, Map.class);
-        } catch (JsonProcessingException e) {
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "OAuth 数据反序列化失败");
-        }
+        return permissions.resolveSelfIssuedScope(requestedScope);
     }
 }
-
-
-

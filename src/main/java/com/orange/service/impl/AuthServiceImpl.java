@@ -5,7 +5,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.config.OAuthDirectProperties;
 import com.orange.common.config.UserAccentProperties;
-import com.orange.common.enums.OAuthClientAuthMethod;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.DesensitizeUtil;
@@ -20,7 +19,6 @@ import com.orange.entity.dto.auth.LoginRequest;
 import com.orange.entity.dto.auth.RegisterRequest;
 import com.orange.entity.dto.auth.ResetPasswordRequest;
 import com.orange.entity.po.LoginLog;
-import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.auth.LoginVO;
 import com.orange.entity.vo.auth.ServerLoginVO;
@@ -70,7 +68,7 @@ public class AuthServiceImpl implements AuthService {
 
     private final UserInfoMapper userMapper;
     private final LoginLogMapper loginLogMapper;
-    private final OAuthClientMapper oauthClientMapper;
+    private final OAuthClientPolicy clients;
     private final EmailCodeService emailCodeService;
     private final RevokeService revokeService;
     private final OAuthTokenService oauthTokenService;
@@ -106,7 +104,7 @@ public class AuthServiceImpl implements AuthService {
                            OAuthDirectProperties oauthDirectProperties) {
         this.userMapper = userMapper;
         this.loginLogMapper = loginLogMapper;
-        this.oauthClientMapper = oauthClientMapper;
+        this.clients = new OAuthClientPolicy(oauthClientMapper);
         this.emailCodeService = emailCodeService;
         this.revokeService = revokeService;
         this.oauthTokenService = oauthTokenService;
@@ -314,64 +312,6 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 加载 OAuth 客户端并校验启用状态（与直连登录的 client 认证配合使用）
-     *
-     * @param clientId 客户端 ID
-     * @return 客户端实体
-     */
-    private OAuthClient requireEnabledOAuthClient(String clientId) {
-        if (!StringUtils.hasText(clientId)) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        OAuthClient client = oauthClientMapper.selectById(clientId);
-        if (client == null || client.getOwnerEnabled() == null || client.getOwnerEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID);
-        }
-        if (client.getAdminApproved() == null || client.getAdminApproved() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_BANNED);
-        }
-        return client;
-    }
-
-    /**
-     * 旧系统直连登录客户端认证。
-     *
-     * <p>该流程由旧系统后端发起，协议契约始终要求 {@code client_secret_post}。公共客户端
-     * 即使数据库中的密钥为 null，也不能因此跳过认证进入直连登录；否则无后端 Web 应用的 client_id
-     * 会被误当成服务端凭证使用。未知认证方式视为客户端配置错误。</p>
-     *
-     * @param client       客户端实体
-     * @param clientSecret 请求携带的密钥
-     */
-    private void authenticateOAuthClient(OAuthClient client, String clientSecret) {
-        if (OAuthClientAuthMethod.NONE.matches(client.getAuthMethods())) {
-            throw new BusinessException(ResultCode.OAUTH_SECRET_INVALID,
-                    "公共客户端不能使用旧系统直连登录");
-        }
-        if (!OAuthClientAuthMethod.CLIENT_SECRET_POST.matches(client.getAuthMethods())) {
-            throw new BusinessException(ResultCode.OAUTH_CLIENT_INVALID, "客户端认证方式不受支持");
-        }
-        if (!StringUtils.hasText(client.getClientSecret())
-                || !StringUtils.hasText(clientSecret)
-                || !passwordEncoder.matches(clientSecret, client.getClientSecret())) {
-            throw new BusinessException(ResultCode.OAUTH_SECRET_INVALID);
-        }
-    }
-
-    /**
-     * 校验客户端是否已由管理员开通直连认证能力。
-     *
-     * <p>该能力统一控制直连登录和直连注册，默认关闭且不属于 OAuth grant type。</p>
-     *
-     * @param client 已完成基础状态校验的客户端
-     */
-    private void requireDirectAuthEnabled(OAuthClient client) {
-        if (client.getDirectAuthEnabled() == null || client.getDirectAuthEnabled() != 1) {
-            throw new BusinessException(ResultCode.OAUTH_DIRECT_AUTH_NOT_ALLOWED);
-        }
-    }
-
-    /**
      * 直连登录-发起会话：client 认证通过后签发短时发起会话凭证（channel），
      * 前端持 channel 才能调直连登录，避免 client_secret 暴露给浏览器
      *
@@ -382,9 +322,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public DirectLoginSessionVO createDirectSession(String clientId, String clientSecret, String sourceIp) {
         // 1. 客户端认证：仅登记、启用、审批且开通直连认证的加密客户端可发起
-        OAuthClient client = requireEnabledOAuthClient(clientId);
-        authenticateOAuthClient(client, clientSecret);
-        requireDirectAuthEnabled(client);
+        clients.authenticateDirectClient(clientId, clientSecret);
         // 2. 客户端认证通过后，使用一图流转发的来源 IP 进行限流。
         enforceDirectSessionRateLimit(clientId, sourceIp);
         // 3. 签发发起会话凭证（绑定 clientId，短时有效）
@@ -424,8 +362,7 @@ public class AuthServiceImpl implements AuthService {
         // 2. 校验发起会话凭证有效，并重新检查客户端状态和直连权限。
         // 这样管理员关闭权限后，尚未使用的 channel 也会立即被拒绝。
         String clientId = readDirectChannel(channel);
-        OAuthClient client = requireEnabledOAuthClient(clientId);
-        requireDirectAuthEnabled(client);
+        clients.requireDirectClient(clientId);
         // 3. 复用主站的凭证校验与账号失败锁定，IP 仅做短窗口请求限流。
         user = authenticateLogin(type, account, password, code);
         checkUserStatus(user);
@@ -452,8 +389,7 @@ public class AuthServiceImpl implements AuthService {
         enforceRegisterRateLimit("direct-register", ip, request.getEmail());
         // 2. 校验发起会话凭证有效，并重新检查客户端状态和直连权限。
         String clientId = readDirectChannel(channel);
-        OAuthClient client = requireEnabledOAuthClient(clientId);
-        requireDirectAuthEnabled(client);
+        clients.requireDirectClient(clientId);
         // 3. 手动 Bean Validation：直连注册为散参入参未走 @Valid，此处补齐与主站注册一致的格式/长度校验
         validateRegisterRequest(request);
         // 4. 复用注册校验与创建用户逻辑（含邮箱验证码校验、唯一性校验、密码加密）
@@ -607,9 +543,7 @@ public class AuthServiceImpl implements AuthService {
     public ServerLoginVO directUser(String clientId, String clientSecret, String ticket) {
         // 1. 客户端认证并重新检查直连权限，使已签发但未兑换的 ticket 可被立即禁用。
         //    权限校验必须先于票据消费，否则客户端未开通直连认证时会白白烧毁票据
-        OAuthClient client = requireEnabledOAuthClient(clientId);
-        authenticateOAuthClient(client, clientSecret);
-        requireDirectAuthEnabled(client);
+        clients.authenticateDirectClient(clientId, clientSecret);
         if (!StringUtils.hasText(ticket)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "登录票据缺失");
         }

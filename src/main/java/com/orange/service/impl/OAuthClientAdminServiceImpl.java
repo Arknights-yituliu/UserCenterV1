@@ -54,12 +54,6 @@ import java.util.stream.Collectors;
 @Service
 public class OAuthClientAdminServiceImpl implements OAuthClientAdminService {
 
-    /** uidOauth 反向索引中 access_token 成员前缀（与 OAuthTokenServiceImpl 保持一致） */
-    private static final String OAUTH_ACCESS_MEMBER_PREFIX = "access:";
-
-    /** uidOauth 反向索引中 refresh_token 成员前缀（与 OAuthTokenServiceImpl 保持一致） */
-    private static final String OAUTH_REFRESH_MEMBER_PREFIX = "refresh:";
-
     private final OAuthClientMapper oauthClientMapper;
     private final OAuthClientOriginMapper oauthClientOriginMapper;
     private final StringRedisTemplate stringRedisTemplate;
@@ -489,8 +483,8 @@ public class OAuthClientAdminServiceImpl implements OAuthClientAdminService {
      * @param clientId 客户端 ID
      */
     private void revokeTokensByClient(String clientId) {
-        revokeByPrefix(RedisKeyUtil.oauthAccessPrefix(), OAUTH_ACCESS_MEMBER_PREFIX, clientId);
-        revokeByPrefix(RedisKeyUtil.oauthRefreshPrefix(), OAUTH_REFRESH_MEMBER_PREFIX, clientId);
+        revokeByPrefix(RedisKeyUtil.oauthAccessPrefix(), OAuthTokenIndex.ACCESS_MEMBER_PREFIX, clientId);
+        revokeByPrefix(RedisKeyUtil.oauthRefreshPrefix(), OAuthTokenIndex.REFRESH_MEMBER_PREFIX, clientId);
     }
 
     /**

@@ -781,6 +781,42 @@ class OAuthTokenServiceImplTest {
     }
 
     @Test
+    void directLoginStillIssuesRefreshWithoutRefreshGrant() {
+        OAuthClient client = client("client_secret_post", "authorization_code", "secret", 0);
+        client.setDirectAuthEnabled(1);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+
+        OAuthTokenVO result = service.issueDirectToken("client-1", 9L);
+
+        assertNotNull(result.getRefreshToken());
+        assertEquals("user.read", result.getScope());
+        verify(setOperations).add(RedisKeyUtil.uidOauth(9L), "refresh:" + result.getRefreshToken());
+        verify(oauthGrantMapper).insert(any(OAuthGrant.class));
+    }
+
+    @Test
+    void grantingScopesPreservesFamilyAndTtlWithoutChangingOtherClients() throws Exception {
+        String index = RedisKeyUtil.uidOauth(9L);
+        String key = RedisKeyUtil.oauthRefresh("one");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        when(setOperations.members(index)).thenReturn(Set.of("refresh:one", "access:other", "access:dead", "unknown"));
+        when(valueOperations.get(key)).thenReturn(refreshTokenJson("client-1", "family"));
+        when(valueOperations.get(RedisKeyUtil.oauthAccess("other"))).thenReturn(accessTokenJson("client-2"));
+        when(valueOperations.get(RedisKeyUtil.oauthAccess("dead"))).thenReturn(null);
+        when(redisTemplate.getExpire(key, TimeUnit.SECONDS)).thenReturn(73L);
+
+        service.grantUserScopes(9L, "client-1", List.of("arknights-data.write", "user.read"));
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(key), json.capture(), eq(73L), eq(TimeUnit.SECONDS));
+        assertEquals("family", objectMapper.readTree(json.getValue()).path("familyId").asText());
+        assertEquals("user.read,arknights-data.write", objectMapper.readTree(json.getValue()).path("scope").asText());
+        verify(setOperations).remove(index, "access:dead");
+        verify(valueOperations, never()).set(eq(RedisKeyUtil.oauthAccess("other")), anyString(), anyLong(), any());
+        verify(oauthGrantMapper).updateScopeByUidAndClient(9L, "client-1", "user.read,arknights-data.write");
+    }
+
+    @Test
     void deletedUserCannotRefreshRemainingToken() throws Exception {
         when(userInfoMapper.selectById(9L)).thenReturn(null);
         when(oauthClientMapper.selectById("client-1"))

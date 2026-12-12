@@ -1,7 +1,9 @@
 package com.orange.common.enums;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -58,6 +60,12 @@ public enum OAuthScope {
 
     /** 全部授权范围（通配符），仅允许管理员手工写库授予。 */
     ALL("all", "全部权限", "访问平台全部接口（仅限管理员手工授予）", true, true);
+
+    private static final Map<String, OAuthScope> BY_CODE = Arrays.stream(values())
+            .collect(Collectors.toUnmodifiableMap(OAuthScope::getCode, scope -> scope));
+    private static final List<OAuthScope> SELECTABLE = Arrays.stream(values())
+            .filter(scope -> !scope.manualOnly)
+            .toList();
 
     private final String code;
     private final String name;
@@ -153,7 +161,7 @@ public enum OAuthScope {
      * @return 对应范围；未知值返回空
      */
     public static Optional<OAuthScope> findByCode(String code) {
-        return Arrays.stream(values()).filter(scope -> scope.code.equals(code)).findFirst();
+        return code == null ? Optional.empty() : Optional.ofNullable(BY_CODE.get(code));
     }
 
     /**
@@ -165,8 +173,6 @@ public enum OAuthScope {
      * @return 可选项列表，顺序与枚举声明一致
      */
     public static List<OAuthScope> selectable() {
-        return Arrays.stream(values())
-                .filter(scope -> !scope.manualOnly)
-                .collect(Collectors.toList());
+        return new ArrayList<>(SELECTABLE);
     }
 }
