@@ -24,6 +24,9 @@ public interface UserService {
      */
     UserInfoVO getProfile(Long uid);
 
+    /** 查询用户当前是否拥有平台管理员权限。 */
+    boolean isAdmin(Long uid);
+
     /**
      * 修改个人资料（昵称/头像）
      *

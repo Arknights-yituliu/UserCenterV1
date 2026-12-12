@@ -78,6 +78,11 @@ public class UserServiceImpl implements UserService {
         return toUserInfoVO(user);
     }
 
+    @Override
+    public boolean isAdmin(Long uid) {
+        return userMapper.isAdmin(uid);
+    }
+
     /**
      * 修改个人资料（昵称/头像）
      *

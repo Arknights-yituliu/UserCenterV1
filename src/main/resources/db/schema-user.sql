@@ -56,6 +56,18 @@ CREATE TABLE IF NOT EXISTS `user_deletion_audit` (
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '账户注销审计，保留用户资料快照';
 
 -- -------------------------------------------------------------
+-- 1.2 平台管理员
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_admin` (
+    `uid`         BIGINT   NOT NULL COMMENT '管理员用户 UID，对应 user_info.uid',
+    `enabled`     TINYINT  NOT NULL DEFAULT 1 COMMENT '管理员权限：1=启用，0=停用',
+    `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`uid`)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '平台管理员';
+
+-- -------------------------------------------------------------
 -- 2. 登录日志表
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `login_log` (
