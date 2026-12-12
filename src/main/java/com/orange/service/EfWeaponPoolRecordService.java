@@ -1,11 +1,7 @@
 package com.orange.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.common.util.EfPoolRecordUtil;
-import com.orange.common.util.HttpClientUtil;
 import com.orange.common.util.IdGenerator;
 import com.orange.common.util.LogUtil;
 import com.orange.entity.dto.efpool.EfEndfieldUserInfoDTO;
@@ -18,8 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 
 /**
  * 武器寻访记录导入服务
@@ -31,15 +25,6 @@ import java.util.concurrent.ExecutionException;
  */
 @Service
 public class EfWeaponPoolRecordService {
-
-    /** 单批写入数据库的记录数 */
-    private static final int BATCH_SIZE = 200;
-
-    /** 上游接口语言参数 */
-    private static final String LANG = "zh-cn";
-
-    /** 上游接口服务器 ID */
-    private static final String SERVER_ID = "1";
 
     /** 武器寻访记录接口地址 */
     private static final String WEAPON_RECORD_API = "https://ef-webview.hypergryph.com/api/record/weapon";
@@ -85,42 +70,29 @@ public class EfWeaponPoolRecordService {
             }
 
             List<EfWeaponPoolRecordDTO> firstPageList = firstPage.getData().getList();
-            for (EfWeaponPoolRecordDTO dto : firstPageList) {
-                records.add(convertToEntity(dto, roleId));
-            }
-
+            append(records, firstPage, roleId);
             String lastSeqId = firstPageList.get(firstPageList.size() - 1).getSeqId();
-            List<CompletableFuture<EfWeaponPoolRecordResponseDTO>> futures = new ArrayList<>();
-            for (String seqId : EfPoolRecordUtil.initSeqIdList(lastSeqId, existingMaxSeqId)) {
-                futures.add(CompletableFuture.supplyAsync(
-                        () -> requestWeaponPoolRecordApi(u8Token, seqId), taskExecutor));
-            }
-
-            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-            for (CompletableFuture<EfWeaponPoolRecordResponseDTO> future : futures) {
-                try {
-                    EfWeaponPoolRecordResponseDTO page = future.get();
-                    if (!isUsable(page)) {
-                        continue;
-                    }
-                    for (EfWeaponPoolRecordDTO dto : page.getData().getList()) {
-                        records.add(convertToEntity(dto, roleId));
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    LogUtil.error(EfWeaponPoolRecordService.class, "roleId：" + roleId + " 异步任务被中断", e);
-                } catch (ExecutionException e) {
-                    LogUtil.error(EfWeaponPoolRecordService.class,
-                            "roleId：" + roleId + " 异步任务执行失败", e.getCause());
-                }
-            }
+            var pages = new EfPoolRecordImport<EfWeaponPoolRecordResponseDTO>(taskExecutor);
+            pages.submit(lastSeqId, existingMaxSeqId, seqId -> requestWeaponPoolRecordApi(u8Token, seqId));
+            pages.forEachPage(page -> append(records, page, roleId));
         } catch (Exception e) {
             LogUtil.error(EfWeaponPoolRecordService.class, "roleId：" + roleId + " 武器寻访记录导入失败", e);
         }
 
-        batchInsert(records);
-        LogUtil.info(EfWeaponPoolRecordService.class, "roleId：{} 武器寻访记录导入结束，待写入 {} 条，耗时 {} ms",
-                roleId, records.size(), System.currentTimeMillis() - startTime);
+        int submitted = EfPoolRecordImport.writeBatches(records, "武器", batch -> {
+            weaponPoolRecordMapper.batchInsert(batch);
+            return batch.size();
+        });
+        LogUtil.info(EfWeaponPoolRecordService.class, "roleId：{} 武器寻访记录导入结束，提交 {} 条，耗时 {} ms",
+                roleId, submitted, System.currentTimeMillis() - startTime);
+    }
+
+    private void append(List<EfWeaponPoolRecord> rows, EfWeaponPoolRecordResponseDTO page, String roleId) {
+        if (isUsable(page)) {
+            for (EfWeaponPoolRecordDTO dto : page.getData().getList()) {
+                rows.add(convertToEntity(dto, roleId));
+            }
+        }
     }
 
     /**
@@ -136,58 +108,15 @@ public class EfWeaponPoolRecordService {
     }
 
     /**
-     * 分批写入武器寻访记录，重复记录由 INSERT IGNORE 自动忽略
-     *
-     * @param records 待写入记录
-     */
-    private void batchInsert(List<EfWeaponPoolRecord> records) {
-        if (records.isEmpty()) {
-            return;
-        }
-        int successCount = 0;
-        for (int from = 0; from < records.size(); from += BATCH_SIZE) {
-            int to = Math.min(from + BATCH_SIZE, records.size());
-            List<EfWeaponPoolRecord> batch = records.subList(from, to);
-            for (EfWeaponPoolRecord record : batch) {
-                record.setId(idGenerator.nextId());
-            }
-            try {
-                weaponPoolRecordMapper.batchInsert(batch);
-                successCount += batch.size();
-            } catch (Exception e) {
-                LogUtil.error(EfWeaponPoolRecordService.class,
-                        "武器寻访记录批处理插入失败：" + from + "-" + to, e);
-            }
-        }
-        LogUtil.info(EfWeaponPoolRecordService.class, "武器寻访记录插入完成，提交 {} 条", successCount);
-    }
-
-    /**
      * 请求终末地武器寻访记录接口
      *
      * @param u8Token 用于鉴权的 u8Token
      * @param seqId   分页序列 ID，为 null 时取最新一页
-     * @return 接口响应；请求失败或响应无法解析时返回 code=500 的响应
+     * @return 接口响应，未取得有效响应时返回 null
      */
     private EfWeaponPoolRecordResponseDTO requestWeaponPoolRecordApi(String u8Token, String seqId) {
-        String url = WEAPON_RECORD_API + "?lang=" + LANG
-                + "&token=" + EfPoolRecordUtil.encodeToken(u8Token)
-                + "&server_id=" + SERVER_ID;
-        if (seqId != null) {
-            url += "&seq_id=" + seqId;
-        }
-
-        String responseText = HttpClientUtil.get(url, EfPoolRecordUtil.buildHeaders());
-        if (responseText == null) {
-            return new EfWeaponPoolRecordResponseDTO(500, null, "请求终末地武器寻访记录失败");
-        }
-        try {
-            return objectMapper.readValue(responseText, new TypeReference<EfWeaponPoolRecordResponseDTO>() {
-            });
-        } catch (JsonProcessingException e) {
-            LogUtil.error(EfWeaponPoolRecordService.class, "武器寻访记录响应解析失败", e);
-            return new EfWeaponPoolRecordResponseDTO(500, null, "终末地武器寻访记录响应解析失败");
-        }
+        return EfPoolRecordImport.request(WEAPON_RECORD_API, u8Token, null, seqId,
+                objectMapper, EfWeaponPoolRecordResponseDTO.class);
     }
 
     /**
@@ -224,8 +153,8 @@ public class EfWeaponPoolRecordService {
                 dto.getIsNew(),
                 dto.getGachaTs(),
                 dto.getSeqId(),
-                LANG,
-                SERVER_ID
+                EfPoolRecordImport.LANG,
+                EfPoolRecordImport.SERVER_ID
         );
     }
 }

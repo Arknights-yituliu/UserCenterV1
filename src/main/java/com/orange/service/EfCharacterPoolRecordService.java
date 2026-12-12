@@ -1,11 +1,8 @@
 package com.orange.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.util.EfPoolRecordUtil;
-import com.orange.common.util.HttpClientUtil;
 import com.orange.common.util.IdGenerator;
 import com.orange.common.util.LogUtil;
 import com.orange.entity.dto.efpool.EfCharacterPoolRecordDTO;
@@ -18,8 +15,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 
 /**
  * 干员寻访记录导入服务
@@ -53,15 +48,6 @@ public class EfCharacterPoolRecordService {
 
     /** 新手卡池已有记录数达到该值后不再重复拉取 */
     private static final long BEGINNER_POOL_COMPLETE_COUNT = 40L;
-
-    /** 单批写入数据库的记录数 */
-    private static final int BATCH_SIZE = 200;
-
-    /** 上游接口语言参数 */
-    private static final String LANG = "zh-cn";
-
-    /** 上游接口服务器 ID */
-    private static final String SERVER_ID = "1";
 
     /** 干员寻访记录接口地址 */
     private static final String CHARACTER_RECORD_API = "https://ef-webview.hypergryph.com/api/record/char";
@@ -98,24 +84,12 @@ public class EfCharacterPoolRecordService {
         long startTime = System.currentTimeMillis();
         String roleId = userInfo.getRoleId();
         String u8Token = userInfo.getU8Token();
-        List<EfCharacterPoolRecord> records = new ArrayList<>();
-        int giftCount = 0;
-        int skippedCount = 0;
+        CharacterRecords records = new CharacterRecords(roleId);
         LogUtil.info(EfCharacterPoolRecordService.class, "roleId：{} 开始处理干员寻访记录导入任务", roleId);
 
         try {
-            List<String> poolTypes = new ArrayList<>(List.of(SPECIAL_POOL_TYPE, RERUN_POOL_TYPE,
-                    JOINT_POOL_TYPE, STANDARD_POOL_TYPE));
-            LambdaQueryWrapper<EfCharacterPoolRecord> beginnerWrapper = new LambdaQueryWrapper<>();
-            beginnerWrapper.eq(EfCharacterPoolRecord::getRoleId, roleId)
-                    .eq(EfCharacterPoolRecord::getPoolType, BEGINNER_POOL_TYPE)
-                    // 只统计真实抽卡行：赠礼类记录以 gift_ 伪编码落库，不应计入 40 抽上限
-                    .notLikeRight(EfCharacterPoolRecord::getCharId, EfPoolRecordUtil.GIFT_CHAR_PREFIX);
-            if (characterPoolRecordMapper.selectCount(beginnerWrapper) < BEGINNER_POOL_COMPLETE_COUNT) {
-                poolTypes.add(BEGINNER_POOL_TYPE);
-            }
-
-            List<CompletableFuture<EfCharacterPoolRecordResponseDTO>> futures = new ArrayList<>();
+            var pages = new EfPoolRecordImport<EfCharacterPoolRecordResponseDTO>(taskExecutor);
+            List<String> poolTypes = activePoolTypes(roleId);
             for (String poolType : poolTypes) {
                 EfCharacterPoolRecordResponseDTO firstPage = requestCharacterPoolRecordApi(u8Token, poolType, null);
                 if (!isUsable(firstPage)) {
@@ -125,60 +99,62 @@ public class EfCharacterPoolRecordService {
                 }
 
                 List<EfCharacterPoolRecordDTO> firstPageList = firstPage.getData().getList();
-                for (EfCharacterPoolRecordDTO dto : firstPageList) {
-                    if (EfPoolRecordUtil.isUnusableRecord(dto)) {
-                        skippedCount++;
-                        logUnusableRecord(roleId, poolType, dto);
-                        continue;
-                    }
-                    if (EfPoolRecordUtil.isGiftRecord(dto)) {
-                        giftCount++;
-                    }
-                    records.add(convertToEntity(dto, roleId, poolType));
-                }
-
+                records.append(firstPage);
                 String lastSeqId = firstPageList.get(firstPageList.size() - 1).getSeqId();
-                Integer existingMaxSeqId = characterPoolRecordMapper.getMaxSeqIdNumberByPoolType(roleId, poolType);
-                for (String seqId : EfPoolRecordUtil.initSeqIdList(lastSeqId, existingMaxSeqId)) {
-                    futures.add(CompletableFuture.supplyAsync(
-                            () -> requestCharacterPoolRecordApi(u8Token, poolType, seqId), taskExecutor));
-                }
+                Integer existing = characterPoolRecordMapper.getMaxSeqIdNumberByPoolType(roleId, poolType);
+                pages.submit(lastSeqId, existing, seqId -> requestCharacterPoolRecordApi(u8Token, poolType, seqId));
             }
-
-            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-            for (CompletableFuture<EfCharacterPoolRecordResponseDTO> future : futures) {
-                try {
-                    EfCharacterPoolRecordResponseDTO page = future.get();
-                    if (!isUsable(page)) {
-                        continue;
-                    }
-                    for (EfCharacterPoolRecordDTO dto : page.getData().getList()) {
-                        if (EfPoolRecordUtil.isUnusableRecord(dto)) {
-                            skippedCount++;
-                            logUnusableRecord(roleId, page.getPoolType(), dto);
-                            continue;
-                        }
-                        if (EfPoolRecordUtil.isGiftRecord(dto)) {
-                            giftCount++;
-                        }
-                        records.add(convertToEntity(dto, roleId, page.getPoolType()));
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    LogUtil.error(EfCharacterPoolRecordService.class, "roleId：" + roleId + " 异步任务被中断", e);
-                } catch (ExecutionException e) {
-                    LogUtil.error(EfCharacterPoolRecordService.class,
-                            "roleId：" + roleId + " 异步任务执行失败", e.getCause());
-                }
-            }
+            pages.forEachPage(records::append);
         } catch (Exception e) {
             LogUtil.error(EfCharacterPoolRecordService.class, "roleId：" + roleId + " 干员寻访记录导入失败", e);
         }
 
-        batchInsert(records);
+        int affected = EfPoolRecordImport.writeBatches(records.rows, "干员", characterPoolRecordMapper::batchUpsert);
         LogUtil.info(EfCharacterPoolRecordService.class,
-                "roleId：{} 干员寻访记录导入结束，待写入 {} 条（赠礼类 {} 条），跳过脏数据 {} 条，耗时 {} ms",
-                roleId, records.size(), giftCount, skippedCount, System.currentTimeMillis() - startTime);
+                "roleId：{} 干员寻访记录导入结束，待写入 {} 条，影响 {} 行，赠礼 {} 条，跳过 {} 条，耗时 {} ms",
+                roleId, records.rows.size(), affected, records.gifts, records.skipped, System.currentTimeMillis() - startTime);
+    }
+
+    private List<String> activePoolTypes(String roleId) {
+        List<String> poolTypes = new ArrayList<>(List.of(SPECIAL_POOL_TYPE, RERUN_POOL_TYPE,
+                JOINT_POOL_TYPE, STANDARD_POOL_TYPE));
+        LambdaQueryWrapper<EfCharacterPoolRecord> beginnerWrapper = new LambdaQueryWrapper<>();
+        beginnerWrapper.eq(EfCharacterPoolRecord::getRoleId, roleId)
+                .eq(EfCharacterPoolRecord::getPoolType, BEGINNER_POOL_TYPE)
+                // 只统计真实抽卡行：赠礼类记录以 gift_ 伪编码落库，不应计入 40 抽上限
+                .notLikeRight(EfCharacterPoolRecord::getCharId, EfPoolRecordUtil.GIFT_CHAR_PREFIX);
+        if (characterPoolRecordMapper.selectCount(beginnerWrapper) < BEGINNER_POOL_COMPLETE_COUNT) {
+            poolTypes.add(BEGINNER_POOL_TYPE);
+        }
+        return poolTypes;
+    }
+
+    private final class CharacterRecords {
+        private final String roleId;
+        private final List<EfCharacterPoolRecord> rows = new ArrayList<>();
+        private int gifts;
+        private int skipped;
+
+        CharacterRecords(String roleId) {
+            this.roleId = roleId;
+        }
+
+        void append(EfCharacterPoolRecordResponseDTO page) {
+            if (!isUsable(page)) {
+                return;
+            }
+            for (EfCharacterPoolRecordDTO dto : page.getData().getList()) {
+                if (EfPoolRecordUtil.isUnusableRecord(dto)) {
+                    skipped++;
+                    logUnusableRecord(roleId, page.getPoolType(), dto);
+                    continue;
+                }
+                if (EfPoolRecordUtil.isGiftRecord(dto)) {
+                    gifts++;
+                }
+                rows.add(convertToEntity(dto, roleId, page.getPoolType()));
+            }
+        }
     }
 
     /**
@@ -194,62 +170,20 @@ public class EfCharacterPoolRecordService {
     }
 
     /**
-     * 分批写入干员寻访记录，重复记录由唯一键冲突时「只补不毁」地更新
-     *
-     * @param records 待写入记录
-     */
-    private void batchInsert(List<EfCharacterPoolRecord> records) {
-        if (records.isEmpty()) {
-            return;
-        }
-        int affectedRows = 0;
-        for (int from = 0; from < records.size(); from += BATCH_SIZE) {
-            int to = Math.min(from + BATCH_SIZE, records.size());
-            List<EfCharacterPoolRecord> batch = records.subList(from, to);
-            for (EfCharacterPoolRecord record : batch) {
-                record.setId(idGenerator.nextId());
-            }
-            try {
-                affectedRows += characterPoolRecordMapper.batchUpsert(batch);
-            } catch (Exception e) {
-                LogUtil.error(EfCharacterPoolRecordService.class,
-                        "干员寻访记录批处理写入失败：" + from + "-" + to, e);
-            }
-        }
-        LogUtil.info(EfCharacterPoolRecordService.class, "干员寻访记录写入完成，影响 {} 行", affectedRows);
-    }
-
-    /**
      * 请求终末地干员寻访记录接口
      *
      * @param u8Token  用于鉴权的 u8Token
      * @param poolType 卡池类型
      * @param seqId    分页序列 ID，为 null 时取最新一页
-     * @return 接口响应；请求失败或响应无法解析时返回 code=500 的响应
+     * @return 接口响应，未取得有效响应时返回 null
      */
     private EfCharacterPoolRecordResponseDTO requestCharacterPoolRecordApi(String u8Token, String poolType, String seqId) {
-        String url = CHARACTER_RECORD_API + "?lang=" + LANG
-                + "&pool_type=" + poolType
-                + "&token=" + EfPoolRecordUtil.encodeToken(u8Token)
-                + "&server_id=" + SERVER_ID;
-        if (seqId != null) {
-            url += "&seq_id=" + seqId;
+        EfCharacterPoolRecordResponseDTO page = EfPoolRecordImport.request(CHARACTER_RECORD_API, u8Token,
+                poolType, seqId, objectMapper, EfCharacterPoolRecordResponseDTO.class);
+        if (page != null) {
+            page.setPoolType(poolType);
         }
-
-        String responseText = HttpClientUtil.get(url, EfPoolRecordUtil.buildHeaders());
-        if (responseText == null) {
-            return new EfCharacterPoolRecordResponseDTO(500, null, "请求终末地干员寻访记录失败", poolType);
-        }
-        try {
-            EfCharacterPoolRecordResponseDTO response = objectMapper.readValue(
-                    responseText, new TypeReference<EfCharacterPoolRecordResponseDTO>() {
-                    });
-            response.setPoolType(poolType);
-            return response;
-        } catch (JsonProcessingException e) {
-            LogUtil.error(EfCharacterPoolRecordService.class, "干员寻访记录响应解析失败，poolType=" + poolType, e);
-            return new EfCharacterPoolRecordResponseDTO(500, null, "终末地干员寻访记录响应解析失败", poolType);
-        }
+        return page;
     }
 
     /**
@@ -303,9 +237,9 @@ public class EfCharacterPoolRecordService {
                 dto.getIsNew(),
                 dto.getGachaTs(),
                 dto.getSeqId(),
-                LANG,
+                EfPoolRecordImport.LANG,
                 poolType,
-                SERVER_ID
+                EfPoolRecordImport.SERVER_ID
         );
     }
 }
