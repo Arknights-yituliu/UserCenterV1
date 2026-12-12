@@ -1,6 +1,5 @@
 package com.orange.service.impl;
 
-import com.orange.entity.po.AkItemData;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
@@ -30,9 +29,6 @@ import java.util.Map;
  */
 @Component
 public class AkOperatorSaveExecutor {
-
-    /** 提交条数达到该阈值时改为按 ak_uid 全量读取，避免超长 IN 列表 */
-    private static final int FULL_SCAN_THRESHOLD = 100;
 
     /** 批量插入每条 SQL 的行数 */
     private static final int INSERT_BATCH_SIZE = 100;
@@ -136,36 +132,10 @@ public class AkOperatorSaveExecutor {
      * @return 新增/更新/未变更条数统计
      */
     private OperatorSaveResultVO saveOperators(String akUid, List<AkOperatorState> submitted) {
-        Map<String, AkOperatorState> existingMap = loadExisting(akUid, submitted);
-        LocalDateTime now = LocalDateTime.now();
-        List<AkOperatorState> toInsert = new ArrayList<>();
-        List<AkOperatorState> toUpdate = new ArrayList<>();
-        int unchangedCount = 0;
-
-        for (AkOperatorState item : submitted) {
-            AkOperatorState existing = existingMap.get(item.getOperatorId());
-            if (existing == null) {
-                item.setUpdatedAt(now);
-                toInsert.add(item);
-                continue;
-            }
-            if (isSameState(existing, item)) {
-                unchangedCount++;
-                continue;
-            }
-            item.setId(existing.getId());
-            item.setUpdatedAt(now);
-            toUpdate.add(item);
-        }
-
-        for (int from = 0; from < toInsert.size(); from += INSERT_BATCH_SIZE) {
-            int to = Math.min(from + INSERT_BATCH_SIZE, toInsert.size());
-            operatorMapper.batchInsert(toInsert.subList(from, to));
-        }
-        for (AkOperatorState record : toUpdate) {
-            operatorMapper.updateState(record);
-        }
-        return new OperatorSaveResultVO(toInsert.size(), toUpdate.size(), unchangedCount);
+        List<AkOperatorState> rows = submitted.size() >= AkOperatorBatch.FULL_SCAN_THRESHOLD
+                ? operatorMapper.selectByAkUid(akUid)
+                : operatorMapper.selectByAkUidAndIds(akUid, AkOperatorBatch.ids(submitted));
+        return AkOperatorBatch.save(submitted, rows, operatorMapper::batchInsert, operatorMapper::updateState);
     }
 
     /**
@@ -217,7 +187,7 @@ public class AkOperatorSaveExecutor {
                 toInsert.add(item);
                 continue;
             }
-            if (sameValue(existing.getGainTs(), item.getGainTs())) {
+            if (AkOperatorBatch.sameValue(existing.getGainTs(), item.getGainTs())) {
                 continue;
             }
             item.setId(existing.getId());
@@ -231,68 +201,5 @@ public class AkOperatorSaveExecutor {
         }
         // submittedIds 必然非空：本方法已在入口拒绝空集合，避免拼出 NOT IN () 清空全表
         skinMapper.deleteByAkUidAndNotIn(akUid, submittedIds);
-    }
-
-    /**
-     * 读取本次提交涉及的现有记录并按干员编码建立内存映射
-     *
-     * <p>完整上传时按 ak_uid 一次取全部；少量上传时按 operator_id IN (...) 点查。</p>
-     *
-     * @param akUid     游戏账号 UID
-     * @param submitted 本次提交的干员记录
-     * @return 干员编码到现有记录的映射
-     */
-    private Map<String, AkOperatorState> loadExisting(String akUid,
-                                                              List<AkOperatorState> submitted) {
-        List<AkOperatorState> rows;
-        if (submitted.size() >= FULL_SCAN_THRESHOLD) {
-            rows = operatorMapper.selectByAkUid(akUid);
-        } else {
-            List<String> operatorIds = new ArrayList<>(submitted.size());
-            for (AkOperatorState item : submitted) {
-                operatorIds.add(item.getOperatorId());
-            }
-            rows = operatorMapper.selectByAkUidAndIds(akUid, operatorIds);
-        }
-        Map<String, AkOperatorState> existingMap = new HashMap<>(Math.max(16, rows.size() * 2));
-        for (AkOperatorState row : rows) {
-            existingMap.put(row.getOperatorId(), row);
-        }
-        return existingMap;
-    }
-
-    /**
-     * 逐字段比较干员属性是否完全相同（先归一化再比较，null 与 0 等价）
-     *
-     * @param existing  数据库当前值
-     * @param submitted 本次提交值
-     * @return 是否无需更新
-     */
-    private boolean isSameState(AkOperatorState existing, AkOperatorState submitted) {
-        return sameValue(existing.getOwned(), submitted.getOwned())
-                && sameValue(existing.getRarity(), submitted.getRarity())
-                && sameValue(existing.getLevel(), submitted.getLevel())
-                && sameValue(existing.getEvolvePhase(), submitted.getEvolvePhase())
-                && sameValue(existing.getMainSkillLevel(), submitted.getMainSkillLevel())
-                && sameValue(existing.getSkill1(), submitted.getSkill1())
-                && sameValue(existing.getSkill2(), submitted.getSkill2())
-                && sameValue(existing.getSkill3(), submitted.getSkill3())
-                && sameValue(existing.getEquipX(), submitted.getEquipX())
-                && sameValue(existing.getEquipY(), submitted.getEquipY())
-                && sameValue(existing.getEquipD(), submitted.getEquipD())
-                && sameValue(existing.getEquipA(), submitted.getEquipA())
-                && sameValue(existing.getEquipB(), submitted.getEquipB())
-                && sameValue(existing.getPotentialRank(), submitted.getPotentialRank());
-    }
-
-    /**
-     * 数值比较（null 按 0 处理）
-     *
-     * @param left  左值
-     * @param right 右值
-     * @return 是否相等
-     */
-    private boolean sameValue(Integer left, Integer right) {
-        return (left == null ? 0 : left) == (right == null ? 0 : right);
     }
 }

@@ -12,7 +12,6 @@ import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.akoperator.AkPlayerInfoRequest;
 import com.orange.entity.dto.akoperator.ItemEntryRequest;
-import com.orange.entity.dto.akoperator.OperatorItemRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.dto.akoperator.SkinEntryRequest;
 import com.orange.entity.po.AkAccountBinding;
@@ -27,7 +26,6 @@ import com.orange.entity.vo.akoperator.ItemListVO;
 import com.orange.entity.vo.akoperator.ItemVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
-import com.orange.entity.vo.akoperator.OperatorVO;
 import com.orange.entity.vo.akoperator.SkinListVO;
 import com.orange.entity.vo.akoperator.SkinVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
@@ -38,8 +36,6 @@ import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,9 +74,6 @@ public class AkAccountServiceImpl implements AkAccountService {
 
     /** 同一 ak_uid 上传限流窗口（秒）：窗口内最多接受 1 个保存请求，全部绑定该账号的 uid 共享名额 */
     private static final long SAVE_RATE_LIMIT_WINDOW_SECONDS = 2L;
-
-    /** 唯一键冲突/死锁时整事务回滚后的最大重试次数（不含首次执行） */
-    private static final int SAVE_MAX_RETRY = 2;
 
     /** 物品数据 JSON 文本大小上限（字节），防止单条数据过大占用存储 */
     private static final long MAX_ITEM_DATA_BYTES = 2L * 1024 * 1024;
@@ -207,15 +200,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         }
         validateAkUid(akUid);
         requireBinding(akUid, uid);
-        List<AkOperatorState> rows = operatorMapper.selectByAkUid(akUid);
-        List<OperatorVO> items = new ArrayList<>(rows.size());
-        for (AkOperatorState row : rows) {
-            if (!Integer.valueOf(1).equals(row.getOwned())) {
-                continue;
-            }
-            items.add(toOperatorVO(row));
-        }
-        return new OperatorListVO(akUid, items);
+        return new OperatorListVO(akUid, AkOperatorConverter.ownedOperators(operatorMapper.selectByAkUid(akUid)));
     }
 
     /**
@@ -395,8 +380,7 @@ public class AkAccountServiceImpl implements AkAccountService {
         AkPlayerInfoRequest playerInfo = request.getPlayerInfo();
         String akUid = playerInfo.getAkUid();
         validateAkUid(akUid);
-        // 先归一化（缺省/null/空字符串补 0）再校验重复 ID，保证比较语义与落库值一致
-        List<AkOperatorState> operators = normalizeOperators(akUid, request.getOperators());
+        List<AkOperatorState> operators = AkOperatorConverter.skland(akUid, request.getOperators());
         String itemData = serializeItems(request.getItems());
         List<AkSkinState> skins = normalizeSkins(akUid, request.getSkins());
         String playerData = request.getPlayerData();
@@ -404,49 +388,10 @@ public class AkAccountServiceImpl implements AkAccountService {
         // 参数校验通过后占用该 ak_uid 的限流名额；首次上传不做凭据校验，绑定关系由写事务建立
         acquireSaveQuota(akUid);
 
-        return saveWithRetry(akUid, uid, operators, itemData, skins, playerData,
-                playerInfo.getChannelName(), playerInfo.getChannelMasterId(), playerInfo.getNickName());
-    }
-
-    /**
-     * 调用写事务执行器保存，遇唯一键冲突或死锁时整事务回滚后重试整个请求
-     *
-     * <p>限流名额只在首次执行前占用一次，内部重试不重复占用。</p>
-     *
-     * @param akUid      游戏账号 UID
-     * @param uid        用户中心 UID
-     * @param operators  本次提交的干员记录（已归一化）
-     * @param itemData   本次上报的物品 JSON 文本，null 表示不上报物品
-     * @param skins      本次上报的皮肤记录（已归一化），null 表示不上报皮肤
-     * @param playerData      本次上报的 player/info 文本，null 表示不上报
-     * @param channelName     本次上报的渠道名称，null 表示未上报
-     * @param channelMasterId 本次上报的渠道主账号标识，null 表示未上报
-     * @param nickName        本次上报的游戏内角色昵称，null 表示未上报
-     * @return 新增/更新/未变更条数统计
-     */
-    private OperatorSaveResultVO saveWithRetry(String akUid,
-                                               Long uid,
-                                               List<AkOperatorState> operators,
-                                               String itemData,
-                                               List<AkSkinState> skins,
-                                               String playerData,
-                                               String channelName,
-                                               String channelMasterId,
-                                               String nickName) {
-        for (int attempt = 0; ; attempt++) {
-            try {
-                return saveExecutor.save(akUid, uid, operators, itemData, skins, playerData,
-                        channelName, channelMasterId, nickName);
-            } catch (DuplicateKeyException | PessimisticLockingFailureException e) {
-                if (attempt >= SAVE_MAX_RETRY) {
-                    LogUtil.warn(AkAccountServiceImpl.class, "干员数据保存冲突重试耗尽, akUidHash={}, attempts={}",
-                            SignUtil.sha256(akUid), attempt + 1, e);
-                    throw new BusinessException(ResultCode.OPERATOR_SAVE_CONFLICT);
-                }
-                LogUtil.info(AkAccountServiceImpl.class, "干员数据保存冲突，回滚后重试整个请求, akUidHash={}, attempt={}",
-                        SignUtil.sha256(akUid), attempt + 1);
-            }
-        }
+        // 重试整笔写事务，避免重复消耗限流名额。
+        return AkOperatorBatch.retry(() -> "akUidHash=" + SignUtil.sha256(akUid),
+                () -> saveExecutor.save(akUid, uid, operators, itemData, skins, playerData,
+                        playerInfo.getChannelName(), playerInfo.getChannelMasterId(), playerInfo.getNickName()));
     }
 
     /**
@@ -487,25 +432,6 @@ public class AkAccountServiceImpl implements AkAccountService {
     }
 
     /**
-     * 归一化干员数组：数值字段缺省/null 统一补 0（owned 缺省补 1），并拒绝同一请求中的重复干员 ID
-     *
-     * @param akUid 游戏账号 UID
-     * @param items 客户端提交的干员数组（已通过 Bean Validation 的格式与范围校验）
-     * @return 可直接落库的干员记录列表
-     */
-    private List<AkOperatorState> normalizeOperators(String akUid, List<OperatorItemRequest> items) {
-        Set<String> seenIds = new HashSet<>(Math.max(16, items.size() * 2));
-        List<AkOperatorState> result = new ArrayList<>(items.size());
-        for (OperatorItemRequest item : items) {
-            if (!seenIds.add(item.getId())) {
-                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "同一请求中干员ID重复：" + item.getId());
-            }
-            result.add(toStateRecord(akUid, item));
-        }
-        return result;
-    }
-
-    /**
      * 归一化皮肤数组：拒绝同一请求中重复的皮肤编码，获得时间缺省补 0（时间未知）
      *
      * <p>空数组与缺省等价，都表示本次不上报皮肤，已存数据保持不变。</p>
@@ -541,34 +467,6 @@ public class AkAccountServiceImpl implements AkAccountService {
         record.setAkUid(akUid);
         record.setSkinId(item.getSkinId());
         record.setGainTs(zeroIfNull(item.getGainTs()));
-        return record;
-    }
-
-    /**
-     * 将单条干员请求转换为落库实体，数值字段 null 归一化为 0（owned 归一化为 1）
-     *
-     * @param akUid 游戏账号 UID
-     * @param item  客户端提交的干员记录
-     * @return 干员落库实体（id 与 updatedAt 由服务端维护）
-     */
-    private AkOperatorState toStateRecord(String akUid, OperatorItemRequest item) {
-        AkOperatorState record = new AkOperatorState();
-        record.setAkUid(akUid);
-        record.setOperatorId(item.getId());
-        record.setOwned(ownedIfNull(item.getOwned()));
-        record.setRarity(zeroIfNull(item.getRarity()));
-        record.setLevel(zeroIfNull(item.getLevel()));
-        record.setEvolvePhase(zeroIfNull(item.getEvolvePhase()));
-        record.setMainSkillLevel(zeroIfNull(item.getMainSkillLevel()));
-        record.setSkill1(zeroIfNull(item.getSkill1()));
-        record.setSkill2(zeroIfNull(item.getSkill2()));
-        record.setSkill3(zeroIfNull(item.getSkill3()));
-        record.setEquipX(zeroIfNull(item.getEquipX()));
-        record.setEquipY(zeroIfNull(item.getEquipY()));
-        record.setEquipD(zeroIfNull(item.getEquipD()));
-        record.setEquipA(zeroIfNull(item.getEquipA()));
-        record.setEquipB(zeroIfNull(item.getEquipB()));
-        record.setPotentialRank(zeroIfNull(item.getPotentialRank()));
         return record;
     }
 
@@ -657,33 +555,6 @@ public class AkAccountServiceImpl implements AkAccountService {
     }
 
     /**
-     * 干员实体转视图对象：数据库行 ID 命名为 recordId，数值字段始终返回数字
-     *
-     * @param row 干员实体
-     * @return 干员视图对象
-     */
-    private OperatorVO toOperatorVO(AkOperatorState row) {
-        OperatorVO vo = new OperatorVO();
-        vo.setId(row.getOperatorId());
-        vo.setRecordId(row.getId());
-        vo.setOwned(zeroIfNull(row.getOwned()));
-        vo.setRarity(zeroIfNull(row.getRarity()));
-        vo.setLevel(zeroIfNull(row.getLevel()));
-        vo.setEvolvePhase(zeroIfNull(row.getEvolvePhase()));
-        vo.setMainSkillLevel(zeroIfNull(row.getMainSkillLevel()));
-        vo.setSkill1(zeroIfNull(row.getSkill1()));
-        vo.setSkill2(zeroIfNull(row.getSkill2()));
-        vo.setSkill3(zeroIfNull(row.getSkill3()));
-        vo.setEquipX(zeroIfNull(row.getEquipX()));
-        vo.setEquipY(zeroIfNull(row.getEquipY()));
-        vo.setEquipD(zeroIfNull(row.getEquipD()));
-        vo.setEquipA(zeroIfNull(row.getEquipA()));
-        vo.setEquipB(zeroIfNull(row.getEquipB()));
-        vo.setPotentialRank(zeroIfNull(row.getPotentialRank()));
-        return vo;
-    }
-
-    /**
      * 校验游戏账号 UID 格式
      *
      * @param akUid 游戏账号 UID
@@ -713,15 +584,4 @@ public class AkAccountServiceImpl implements AkAccountService {
     private Integer zeroIfNull(Integer value) {
         return value == null ? 0 : value;
     }
-
-    /**
-     * 是否持有归一化：null 视为已持有（自动导入缺省按 1，与历史数据语义一致）
-     *
-     * @param value 原始值
-     * @return 0 或 1
-     */
-    private Integer ownedIfNull(Integer value) {
-        return value == null ? 1 : value;
-    }
-
 }

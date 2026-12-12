@@ -22,14 +22,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import com.orange.service.AkOperatorStateCustomService;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * 个人存档干员数据服务实现
@@ -44,8 +40,6 @@ import java.util.Set;
 @Service
 public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomService {
 
-    /** 唯一键冲突/死锁时整事务回滚后的最大重试次数（不含首次执行） */
-    private static final int SAVE_MAX_RETRY = 2;
     private static final String CREATE_RATE_LIMIT_BIZ = "ak-profile-create";
     private static final Duration CREATE_RATE_LIMIT_WINDOW = Duration.ofSeconds(10);
 
@@ -146,15 +140,7 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     public List<OperatorVO> listCustomOperators(Long uid, String subaccountUid, String source) {
         AkSubaccountUid.validate(uid, subaccountUid);
         AkSubaccountUid.requireMatchingSource(source, customBindingMapper.findSource(uid, subaccountUid));
-        List<AkOperatorStateCustom> rows = customOperatorMapper.selectBySubaccountUid(subaccountUid);
-        List<OperatorVO> items = new ArrayList<>(rows.size());
-        for (AkOperatorStateCustom row : rows) {
-            if (!Integer.valueOf(1).equals(row.getOwned())) {
-                continue;
-            }
-            items.add(toCustomOperatorVO(row));
-        }
-        return items;
+        return AkOperatorConverter.ownedOperators(customOperatorMapper.selectBySubaccountUid(subaccountUid));
     }
 
     /**
@@ -168,111 +154,8 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     @Override
     public OperatorSaveResultVO saveCustomOperators(Long uid, String subaccountUid, List<OperatorItemRequest> operators) {
         AkSubaccountUid.validate(uid, subaccountUid);
-        List<AkOperatorStateCustom> records = normalizeOperators(operators);
-        return saveWithRetry(uid, subaccountUid, records);
-    }
-
-    /**
-     * 调用写事务执行器保存，遇唯一键冲突或死锁时整事务回滚后重试整个请求
-     *
-     * @param uid 用户中心 UID
-     * @param records 本次提交的个人存档干员记录（已归一化）
-     * @return 新增/更新/未变更条数统计
-     */
-    private OperatorSaveResultVO saveWithRetry(Long uid, String subaccountUid, List<AkOperatorStateCustom> records) {
-        for (int attempt = 0; ; attempt++) {
-            try {
-                return saveExecutor.save(uid, subaccountUid, records);
-            } catch (DuplicateKeyException | PessimisticLockingFailureException e) {
-                if (attempt >= SAVE_MAX_RETRY) {
-                    LogUtil.warn(AkOperatorStateCustomServiceImpl.class,
-                            "个人存档干员数据保存冲突重试耗尽, uid={}, attempts={}", uid, attempt + 1, e);
-                    throw new BusinessException(ResultCode.OPERATOR_SAVE_CONFLICT);
-                }
-                LogUtil.info(AkOperatorStateCustomServiceImpl.class,
-                        "个人存档干员数据保存冲突，回滚后重试整个请求, uid={}, attempt={}", uid, attempt + 1);
-            }
-        }
-    }
-
-    /**
-     * 归一化干员数组：数值字段缺省/null 统一补 0，并拒绝同一请求中的重复干员 ID
-     *
-     * @param items 客户端提交的干员数组（已通过 Bean Validation 的格式与范围校验）
-     * @return 可直接落库的个人存档干员记录列表
-     */
-    private List<AkOperatorStateCustom> normalizeOperators(List<OperatorItemRequest> items) {
-        Set<String> seenIds = new HashSet<>(Math.max(16, items.size() * 2));
-        List<AkOperatorStateCustom> result = new ArrayList<>(items.size());
-        for (OperatorItemRequest item : items) {
-            if (!seenIds.add(item.getId())) {
-                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "同一请求中干员ID重复：" + item.getId());
-            }
-            result.add(toCustomRecord(item));
-        }
-        return result;
-    }
-
-    /**
-     * 将单条个人存档请求转换为落库实体，数值字段 null 归一化为 0
-     *
-     * @param item 客户端提交的干员记录
-     * @return 个人存档落库实体（id 与 updatedAt 由服务端维护）
-     */
-    private AkOperatorStateCustom toCustomRecord(OperatorItemRequest item) {
-        AkOperatorStateCustom record = new AkOperatorStateCustom();
-        record.setOperatorId(item.getId());
-        record.setOwned(zeroIfNull(item.getOwned()));
-        record.setRarity(zeroIfNull(item.getRarity()));
-        record.setLevel(zeroIfNull(item.getLevel()));
-        record.setEvolvePhase(zeroIfNull(item.getEvolvePhase()));
-        record.setMainSkillLevel(zeroIfNull(item.getMainSkillLevel()));
-        record.setSkill1(zeroIfNull(item.getSkill1()));
-        record.setSkill2(zeroIfNull(item.getSkill2()));
-        record.setSkill3(zeroIfNull(item.getSkill3()));
-        record.setEquipX(zeroIfNull(item.getEquipX()));
-        record.setEquipY(zeroIfNull(item.getEquipY()));
-        record.setEquipD(zeroIfNull(item.getEquipD()));
-        record.setEquipA(zeroIfNull(item.getEquipA()));
-        record.setEquipB(zeroIfNull(item.getEquipB()));
-        record.setPotentialRank(zeroIfNull(item.getPotentialRank()));
-        return record;
-    }
-
-    /**
-     * 个人存档实体转视图对象：数据库行 ID 命名为 recordId，数值字段始终返回数字
-     *
-     * @param row 个人存档干员实体
-     * @return 个人存档干员视图对象
-     */
-    private OperatorVO toCustomOperatorVO(AkOperatorStateCustom row) {
-        OperatorVO vo = new OperatorVO();
-        vo.setId(row.getOperatorId());
-        vo.setRecordId(row.getId());
-        vo.setOwned(zeroIfNull(row.getOwned()));
-        vo.setRarity(zeroIfNull(row.getRarity()));
-        vo.setLevel(zeroIfNull(row.getLevel()));
-        vo.setEvolvePhase(zeroIfNull(row.getEvolvePhase()));
-        vo.setMainSkillLevel(zeroIfNull(row.getMainSkillLevel()));
-        vo.setSkill1(zeroIfNull(row.getSkill1()));
-        vo.setSkill2(zeroIfNull(row.getSkill2()));
-        vo.setSkill3(zeroIfNull(row.getSkill3()));
-        vo.setEquipX(zeroIfNull(row.getEquipX()));
-        vo.setEquipY(zeroIfNull(row.getEquipY()));
-        vo.setEquipD(zeroIfNull(row.getEquipD()));
-        vo.setEquipA(zeroIfNull(row.getEquipA()));
-        vo.setEquipB(zeroIfNull(row.getEquipB()));
-        vo.setPotentialRank(zeroIfNull(row.getPotentialRank()));
-        return vo;
-    }
-
-    /**
-     * 数值归一化：null 视为 0（与显式传 0 等价，不表示沿用旧值）
-     *
-     * @param value 原始值
-     * @return 非空整数值
-     */
-    private Integer zeroIfNull(Integer value) {
-        return value == null ? 0 : value;
+        List<AkOperatorStateCustom> records = AkOperatorConverter.custom(operators);
+        return AkOperatorBatch.retry(() -> "uid=" + uid,
+                () -> saveExecutor.save(uid, subaccountUid, records));
     }
 }

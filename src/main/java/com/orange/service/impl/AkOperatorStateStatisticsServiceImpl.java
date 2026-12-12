@@ -20,16 +20,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -142,10 +138,7 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
         Map<String, LocalDateTime> releaseTimes = loadOperatorReleaseTimes();
         long releaseTimeMillis = elapsedMillis(releaseTimeStartNanos);
 
-        // 账号 → 最近一次数据变更时间，扫描明细时顺带归集；账号数远小于记录数，映射只占十几 MB
-        Map<String, LocalDateTime> latestUpdateByAkUid = new HashMap<>();
-        // 干员编码 → 累加器，用 TreeMap 保证输出顺序稳定
-        Map<String, OperatorAggregate> aggregates = new TreeMap<>();
+        AkOperatorStatistics statistics = new AkOperatorStatistics();
 
         long lastId = 0L;
         long scannedRows = 0L;
@@ -163,7 +156,7 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
             }
             long accumulateStartNanos = System.nanoTime();
             for (AkOperatorState row : batch) {
-                accumulate(aggregates, latestUpdateByAkUid, row);
+                statistics.accept(row);
             }
             accumulateNanos += System.nanoTime() - accumulateStartNanos;
             scannedRows += batch.size();
@@ -171,7 +164,7 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
             if (batchIndex % PROGRESS_LOG_INTERVAL_BATCHES == 0) {
                 LogUtil.info(AkOperatorStateStatisticsServiceImpl.class, "干员数据统计进度：批次 {}/{}，已扫描 {} 条，累计干员 {} 个，"
                                 + "DB 查询 {} ms、内存累加 {} ms，总耗时 {} ms",
-                        batchIndex, MAX_BATCH_ROUNDS, scannedRows, aggregates.size(),
+                        batchIndex, MAX_BATCH_ROUNDS, scannedRows, statistics.operatorCount(),
                         nanosToMillis(queryNanos), nanosToMillis(accumulateNanos), elapsedMillis(totalStartNanos));
             }
             if (batch.size() < BATCH_SIZE) {
@@ -184,20 +177,14 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
                     MAX_BATCH_ROUNDS, (long) MAX_BATCH_ROUNDS * BATCH_SIZE);
         }
         LogUtil.info(AkOperatorStateStatisticsServiceImpl.class, "干员数据扫描完成：共 {} 条记录，{} 个干员，{} 个游戏账号",
-                scannedRows, aggregates.size(), latestUpdateByAkUid.size());
-
-        long accountTimeStartNanos = System.nanoTime();
-        long[] accountLatestUpdateTimes = toSortedEpochMillis(latestUpdateByAkUid);
-        long accountTimeMillis = elapsedMillis(accountTimeStartNanos);
+                scannedRows, statistics.operatorCount(), statistics.accountCount());
 
         long buildStartNanos = System.nanoTime();
-        List<OperatorStatisticsVO> result = buildResult(aggregates, accountLatestUpdateTimes, releaseTimes);
-        long buildMillis = elapsedMillis(buildStartNanos);
-
-        LogUtil.info(AkOperatorStateStatisticsServiceImpl.class, "干员数据统计各阶段耗时（ms）：实装时间加载 {}，账号时间归集 {}，DB 查询 {}，内存累加 {}，"
-                        + "结果汇总 {}，总耗时 {}",
-                releaseTimeMillis, accountTimeMillis, nanosToMillis(queryNanos), nanosToMillis(accumulateNanos),
-                buildMillis, elapsedMillis(totalStartNanos));
+        List<OperatorStatisticsVO> result = statistics.summarize(releaseTimes);
+        LogUtil.info(AkOperatorStateStatisticsServiceImpl.class,
+                "干员统计耗时（ms）：实装时间加载 {}，DB 查询 {}，内存累加 {}，结果汇总 {}，总耗时 {}",
+                releaseTimeMillis, nanosToMillis(queryNanos), nanosToMillis(accumulateNanos),
+                elapsedMillis(buildStartNanos), elapsedMillis(totalStartNanos));
         return result;
     }
 
@@ -349,197 +336,6 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
     }
 
     /**
-     * 把「账号 → 最近变更时间」映射转成按时间升序排列的基本类型数组
-     *
-     * <p>归集阶段已经拿到每个账号的 MAX(updated_at)，这里只保留时间值本身（每账号 8 字节），
-     * 丢掉账号标识。排好序后样本数可以用二分查找，复杂度从「干员数 × 账号数」降到
-     * 「干员数 × log 账号数」。</p>
-     *
-     * @param latestUpdateByAkUid 账号 → 最近一次数据变更时间
-     * @return 按时间升序排列的账号最近变更时间（epoch 毫秒），无数据时返回空数组
-     */
-    private static long[] toSortedEpochMillis(Map<String, LocalDateTime> latestUpdateByAkUid) {
-        long[] times = new long[latestUpdateByAkUid.size()];
-        int index = 0;
-        for (LocalDateTime latestUpdateTime : latestUpdateByAkUid.values()) {
-            times[index++] = toEpochMilli(latestUpdateTime);
-        }
-        Arrays.sort(times);
-        LogUtil.info(AkOperatorStateStatisticsServiceImpl.class, "游戏账号最近变更时间归集完成：共 {} 个账号", times.length);
-        return times;
-    }
-
-    /**
-     * 累加单条干员记录：已持有记录的干员取值分布计数 + 顺带归集该账号的最近变更时间
-     *
-     * <p>只有 owned=1 的记录才计入 own 与各维度分布；owned=0 的记录仍参与账号最近变更时间归集，
-     * 因为该账号的干员数据确实发生过变更。</p>
-     *
-     * @param aggregates          干员编码 → 累加器
-     * @param latestUpdateByAkUid 账号 → 最近一次数据变更时间，按较大值就地更新
-     * @param row                 单条干员记录
-     */
-    private static void accumulate(Map<String, OperatorAggregate> aggregates,
-                                   Map<String, LocalDateTime> latestUpdateByAkUid,
-                                   AkOperatorState row) {
-        if (Integer.valueOf(1).equals(row.getOwned())) {
-            OperatorAggregate aggregate = aggregates.computeIfAbsent(row.getOperatorId(),
-                    key -> new OperatorAggregate());
-            aggregate.own++;
-            aggregate.elite.increment(row.getEvolvePhase());
-            aggregate.skill1.increment(row.getSkill1());
-            aggregate.skill2.increment(row.getSkill2());
-            aggregate.skill3.increment(row.getSkill3());
-            aggregate.modA.increment(row.getEquipA());
-            aggregate.modX.increment(row.getEquipX());
-            aggregate.modY.increment(row.getEquipY());
-            aggregate.modD.increment(row.getEquipD());
-            aggregate.modB.increment(row.getEquipB());
-        }
-
-        latestUpdateByAkUid.merge(row.getAkUid(), row.getUpdatedAt(),
-                (existing, candidate) -> candidate.isAfter(existing) ? candidate : existing);
-    }
-
-    /**
-     * 汇总最终统计结果，并逐干员自检分布数据
-     *
-     * @param aggregates               干员编码 → 累加器
-     * @param accountLatestUpdateTimes 按时间升序排列的账号最近变更时间（epoch 毫秒）
-     * @param releaseTimes             干员编码 → 实装时间
-     * @return 按干员编码升序排列的统计结果
-     */
-    private static List<OperatorStatisticsVO> buildResult(Map<String, OperatorAggregate> aggregates,
-                                                          long[] accountLatestUpdateTimes,
-                                                          Map<String, LocalDateTime> releaseTimes) {
-        List<OperatorStatisticsVO> result = new ArrayList<>(aggregates.size());
-        int unknownReleaseCount = 0;
-        // 每个干员只需一次二分查找，单列出来确认耗时
-        long sampleCountNanos = 0L;
-        for (Map.Entry<String, OperatorAggregate> entry : aggregates.entrySet()) {
-            OperatorAggregate aggregate = entry.getValue();
-            OperatorStatisticsVO vo = new OperatorStatisticsVO();
-            vo.setCharId(entry.getKey());
-            vo.setOwn(aggregate.own);
-            vo.setElite(aggregate.elite.toResult());
-            vo.setSkill1(aggregate.skill1.toResult());
-            vo.setSkill2(aggregate.skill2.toResult());
-            vo.setSkill3(aggregate.skill3.toResult());
-            vo.setModA(aggregate.modA.toResult());
-            vo.setModX(aggregate.modX.toResult());
-            vo.setModY(aggregate.modY.toResult());
-            vo.setModD(aggregate.modD.toResult());
-            vo.setModB(aggregate.modB.toResult());
-            verifyDistributionSums(vo);
-
-            LocalDateTime releaseTime = releaseTimes.get(entry.getKey());
-            if (releaseTime == null) {
-                unknownReleaseCount++;
-                vo.setSampleSize(0L);
-            } else {
-                long sampleStartNanos = System.nanoTime();
-                vo.setSampleSize(countSamples(accountLatestUpdateTimes, releaseTime));
-                sampleCountNanos += System.nanoTime() - sampleStartNanos;
-            }
-            result.add(vo);
-        }
-        if (unknownReleaseCount > 0) {
-            LogUtil.warn(AkOperatorStateStatisticsServiceImpl.class, "有 {} 个干员未匹配到实装时间，其 sampleSize 记为 0", unknownReleaseCount);
-        }
-        LogUtil.info(AkOperatorStateStatisticsServiceImpl.class, "有效样本数统计耗时 {} ms（干员 {} 个 × 账号 {} 个）",
-                nanosToMillis(sampleCountNanos), aggregates.size(), accountLatestUpdateTimes.length);
-        return result;
-    }
-
-    /**
-     * 校验各取值分布之和是否都等于记录总数
-     *
-     * <p>{@code own} 与各分布都由本类自行累加，正常情况下必须完全一致；不一致说明累加逻辑有缺陷，
-     * 此处直接抛异常中断，避免错误结果被返回或落库。</p>
-     *
-     * @param vo 单个干员的统计结果
-     */
-    private static void verifyDistributionSums(OperatorStatisticsVO vo) {
-        verifyDistributionSum(vo, "elite", vo.getElite());
-        verifyDistributionSum(vo, "skill1", vo.getSkill1());
-        verifyDistributionSum(vo, "skill2", vo.getSkill2());
-        verifyDistributionSum(vo, "skill3", vo.getSkill3());
-        verifyDistributionSum(vo, "modA", vo.getModA());
-        verifyDistributionSum(vo, "modX", vo.getModX());
-        verifyDistributionSum(vo, "modY", vo.getModY());
-        verifyDistributionSum(vo, "modD", vo.getModD());
-        verifyDistributionSum(vo, "modB", vo.getModB());
-    }
-
-    /**
-     * 校验单个取值分布之和是否等于记录总数
-     *
-     * @param vo           单个干员的统计结果
-     * @param dimension    维度名称，仅用于异常信息
-     * @param distribution 取值分布
-     */
-    private static void verifyDistributionSum(OperatorStatisticsVO vo, String dimension,
-                                              Map<String, Long> distribution) {
-        long sum = 0L;
-        for (Long count : distribution.values()) {
-            sum += count;
-        }
-        if (sum != vo.getOwn()) {
-            throw new IllegalStateException(String.format(
-                    "干员 %s 的 %s 分布之和 %d 与记录总数 %d 不一致",
-                    vo.getCharId(), dimension, sum, vo.getOwn()));
-        }
-    }
-
-    /**
-     * 统计最近一次数据变更时间不早于实装时间的游戏账号数
-     *
-     * <p>账号时间已按升序排好，二分找到第一个不早于实装时间的位置，其后的账号数即为有效样本数。</p>
-     *
-     * @param sortedLatestUpdateTimes 按时间升序排列的账号最近变更时间（epoch 毫秒）
-     * @param releaseTime             干员实装时间
-     * @return 有效样本数
-     */
-    private static long countSamples(long[] sortedLatestUpdateTimes,
-                                    LocalDateTime releaseTime) {
-        int firstQualifiedIndex = lowerBound(sortedLatestUpdateTimes, toEpochMilli(releaseTime));
-        return sortedLatestUpdateTimes.length - firstQualifiedIndex;
-    }
-
-    /**
-     * 二分查找第一个大于等于目标值的位置
-     *
-     * @param sortedValues 升序排列的数组
-     * @param target       目标值
-     * @return 第一个大于等于目标值的下标；全部小于目标值时返回数组长度
-     */
-    private static int lowerBound(long[] sortedValues, long target) {
-        int low = 0;
-        int high = sortedValues.length;
-        while (low < high) {
-            int mid = (low + high) >>> 1;
-            if (sortedValues[mid] < target) {
-                low = mid + 1;
-            } else {
-                high = mid;
-            }
-        }
-        return low;
-    }
-
-    /**
-     * 把本地时间转换为 epoch 毫秒
-     *
-     * <p>账号变更时间与干员实装时间都按系统默认时区换算，两侧口径一致，比较结果不受时区影响。</p>
-     *
-     * @param dateTime 本地时间
-     * @return epoch 毫秒
-     */
-    private static long toEpochMilli(LocalDateTime dateTime) {
-        return dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-    }
-
-    /**
      * 计算从指定时间点至今经过的毫秒数
      *
      * @param startNanos 起始时间点，由 {@link System#nanoTime()} 获取
@@ -631,81 +427,5 @@ public class AkOperatorStateStatisticsServiceImpl implements AkOperatorStateStat
         target.setEquipD(source.getModD());
         target.setEquipB(source.getModB());
         return target;
-    }
-
-    /**
-     * 单个干员的统计累加器：各维度按取值计数
-     */
-    private static final class OperatorAggregate {
-
-        /** 拥有该干员的记录总数 */
-        private long own;
-
-        /** 精英化阶段分布 */
-        private final Histogram elite = new Histogram();
-
-        /** 技能 1 分布 */
-        private final Histogram skill1 = new Histogram();
-
-        /** 技能 2 分布 */
-        private final Histogram skill2 = new Histogram();
-
-        /** 技能 3 分布 */
-        private final Histogram skill3 = new Histogram();
-
-        /** A 模组分布 */
-        private final Histogram modA = new Histogram();
-
-        /** X 模组分布 */
-        private final Histogram modX = new Histogram();
-
-        /** Y 模组分布 */
-        private final Histogram modY = new Histogram();
-
-        /** D 模组分布 */
-        private final Histogram modD = new Histogram();
-
-        /** B 模组分布 */
-        private final Histogram modB = new Histogram();
-    }
-
-    /**
-     * 单维度取值直方图：下标即属性取值，元素为该取值的记录数
-     *
-     * <p>这些维度都来自 {@code TINYINT UNSIGNED NOT NULL} 列，取值必然是非负整数且实际只有个位数档位，
-     * 因此用基本类型数组计数即可。相比 {@code Map<Integer, Long>} 的写法，每次累加不再装箱 Long，
-     * 也不再做哈希查找——4000 万行 × 9 个维度是数亿次累加，装箱产生的垃圾量足以主导整个跑批的 GC 开销。</p>
-     */
-    private static final class Histogram {
-
-        /** 下标 i 的元素表示取值 i 的记录数，长度按实际出现的最大取值增长 */
-        private long[] counts = new long[0];
-
-        /**
-         * 累加一次取值
-         *
-         * @param value 属性取值，非负整数
-         */
-        private void increment(int value) {
-            if (value >= counts.length) {
-                counts = Arrays.copyOf(counts, value + 1);
-            }
-            counts[value]++;
-        }
-
-        /**
-         * 转换为按取值升序排列的字符串 key 分布，未出现过的取值不输出
-         *
-         * @return 取值（字符串）→ 记录数
-         */
-        private Map<String, Long> toResult() {
-            Map<String, Long> result = new LinkedHashMap<>(counts.length);
-            for (int value = 0; value < counts.length; value++) {
-                if (counts[value] > 0) {
-                    result.put(String.valueOf(value), counts[value]);
-                }
-            }
-            return result;
-        }
     }
 }
