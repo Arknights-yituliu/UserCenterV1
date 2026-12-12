@@ -1,7 +1,6 @@
 package com.orange.controller.user;
 
 import com.orange.common.context.UserContext;
-import com.orange.common.util.LogUtil;
 import com.orange.common.util.RequestUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.user.BindEmailRequest;

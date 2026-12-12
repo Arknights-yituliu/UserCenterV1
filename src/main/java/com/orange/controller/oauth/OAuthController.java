@@ -30,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
-import java.util.List;
 
 /**
  * OAuth2 授权服务器端点
@@ -296,4 +295,3 @@ public class OAuthController {
         return token.length() <= 8 ? token : token.substring(0, 8) + "***";
     }
 }
-

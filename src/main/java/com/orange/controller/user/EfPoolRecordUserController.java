@@ -2,13 +2,13 @@ package com.orange.controller.user;
 
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
+import com.orange.controller.GameDataResponse;
 import com.orange.entity.vo.efpool.EfPoolRecordIdentityVO;
 import com.orange.entity.vo.efpool.EfPoolRecordAccountVO;
 import com.orange.entity.vo.efpool.EfPoolRecordVO;
 import com.orange.service.EfPoolRecordTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,9 +30,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/user/ef-pool-records")
 public class EfPoolRecordUserController {
-
-    /** 寻访记录读取响应的缓存策略：仅允许私人缓存且每次回源校验，不得被公共缓存共享 */
-    private static final String POOL_RECORD_CACHE_CONTROL = "private, no-cache";
 
     private final EfPoolRecordTaskService poolRecordTaskService;
 
@@ -90,8 +87,6 @@ public class EfPoolRecordUserController {
     @GetMapping("/record")
     public ResponseEntity<Result<EfPoolRecordVO>> getPoolRecordData(@RequestParam("roleId") String roleId) {
         EfPoolRecordVO data = poolRecordTaskService.getPoolRecordData(UserContext.requireUid(), roleId);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, POOL_RECORD_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 }

@@ -13,7 +13,6 @@ import com.orange.common.util.IdGenerator;
 import com.orange.common.util.LogUtil;
 import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
-import com.orange.common.util.RedisRateLimiter;
 import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.SessionInfo;
 import com.orange.entity.dto.auth.LoginRequest;
@@ -45,7 +44,6 @@ import org.springframework.util.StringUtils;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -70,6 +68,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserInfoMapper userMapper;
     private final LoginLogMapper loginLogMapper;
     private final OAuthClientPolicy clients;
+    private final LoginRateLimits limits;
     private final EmailCodeService emailCodeService;
     private final RevokeService revokeService;
     private final OAuthTokenService oauthTokenService;
@@ -106,6 +105,7 @@ public class AuthServiceImpl implements AuthService {
         this.userMapper = userMapper;
         this.loginLogMapper = loginLogMapper;
         this.clients = new OAuthClientPolicy(oauthClientMapper);
+        this.limits = new LoginRateLimits(stringRedisTemplate, userAccentProperties, oauthDirectProperties);
         this.emailCodeService = emailCodeService;
         this.revokeService = revokeService;
         this.oauthTokenService = oauthTokenService;
@@ -134,7 +134,7 @@ public class AuthServiceImpl implements AuthService {
         // 来源客户端标识必填：注册成功即签发会话，缺失会写出无法使用用户配置接口的会话
         String sessionClientId = requireClientId(clientId);
         // 先按来源 IP 和邮箱限流，防止无凭证批量探测邮箱/用户名占用
-        enforceRegisterRateLimit("register", ip, request.getEmail());
+        limits.register("register", ip, request.getEmail());
         // 校验 + 创建用户（含邮箱验证码校验、唯一性校验、密码加密）
         UserInfo user = createRegisteredUser(request, ip);
         return buildLoginVO(user, createSession(user.getUid(), sessionClientId));
@@ -203,7 +203,7 @@ public class AuthServiceImpl implements AuthService {
         String sessionClientId = requireClientId(clientId);
         // 账号维度的失败计数只能约束「针对同一账号」的爆破，攻击者轮换账号名即可绕过；
         // 因此先按来源 IP 做一次总请求限流，与直连登录的 ip-request-limit 口径对齐。
-        enforceLoginIpRateLimit(ip);
+        limits.login(ip);
 
         String loginType = request.getAccountType();
         requireLoginType(loginType);
@@ -319,7 +319,7 @@ public class AuthServiceImpl implements AuthService {
         // 1. 客户端认证：仅登记、启用、审批且开通直连认证的加密客户端可发起
         clients.authenticateDirectClient(clientId, clientSecret);
         // 2. 客户端认证通过后，使用一图流转发的来源 IP 进行限流。
-        enforceDirectSessionRateLimit(clientId, sourceIp);
+        limits.directSession(clientId, sourceIp);
         // 3. 签发发起会话凭证（绑定 clientId，短时有效）
         String channel = OAuthUtil.generateToken();
         Map<String, Object> record = new HashMap<>();
@@ -349,8 +349,7 @@ public class AuthServiceImpl implements AuthService {
         // 1. 先按来源 IP 与账号进行限流，避免无效 channel 请求绕开风控。
         String type = StringUtils.hasText(accountType) ? accountType : TYPE_PASSWORD;
         requireLoginType(type);
-        String normalizedAccount = normalizeRateTarget(account);
-        enforceDirectLoginRateLimit(sourceIp, normalizedAccount);
+        limits.directLogin(sourceIp, account);
         // 2. 校验发起会话凭证有效，并重新检查客户端状态和直连权限。
         // 这样管理员关闭权限后，尚未使用的 channel 也会立即被拒绝。
         String clientId = readDirectChannel(channel);
@@ -378,7 +377,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(rollbackFor = Exception.class)
     public DirectLoginTicketVO directRegister(String channel, RegisterRequest request, String ip) {
         // 1. 先按来源 IP 和邮箱限流，验证码发送频控由 EmailCodeService 统一执行。
-        enforceRegisterRateLimit("direct-register", ip, request.getEmail());
+        limits.register("direct-register", ip, request.getEmail());
         // 2. 校验发起会话凭证有效，并重新检查客户端状态和直连权限。
         String clientId = readDirectChannel(channel);
         clients.requireDirectClient(clientId);
@@ -427,76 +426,6 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ResultCode.PARAM_ERROR, "登录会话无效");
         }
         return clientId;
-    }
-
-    private void enforceDirectSessionRateLimit(String clientId, String sourceIp) {
-        String ip = normalizeRateTarget(sourceIp);
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate, RedisKeyUtil.rate("direct-session-ip", ip),
-                oauthDirectProperties.getSessionIpLimit(), oauthDirectProperties.getSessionWindowSeconds())
-                || !RedisRateLimiter.tryAcquire(stringRedisTemplate,
-                RedisKeyUtil.rate("direct-session-client-ip", clientId + ":" + ip),
-                oauthDirectProperties.getSessionClientIpLimit(), oauthDirectProperties.getSessionWindowSeconds())) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
-    }
-
-    private void enforceDirectLoginRateLimit(String sourceIp, String account) {
-        String ip = normalizeRateTarget(sourceIp);
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate, RedisKeyUtil.rate("direct-login-ip", ip),
-                oauthDirectProperties.getLoginIpRequestLimit(), oauthDirectProperties.getLoginIpRequestWindowSeconds())) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
-        checkLoginLock(account);
-    }
-
-    /**
-     * 主站登录 IP 限流：窗口内限制单 IP 的登录尝试总数
-     *
-     * <p>账号维度的失败计数只能约束「盯着一个账号试密码」，攻击者轮换账号名即可绕过，
-     * 因此这里在进入凭证校验之前先做 IP 维度计数。窗口与阈值由
-     * {@link UserAccentProperties} 管理，默认 120 次/60 秒，主站与直连分别计数。</p>
-     *
-     * <p>计数对成功与失败一并累加：正常用户的登录频次远低于该阈值，
-     * 而喷洒方无法通过「只成功一次」来规避。</p>
-     *
-     * @param sourceIp 来源 IP
-     */
-    private void enforceLoginIpRateLimit(String sourceIp) {
-        String ip = normalizeRateTarget(sourceIp);
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate,
-                RedisKeyUtil.rate("login-ip", ip), userAccentProperties.getLoginIpLimit(),
-                userAccentProperties.getLoginIpWindowSeconds())) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
-    }
-
-    /**
-     * 注册限流：按来源 IP 与邮箱双维度计数，主站注册与旧系统直连注册共用
-     *
-     * <p>计数桶按 biz 前缀隔离（register-* 与 direct-register-* 互不影响），
-     * 阈值与窗口统一读取 {@link UserAccentProperties} 中的注册限流配置。</p>
-     *
-     * @param biz           计数桶业务前缀
-     * @param sourceIp      来源 IP
-     * @param email         注册邮箱（为空则跳过邮箱维度计数）
-     */
-    private void enforceRegisterRateLimit(String biz, String sourceIp, String email) {
-        long windowSeconds = userAccentProperties.getRegisterWindowSeconds();
-        String ip = normalizeRateTarget(sourceIp);
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate, RedisKeyUtil.rate(biz + "-ip", ip),
-                userAccentProperties.getRegisterIpLimit(), userAccentProperties.getRegisterIpWindowSeconds())) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
-        String normalizedEmail = normalizeRateTarget(email);
-        if (!normalizedEmail.isEmpty() && !RedisRateLimiter.tryAcquire(stringRedisTemplate,
-                RedisKeyUtil.rate(biz + "-email", normalizedEmail),
-                userAccentProperties.getRegisterEmailLimit(), windowSeconds)) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
-    }
-
-    private String normalizeRateTarget(String value) {
-        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -670,25 +599,9 @@ public class AuthServiceImpl implements AuthService {
      * 主站与直连登录共用账号失败计数与一级锁定，密码和邮箱验证码均受约束。
      */
     private UserInfo authenticateLogin(String type, String account, String password, String code) {
-        String normalizedAccount = normalizeRateTarget(account);
-        checkLoginLock(normalizedAccount);
-        UserInfo user;
-        try {
-            user = TYPE_PASSWORD.equals(type) ? passwordLogin(account, password) : emailCodeLogin(account, code);
-        } catch (BusinessException e) {
-            if (e.getCode() != ResultCode.PARAM_ERROR.getCode()) {
-                recordLoginFail(normalizedAccount);
-            }
-            throw e;
-        }
-        clearLoginFail(normalizedAccount);
-        return user;
-    }
-
-    private void checkLoginLock(String account) {
-        if (!account.isEmpty() && Boolean.TRUE.equals(stringRedisTemplate.hasKey(RedisKeyUtil.loginLock(account)))) {
-            throw new BusinessException(ResultCode.LOGIN_LOCKED);
-        }
+        return limits.verify(account, () -> TYPE_PASSWORD.equals(type)
+                ? passwordLogin(account, password)
+                : emailCodeLogin(account, code));
     }
 
     /**
@@ -738,45 +651,6 @@ public class AuthServiceImpl implements AuthService {
         if (user.getStatus() != null && user.getStatus() < 0) {
             throw new BusinessException(ResultCode.USER_BANNED);
         }
-    }
-
-    /**
-     * 记录一次登录失败并累计，达到阈值后锁定账号
-     *
-     * <p>主站与直连登录共用账号计数；计数窗口、阈值与锁定时长由
-     * {@link UserAccentProperties} 统一管理。</p>
-     *
-     * @param account 登录账号（用户名或邮箱）
-     */
-    private void recordLoginFail(String account) {
-        if (applyLoginFailureLock(RedisKeyUtil.loginFail(account), RedisKeyUtil.loginLock(account))) {
-            throw new BusinessException(ResultCode.LOGIN_LOCKED);
-        }
-    }
-
-    /** 账号一级锁定：窗口内失败 5 次锁定 3 分钟，锁定后清空失败计数。 */
-    private boolean applyLoginFailureLock(String failKey, String lockKey) {
-        Long count = stringRedisTemplate.opsForValue().increment(failKey);
-        if (count != null && count == 1L) {
-            stringRedisTemplate.expire(failKey, userAccentProperties.getLoginFailWindowSeconds(), TimeUnit.SECONDS);
-        }
-        if (count != null && count >= userAccentProperties.getLoginFailLimit()) {
-            stringRedisTemplate.opsForValue().set(
-                    lockKey, "1", userAccentProperties.getLoginLockSeconds(), TimeUnit.SECONDS);
-            stringRedisTemplate.delete(failKey);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * 登录成功后清除失败计数与锁定标记
-     *
-     * @param account 登录账号（用户名或邮箱）
-     */
-    private void clearLoginFail(String account) {
-        stringRedisTemplate.delete(RedisKeyUtil.loginFail(account));
-        stringRedisTemplate.delete(RedisKeyUtil.loginLock(account));
     }
 
     /**

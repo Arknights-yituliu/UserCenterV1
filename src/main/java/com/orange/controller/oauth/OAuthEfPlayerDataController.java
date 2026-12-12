@@ -3,6 +3,7 @@ package com.orange.controller.oauth;
 import com.orange.common.context.UserContext;
 import com.orange.common.enums.OAuthScope;
 import com.orange.common.util.Result;
+import com.orange.controller.GameDataResponse;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
 import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
@@ -11,7 +12,6 @@ import com.orange.service.EfPlayerDataService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,9 +36,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/oauth2/ef-accounts")
 public class OAuthEfPlayerDataController {
-
-    /** 玩家数据读取响应的缓存策略：仅允许私人缓存且每次回源校验，不得被公共缓存共享 */
-    private static final String PLAYER_DATA_CACHE_CONTROL = "private, no-cache";
 
     private final EfPlayerDataService efPlayerDataService;
 
@@ -77,9 +74,7 @@ public class OAuthEfPlayerDataController {
             @RequestParam(value = "serverId", required = false) String serverId) {
         UserContext.requireScope(OAuthScope.EF_DATA_READ);
         EfPlayerDataVO data = efPlayerDataService.getPlayerData(UserContext.requireUid(), roleId, serverId);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, PLAYER_DATA_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**

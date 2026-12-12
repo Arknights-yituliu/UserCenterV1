@@ -5,6 +5,7 @@ import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.Result;
+import com.orange.controller.GameDataResponse;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
@@ -18,7 +19,6 @@ import com.orange.service.AkOperatorStateCustomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,9 +36,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/oauth2/ak-accounts")
 public class OAuthAkAccountController {
-
-    /** 干员全量读取响应只允许私人缓存，且每次都必须回源校验。 */
-    private static final String OPERATOR_CACHE_CONTROL = "private, no-cache";
 
     private final AkAccountService akAccountService;
 
@@ -88,9 +85,7 @@ public class OAuthAkAccountController {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "source 不能为空");
         }
         OperatorListVO data = akAccountService.listOperators(UserContext.requireUid(), akUid, source);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**
@@ -135,9 +130,7 @@ public class OAuthAkAccountController {
     public ResponseEntity<Result<ItemListVO>> listItems(@RequestParam("akUid") String akUid) {
         UserContext.requireScope(OAuthScope.AK_DATA_READ);
         ItemListVO data = akAccountService.listItems(UserContext.requireUid(), akUid);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**

@@ -2,6 +2,7 @@ package com.orange.controller.user;
 
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
+import com.orange.controller.GameDataResponse;
 import com.orange.entity.dto.akoperator.AkAccountNoteUpdateRequest;
 import com.orange.entity.dto.akoperator.AkDefaultSourceRequest;
 import com.orange.entity.dto.akoperator.AkProfileCreateRequest;
@@ -18,7 +19,6 @@ import com.orange.service.AkOperatorStateCustomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,9 +43,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/user/ak-accounts")
 public class AkAccountController {
-
-    /** 干员全量读取响应的缓存策略：仅允许私人缓存且每次都要回源校验，不得被公共缓存共享 */
-    private static final String OPERATOR_CACHE_CONTROL = "private, no-cache";
 
     private final AkAccountService akAccountService;
 
@@ -97,9 +94,7 @@ public class AkAccountController {
             @RequestParam(value = "akUid", required = false) String akUid,
             @RequestParam(value = "source", required = false) String source) {
         OperatorListVO data = akAccountService.listOperators(UserContext.requireUid(), akUid, source);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**
@@ -141,9 +136,7 @@ public class AkAccountController {
     @GetMapping("/items")
     public ResponseEntity<Result<ItemListVO>> listItems(@RequestParam("akUid") String akUid) {
         ItemListVO data = akAccountService.listItems(UserContext.requireUid(), akUid);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**
@@ -158,9 +151,7 @@ public class AkAccountController {
     @GetMapping("/skins")
     public ResponseEntity<Result<SkinListVO>> listSkins(@RequestParam("akUid") String akUid) {
         SkinListVO data = akAccountService.listSkins(UserContext.requireUid(), akUid);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, OPERATOR_CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**

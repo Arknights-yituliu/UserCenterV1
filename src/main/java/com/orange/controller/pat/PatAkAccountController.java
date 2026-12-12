@@ -8,6 +8,7 @@ import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.PatPayloadUtil;
 import com.orange.common.util.Result;
+import com.orange.controller.GameDataResponse;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.vo.akoperator.AkAccountVO;
@@ -18,7 +19,6 @@ import com.orange.service.AkOperatorStateCustomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,9 +45,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/pat/ak-accounts")
 public class PatAkAccountController {
-
-    /** {@code private} 仅允许私人缓存，{@code no-cache} 要求复用缓存前向服务端重新验证。 */
-    private static final String CACHE_CONTROL = "private, no-cache";
 
     private final AkAccountService akAccountService;
     private final AkOperatorStateCustomService customOperatorService;
@@ -109,9 +106,7 @@ public class PatAkAccountController {
         } else {
             data = akAccountService.listOperators(uid, null, null);
         }
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
-                .body(Result.success(data));
+        return GameDataResponse.ok(data);
     }
 
     /**
