@@ -9,6 +9,7 @@ import com.orange.common.exception.BadRequestException;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.ConfigConflictException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.userconfig.UserConfigSaveRequest;
 import com.orange.entity.po.AuditLog;
 import com.orange.entity.po.UserConfig;
@@ -27,9 +28,6 @@ import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -71,35 +69,31 @@ public class UserConfigServiceImpl implements UserConfigService {
     public UserConfigSaveVO saveConfig(Long uid, UserConfigSaveRequest request) {
         validateSaveRequest(request);
         String clientId = requireClientId();
-        String configString = toConfigString(request.getConfig());
-        long newBytes = configString.getBytes(StandardCharsets.UTF_8).length;
-        String newHash = sha256(configString);
-
+        ConfigContent content = prepareContent(request);
         if (request.getId() == null) {
-            return createConfig(uid, clientId, request, configString, newHash, newBytes);
+            return createConfig(uid, clientId, request, content);
         }
-        // id 非空：按 id 直接覆盖更新，忽略 expectedHash（last-write-wins，不防并发）
-        return overwriteConfig(uid, clientId, request, configString, newHash, newBytes);
+        // 普通保存直接覆盖，即使请求携带 expectedHash 也不启用条件更新。
+        return updateConfig(uid, clientId, request, content, null);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserConfigSaveVO saveConfigIfMatch(Long uid, UserConfigSaveRequest request) {
         validateIfMatchRequest(request);
-        String clientId = requireClientId();
-        String configString = toConfigString(request.getConfig());
-        long newBytes = configString.getBytes(StandardCharsets.UTF_8).length;
-        String newHash = sha256(configString);
-        // save-if-match 仅承担更新（校验已保证 id 非空），防止并发覆盖
-        return updateConfigIfHashMatches(uid, clientId, request, configString, newHash, newBytes);
+        return updateConfig(uid, requireClientId(), request, prepareContent(request),
+                request.getExpectedHash().toLowerCase(Locale.ROOT));
     }
 
-    private UserConfigSaveVO createConfig(Long uid,
-                                          String clientId,
-                                          UserConfigSaveRequest request,
-                                          String configString,
-                                          String newHash,
-                                          long newBytes) {
+    private record ConfigContent(String text, String hash, long bytes) {}
+
+    private ConfigContent prepareContent(UserConfigSaveRequest request) {
+        String text = toConfigString(request.getConfig());
+        return new ConfigContent(text, SignUtil.sha256(text), text.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    private UserConfigSaveVO createConfig(Long uid, String clientId, UserConfigSaveRequest request,
+                                          ConfigContent content) {
         UserConfigQuota quota = initializeAndLockQuota(uid);
         UserConfig existing = userConfigMapper.selectByIdentity(
                 uid, clientId, request.getCategory(), request.getVersion(), request.getName());
@@ -107,7 +101,7 @@ public class UserConfigServiceImpl implements UserConfigService {
             throw new ConfigConflictException(existing.getContentHash());
         }
 
-        long newUsedBytes = checkedUsage(quota, newBytes);
+        long newUsedBytes = checkedUsage(quota, content.bytes());
         UserConfig config = new UserConfig();
         config.setUid(uid);
         config.setClientId(clientId);
@@ -116,9 +110,9 @@ public class UserConfigServiceImpl implements UserConfigService {
         config.setName(request.getName());
         config.setSource(request.getSource());
         config.setNote(request.getNote());
-        config.setConfig(configString);
-        config.setContentHash(newHash);
-        config.setConfigBytes(newBytes);
+        config.setConfig(content.text());
+        config.setContentHash(content.hash());
+        config.setConfigBytes(content.bytes());
 
         try {
             userConfigMapper.insert(config);
@@ -128,71 +122,35 @@ public class UserConfigServiceImpl implements UserConfigService {
             throw new ConfigConflictException(current == null ? null : current.getContentHash());
         }
         updateQuotaUsage(quota, newUsedBytes);
-        return new UserConfigSaveVO(config.getId(), newHash);
+        return new UserConfigSaveVO(config.getId(), content.hash());
     }
 
-    /**
-     * 按 id 直接覆盖更新：不校验内容 hash、不做并发控制（save 接口的更新分支）
-     */
-    private UserConfigSaveVO overwriteConfig(Long uid,
-                                             String clientId,
-                                             UserConfigSaveRequest request,
-                                             String configString,
-                                             String newHash,
-                                             long newBytes) {
+    /** 两种更新共用锁顺序、身份校验和配额扣减，条件更新还会在写入时核对摘要。 */
+    private UserConfigSaveVO updateConfig(Long uid, String clientId, UserConfigSaveRequest request,
+                                          ConfigContent content, String expectedHash) {
         UserConfigQuota quota = lockExistingQuota(uid);
-        UserConfig current = userConfigMapper.selectOwnedByIdForUpdate(request.getId(), uid, clientId);
+        Long id = request.getId();
+        UserConfig current = userConfigMapper.selectOwnedByIdForUpdate(id, uid, clientId);
         if (current == null) {
             throw new ConfigConflictException(null);
         }
         validateIdentity(current, request);
-
-        long delta = newBytes - current.getConfigBytes();
-        long newUsedBytes = checkedUsage(quota, delta);
-        int updated = userConfigMapper.updateOwnedById(
-                request.getId(), uid, clientId, request.getSource(), request.getNote(),
-                configString, newHash, newBytes);
-        if (updated != 1) {
-            throw new ConfigConflictException(null);
-        }
-        updateQuotaUsage(quota, newUsedBytes);
-        return new UserConfigSaveVO(request.getId(), newHash);
-    }
-
-    /**
-     * 按 id + expectedHash 条件更新（save-if-match，乐观锁防并发覆盖）：
-     * 仅当库中内容 hash 仍等于请求携带的 expectedHash 才落库，否则返回最新 hash 供调用方重试
-     */
-    private UserConfigSaveVO updateConfigIfHashMatches(Long uid,
-                                                       String clientId,
-                                                       UserConfigSaveRequest request,
-                                                       String configString,
-                                                       String newHash,
-                                                       long newBytes) {
-        UserConfigQuota quota = lockExistingQuota(uid);
-        UserConfig current = userConfigMapper.selectOwnedByIdForUpdate(request.getId(), uid, clientId);
-        if (current == null) {
-            throw new ConfigConflictException(null);
-        }
-        validateIdentity(current, request);
-
-        String expectedHash = request.getExpectedHash().toLowerCase(Locale.ROOT);
-        if (!expectedHash.equals(current.getContentHash())) {
+        if (expectedHash != null && !expectedHash.equals(current.getContentHash())) {
             throw new ConfigConflictException(current.getContentHash());
         }
 
-        long delta = newBytes - current.getConfigBytes();
-        long newUsedBytes = checkedUsage(quota, delta);
-        int updated = userConfigMapper.updateIfHashMatches(
-                request.getId(), uid, clientId, request.getSource(), request.getNote(),
-                configString, newHash, newBytes, expectedHash);
+        long usedBytes = checkedUsage(quota, content.bytes() - current.getConfigBytes());
+        int updated = expectedHash == null
+                ? userConfigMapper.updateOwnedById(id, uid, clientId, request.getSource(), request.getNote(),
+                        content.text(), content.hash(), content.bytes())
+                : userConfigMapper.updateIfHashMatches(id, uid, clientId, request.getSource(), request.getNote(),
+                        content.text(), content.hash(), content.bytes(), expectedHash);
         if (updated != 1) {
-            UserConfig latest = userConfigMapper.selectOwnedById(request.getId(), uid, clientId);
+            UserConfig latest = expectedHash == null ? null : userConfigMapper.selectOwnedById(id, uid, clientId);
             throw new ConfigConflictException(latest == null ? null : latest.getContentHash());
         }
-
-        updateQuotaUsage(quota, newUsedBytes);
-        return new UserConfigSaveVO(request.getId(), newHash);
+        updateQuotaUsage(quota, usedBytes);
+        return new UserConfigSaveVO(id, content.hash());
     }
 
     @Override
@@ -268,19 +226,10 @@ public class UserConfigServiceImpl implements UserConfigService {
         auditLog.setDetail(toAuditDetail(oldLimitBytes, newLimitBytes, reason));
         auditLogMapper.insert(auditLog);
     }
-
-    /**
-     * save 接口入参校验：id 为空=创建（不允许携带 expectedHash）；id 非空=直接覆盖更新，
-     * 不要求 expectedHash（携带与否均忽略，不做并发控制）
-     */
     private void validateSaveRequest(UserConfigSaveRequest request) {
-        if (request.getId() == null) {
-            if (request.isExpectedHashPresent() && request.getExpectedHash() != null) {
-                throw new BadRequestException("创建配置时不能携带 expectedHash");
-            }
-            return;
+        if (request.getId() == null && request.isExpectedHashPresent() && request.getExpectedHash() != null) {
+            throw new BadRequestException("创建配置时不能携带 expectedHash");
         }
-        // 覆盖更新：不校验 expectedHash（缺省或携带均忽略），last-write-wins
     }
 
     /**
@@ -361,15 +310,6 @@ public class UserConfigServiceImpl implements UserConfigService {
         } catch (JsonProcessingException e) {
             LogUtil.warn(UserConfigServiceImpl.class, "配置内容序列化失败：{}", e.getMessage());
             throw new BusinessException(ResultCode.PARAM_ERROR, "配置内容格式错误");
-        }
-    }
-
-    private String sha256(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("JVM 不支持 SHA-256", e);
         }
     }
 

@@ -7,6 +7,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /**
@@ -34,7 +35,7 @@ public final class SignUtil {
         try {
             MessageDigest digest = MessageDigest.getInstance(SHA_256);
             byte[] raw = digest.digest(data.getBytes(StandardCharsets.UTF_8));
-            return bytesToHex(raw);
+            return HexFormat.of().formatHex(raw);
         } catch (Exception e) {
             throw new IllegalStateException("SHA-256 摘要计算失败", e);
         }
@@ -76,23 +77,5 @@ public final class SignUtil {
         } catch (Exception e) {
             return false;
         }
-    }
-
-    /**
-     * 字节数组转小写十六进制字符串
-     *
-     * @param bytes 字节数组
-     * @return 十六进制字符串
-     */
-    private static String bytesToHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            String hex = Integer.toHexString(b & 0xFF);
-            if (hex.length() == 1) {
-                sb.append('0');
-            }
-            sb.append(hex);
-        }
-        return sb.toString();
     }
 }

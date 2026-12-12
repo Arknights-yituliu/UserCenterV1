@@ -2,6 +2,7 @@ package com.orange.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.config.OAuthDirectProperties;
 import com.orange.common.config.UserAccentProperties;
@@ -44,8 +45,8 @@ import org.springframework.util.StringUtils;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -204,23 +205,12 @@ public class AuthServiceImpl implements AuthService {
         // 因此先按来源 IP 做一次总请求限流，与直连登录的 ip-request-limit 口径对齐。
         enforceLoginIpRateLimit(ip);
 
-        UserInfo user;
-        String loginType;
-
-        if (TYPE_PASSWORD.equals(request.getAccountType())) {
-            // 账号优先取用户名（兼容旧系统迁移用户），未传时回退邮箱（历史前端只传 email）
-            String userName = request.getUserName();
-            String account = (userName != null && !userName.isBlank()) ? userName : request.getEmail();
-            user = authenticateLogin(TYPE_PASSWORD, account, request.getPassword(), null);
-            loginType = TYPE_PASSWORD;
-        } else if (TYPE_EMAIL_CODE.equals(request.getAccountType())) {
-            user = authenticateLogin(TYPE_EMAIL_CODE, request.getEmail(), null, request.getVerificationCode());
-            loginType = TYPE_EMAIL_CODE;
-        } else {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "不支持的登录方式");
-        }
-
-        // 校验账号状态
+        String loginType = request.getAccountType();
+        requireLoginType(loginType);
+        // 密码登录兼容只传邮箱的旧客户端，验证码登录始终使用邮箱。
+        String account = TYPE_PASSWORD.equals(loginType) && StringUtils.hasText(request.getUserName())
+                ? request.getUserName() : request.getEmail();
+        UserInfo user = authenticateLogin(loginType, account, request.getPassword(), request.getVerificationCode());
         checkUserStatus(user);
         // 更新最后登录时间
         user.setLastLoginTime(LocalDateTime.now());
@@ -241,10 +231,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public void sendResetCode(String account, String ip) {
-        UserInfo user = findUserByAccount(account);
-        if (user.getEmail() == null || user.getEmail().isBlank()) {
-            throw new BusinessException(ResultCode.EMAIL_NOT_BOUND);
-        }
+        UserInfo user = requireResetAccount(account);
         emailCodeService.sendCode(user.getEmail(), "reset", ip);
     }
 
@@ -259,15 +246,20 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public void resetPassword(ResetPasswordRequest request) {
-        UserInfo user = findUserByAccount(request.getAccount());
-        if (user.getEmail() == null || user.getEmail().isBlank()) {
-            throw new BusinessException(ResultCode.EMAIL_NOT_BOUND);
-        }
+        UserInfo user = requireResetAccount(request.getAccount());
         emailCodeService.verifyCode(user.getEmail(), request.getCode());
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userMapper.updateById(user);
         // 安全考虑：重置密码后踢出该用户全部会话，需重新登录
         revokeService.kickAllSessions(user.getUid());
+    }
+
+    private UserInfo requireResetAccount(String account) {
+        UserInfo user = findUserByAccount(account);
+        if (!StringUtils.hasText(user.getEmail())) {
+            throw new BusinessException(ResultCode.EMAIL_NOT_BOUND);
+        }
+        return user;
     }
 
     /**
@@ -295,19 +287,22 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public void logout(String token) {
-        if (token != null && !token.isBlank()) {
-            String sessionJson = stringRedisTemplate.opsForValue().get(RedisKeyUtil.token(token));
-            stringRedisTemplate.delete(RedisKeyUtil.token(token));
-            if (sessionJson != null) {
-                try {
-                    SessionInfo session = objectMapper.readValue(sessionJson, SessionInfo.class);
-                    if (session != null && session.getUid() != null) {
-                        stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidSession(session.getUid()), token);
-                    }
-                } catch (JsonProcessingException ignored) {
-                    LogUtil.warn(AuthServiceImpl.class, "会话反序列化失败，跳过反向索引清理");
-                }
+        if (!StringUtils.hasText(token)) {
+            return;
+        }
+        String key = RedisKeyUtil.token(token);
+        String json = stringRedisTemplate.opsForValue().get(key);
+        stringRedisTemplate.delete(key);
+        if (json == null) {
+            return;
+        }
+        try {
+            SessionInfo session = objectMapper.readValue(json, SessionInfo.class);
+            if (session != null && session.getUid() != null) {
+                stringRedisTemplate.opsForSet().remove(RedisKeyUtil.uidSession(session.getUid()), token);
             }
+        } catch (JsonProcessingException ignored) {
+            LogUtil.warn(AuthServiceImpl.class, "会话反序列化失败，跳过反向索引清理");
         }
     }
 
@@ -352,11 +347,8 @@ public class AuthServiceImpl implements AuthService {
     public DirectLoginTicketVO directLogin(String channel, String accountType, String account, String password,
                                            String code, String sourceIp) {
         // 1. 先按来源 IP 与账号进行限流，避免无效 channel 请求绕开风控。
-        UserInfo user;
         String type = StringUtils.hasText(accountType) ? accountType : TYPE_PASSWORD;
-        if (!TYPE_PASSWORD.equals(type) && !TYPE_EMAIL_CODE.equals(type)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "不支持的登录方式");
-        }
+        requireLoginType(type);
         String normalizedAccount = normalizeRateTarget(account);
         enforceDirectLoginRateLimit(sourceIp, normalizedAccount);
         // 2. 校验发起会话凭证有效，并重新检查客户端状态和直连权限。
@@ -364,7 +356,7 @@ public class AuthServiceImpl implements AuthService {
         String clientId = readDirectChannel(channel);
         clients.requireDirectClient(clientId);
         // 3. 复用主站的凭证校验与账号失败锁定，IP 仅做短窗口请求限流。
-        user = authenticateLogin(type, account, password, code);
+        UserInfo user = authenticateLogin(type, account, password, code);
         checkUserStatus(user);
         // 4. 消费发起会话（一次性，防止重复使用）
         stringRedisTemplate.delete(RedisKeyUtil.directChannel(channel));
@@ -616,7 +608,7 @@ public class AuthServiceImpl implements AuthService {
             return null;
         }
         try {
-            return objectMapper.readValue(json, Map.class);
+            return objectMapper.readValue(json, new TypeReference<>() {});
         } catch (IOException e) {
             return null;
         }
@@ -668,6 +660,12 @@ public class AuthServiceImpl implements AuthService {
         return token;
     }
 
+    private void requireLoginType(String type) {
+        if (!TYPE_PASSWORD.equals(type) && !TYPE_EMAIL_CODE.equals(type)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "不支持的登录方式");
+        }
+    }
+
     /**
      * 主站与直连登录共用账号失败计数与一级锁定，密码和邮箱验证码均受约束。
      */
@@ -704,13 +702,7 @@ public class AuthServiceImpl implements AuthService {
         if (account == null || account.isBlank() || password == null || password.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "用户名/邮箱和密码不能为空");
         }
-        // 账号可能是邮箱或用户名，两者均尝试匹配（兼容旧系统迁移用户）
-        UserInfo user = userMapper.selectOne(Wrappers.<UserInfo>lambdaQuery()
-                .and(w -> w.eq(UserInfo::getEmail, account).or().eq(UserInfo::getUserName, account)));
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-
+        UserInfo user = findUserByAccount(account);
         if (!passwordEncoder.matches(password, user.getPassword())) {
             throw new BusinessException(ResultCode.PASSWORD_ERROR);
         }

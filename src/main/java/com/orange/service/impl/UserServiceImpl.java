@@ -38,7 +38,7 @@ import java.util.List;
 @Service
 public class UserServiceImpl implements UserService {
 
-    /** 会话 key 扫描模式 */
+    private static final int SESSION_BATCH_SIZE = 100;
 
     private final UserInfoMapper userMapper;
     private final EmailCodeService emailCodeService;
@@ -204,27 +204,45 @@ public class UserServiceImpl implements UserService {
      */
     @Override
     public List<SessionVO> listSessions(Long uid) {
+        // 兼容没有反向索引的历史会话，分批读取以限制内存和 Redis 往返次数。
+        String prefix = RedisKeyUtil.token("");
         List<SessionVO> sessions = new ArrayList<>();
-        String tokenPrefix = RedisKeyUtil.token("");
-        for (String key : scanKeys(tokenPrefix + "*")) {
-            String sessionJson = stringRedisTemplate.opsForValue().get(key);
-            if (sessionJson == null) {
+        try (Cursor<String> cursor = stringRedisTemplate.scan(
+                ScanOptions.scanOptions().match(prefix + "*").count(SESSION_BATCH_SIZE).build())) {
+            while (cursor.hasNext()) {
+                List<String> keys = new ArrayList<>(SESSION_BATCH_SIZE);
+                while (cursor.hasNext() && keys.size() < SESSION_BATCH_SIZE) {
+                    keys.add(cursor.next());
+                }
+                appendSessions(uid, prefix, keys, sessions);
+            }
+        }
+        return sessions;
+    }
+
+    private void appendSessions(Long uid, String prefix, List<String> keys, List<SessionVO> sessions) {
+        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
+        if (values == null) {
+            return;
+        }
+        for (int i = 0; i < values.size(); i++) {
+            String json = values.get(i);
+            if (json == null) {
                 continue;
             }
             try {
-                SessionInfo session = objectMapper.readValue(sessionJson, SessionInfo.class);
+                SessionInfo session = objectMapper.readValue(json, SessionInfo.class);
                 if (session != null && uid.equals(session.getUid())) {
                     SessionVO vo = new SessionVO();
-                    vo.setToken(key.substring(tokenPrefix.length()));
+                    vo.setToken(keys.get(i).substring(prefix.length()));
                     vo.setClientId(session.getClientId());
                     vo.setLoginTime(session.getCreateTime());
                     sessions.add(vo);
                 }
             } catch (IOException e) {
-                LogUtil.warn(UserServiceImpl.class, "会话解析失败，跳过 key：{}", key);
+                LogUtil.warn(UserServiceImpl.class, "会话解析失败，跳过该记录");
             }
         }
-        return sessions;
     }
 
     /**
@@ -258,28 +276,11 @@ public class UserServiceImpl implements UserService {
      * @return 用户实体
      */
     private UserInfo getByUid(Long uid) {
-        UserInfo user = userMapper.selectOne(Wrappers.<UserInfo>lambdaQuery().eq(UserInfo::getUid, uid));
+        UserInfo user = userMapper.selectById(uid);
         if (user == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
         return user;
-    }
-
-    /**
-     * 按模式扫描 Redis key（使用 SCAN，避免阻塞 Redis）
-     *
-     * @param pattern 匹配模式
-     * @return key 集合
-     */
-    private List<String> scanKeys(String pattern) {
-        List<String> keys = new ArrayList<>();
-        try (Cursor<String> cursor = stringRedisTemplate.scan(
-                ScanOptions.scanOptions().match(pattern).count(100).build())) {
-            while (cursor.hasNext()) {
-                keys.add(cursor.next());
-            }
-        }
-        return keys;
     }
 
     /**

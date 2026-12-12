@@ -1,6 +1,7 @@
 package com.orange.common.util;
 
 import java.security.SecureRandom;
+import java.util.HexFormat;
 
 /**
  * 个人访问令牌（PAT）字符串工具：生成、展示前缀、格式识别
@@ -32,9 +33,6 @@ public final class PatUtil {
     /** 列表展示用前缀长度 */
     public static final int DISPLAY_PREFIX_LENGTH = 12;
 
-    /** 十六进制字符表（小写，与 {@link SignUtil#sha256} 输出一致） */
-    private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
-
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private PatUtil() {
@@ -48,13 +46,7 @@ public final class PatUtil {
     public static String generate() {
         byte[] random = new byte[RANDOM_BYTES];
         SECURE_RANDOM.nextBytes(random);
-        StringBuilder sb = new StringBuilder(TOKEN_LENGTH);
-        sb.append(PREFIX);
-        for (byte b : random) {
-            sb.append(HEX_CHARS[(b >> 4) & 0x0F]);
-            sb.append(HEX_CHARS[b & 0x0F]);
-        }
-        return sb.toString();
+        return PREFIX + HexFormat.of().formatHex(random);
     }
 
     /**
