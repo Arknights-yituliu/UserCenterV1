@@ -22,6 +22,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -51,9 +55,6 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
 
     /** 同一角色上传限流窗口（秒）：窗口内最多接受 1 个保存请求，全部绑定该角色的用户共享名额 */
     private static final long SAVE_RATE_LIMIT_WINDOW_SECONDS = 2L;
-
-    /** 玩家数据 JSON 文本大小上限（字节），防止单条数据过大占用存储 */
-    private static final long MAX_PLAYER_DATA_BYTES = 2L * 1024 * 1024;
 
     private final EfAccountBindingMapper bindingMapper;
     private final EfPlayerDataMapper playerDataMapper;
@@ -262,10 +263,32 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
             LogUtil.error(EfPlayerDataServiceImpl.class, "终末地玩家数据序列化失败", e);
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "玩家数据序列化失败");
         }
-        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_PLAYER_DATA_BYTES) {
+        if (exceedsSnapshotLimit(text)) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "玩家数据不能超过2MB");
         }
         return text;
+    }
+
+    /** 分段计量 UTF-8，保留 String.getBytes 对孤立代理字符的替换规则，避免再分配整份快照。 */
+    private boolean exceedsSnapshotLimit(String text) {
+        int limit = EfPlayerDataSaveRequest.MAX_PLAYER_DATA_BYTES;
+        // 每个 UTF-16 代码单元最多占 3 个 UTF-8 字节，小快照可直接通过。
+        if (text.length() <= limit / 3) {
+            return false;
+        }
+        CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPLACE);
+        CharBuffer chars = CharBuffer.wrap(text);
+        ByteBuffer buffer = ByteBuffer.allocate(8192);
+        int bytes = 0;
+        while (chars.hasRemaining()) {
+            buffer.clear();
+            encoder.encode(chars, buffer, true);
+            bytes += buffer.position();
+            if (bytes > limit) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void requireMatchingSnapshotId(JsonNode value, String expected, String field) {

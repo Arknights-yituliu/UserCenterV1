@@ -1,0 +1,73 @@
+package com.orange.interceptor;
+
+import com.orange.common.enums.ResultCode;
+import com.orange.common.exception.BusinessException;
+import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpInputMessage;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.json.MappingJacksonInputMessage;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest.MAX_REQUEST_BYTES;
+
+/** 先核对整个请求体的实际字节数，避免 Jackson 读到根对象末尾就停止，漏掉超长尾部。 */
+@ControllerAdvice
+public class EfPlayerDataBodyAdvice extends RequestBodyAdviceAdapter {
+
+    private static final int BLOCK_BYTES = 64 * 1024;
+
+    @Override
+    public boolean supports(MethodParameter parameter, Type targetType,
+                            Class<? extends HttpMessageConverter<?>> converterType) {
+        return targetType == EfPlayerDataSaveRequest.class;
+    }
+
+    @Override
+    public HttpInputMessage beforeBodyRead(HttpInputMessage message, MethodParameter parameter, Type targetType,
+                                           Class<? extends HttpMessageConverter<?>> converterType) throws IOException {
+        long length = message.getHeaders().getContentLength();
+        if (length > MAX_REQUEST_BYTES) {
+            throw requestTooLarge();
+        }
+        return new MappingJacksonInputMessage(readBounded(message.getBody(), length), message.getHeaders());
+    }
+
+    // 分块回放，避免整包大数组和扩容复制。声明长度仅用于估计分块大小。
+    private InputStream readBounded(InputStream input, long length) throws IOException {
+        List<InputStream> blocks = new ArrayList<>();
+        int remaining = MAX_REQUEST_BYTES;
+        while (remaining > 0) {
+            int size = Math.min(remaining, BLOCK_BYTES);
+            if (length > 0 && length < size) {
+                size = (int) length + 1;
+            }
+            byte[] block = new byte[size];
+            int count = input.readNBytes(block, 0, size);
+            blocks.add(new ByteArrayInputStream(block, 0, count));
+            remaining -= count;
+            if (count < size) {
+                break;
+            }
+            length -= count;
+        }
+        if (remaining == 0 && input.read() != -1) {
+            throw requestTooLarge();
+        }
+        return new SequenceInputStream(Collections.enumeration(blocks));
+    }
+
+    static BusinessException requestTooLarge() {
+        return new BusinessException(ResultCode.PARAM_VALID_ERROR, "玩家数据请求体不能超过" + MAX_REQUEST_BYTES + "字节");
+    }
+}

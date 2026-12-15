@@ -19,6 +19,12 @@ import jakarta.validation.constraints.Size;
  */
 public class EfPlayerDataSaveRequest {
 
+    /** 按落库 JSON 的 UTF-8 字节数计量。 */
+    public static final int MAX_PLAYER_DATA_BYTES = 2 * 1024 * 1024;
+
+    /** 外层字段全部取最大长度、值逐字符 Unicode 转义时占 1567 字节，另留格式化余量。 */
+    public static final int MAX_REQUEST_BYTES = MAX_PLAYER_DATA_BYTES + 4 * 1024;
+
     /** 账号展示字段最大长度，与 ef_account_binding 对应列的 VARCHAR(64) 一致 */
     private static final int PROFILE_MAX_LENGTH = 64;
 

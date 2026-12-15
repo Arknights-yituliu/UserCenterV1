@@ -270,7 +270,7 @@ class OAuthPatMvcTest {
         @Override
         public void addInterceptors(InterceptorRegistry registry) {
             new WebConfig(mock(UserAuthInterceptor.class), oauthAuthInterceptor(oauthTokenResolver()),
-                    mock(PatAuthInterceptor.class)).addInterceptors(registry);
+                    mock(PatAuthInterceptor.class), 4).addInterceptors(registry);
         }
     }
 }
