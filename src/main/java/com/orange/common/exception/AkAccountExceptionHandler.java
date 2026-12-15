@@ -6,6 +6,7 @@ import com.orange.common.util.Result;
 import com.orange.controller.oauth.OAuthAkAccountController;
 import com.orange.controller.user.AkAccountController;
 import com.orange.controller.user.EfPlayerDataController;
+import com.orange.entity.dto.akoperator.AkUploadListDeserializer;
 import com.orange.entity.vo.akoperator.RetryAfterVO;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -64,6 +65,9 @@ public class AkAccountExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleMessageNotReadable(HttpMessageNotReadableException e) {
+        if (e.getMostSpecificCause() instanceof AkUploadListDeserializer.InvalidArray error) {
+            return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), error.getOriginalMessage());
+        }
         LogUtil.debug(AkAccountExceptionHandler.class, "干员接口请求体解析失败", e);
         return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), "请求体格式错误或字段类型非法");
     }

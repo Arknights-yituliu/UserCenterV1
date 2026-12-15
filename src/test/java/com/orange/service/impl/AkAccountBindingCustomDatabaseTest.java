@@ -1,6 +1,7 @@
 package com.orange.service.impl;
 
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.BusinessException;
@@ -14,7 +15,11 @@ import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
+import com.orange.mapper.ak.AkItemDataMapper;
 import com.orange.mapper.ak.AkOperatorStateCustomMapper;
+import com.orange.mapper.ak.AkOperatorStateMapper;
+import com.orange.mapper.ak.AkPlayerInfoSnapshotMapper;
+import com.orange.mapper.ak.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -47,6 +52,8 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.hamcrest.Matchers.nullValue;
@@ -78,7 +85,8 @@ class AkAccountBindingCustomDatabaseTest {
         jdbc.execute("SET MODE MySQL");
         String schema = Files.readString(Path.of("src/main/resources/db/schema-ak.sql"));
         for (String table : List.of("ak_account_binding", "ak_account_binding_custom",
-                "ak_operator_state_custom", "ak_default_source")) {
+                "ak_operator_state_custom", "ak_default_source", "ak_operator_state", "ak_item_data",
+                "ak_skin_state", "ak_player_info_snapshot")) {
             int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `" + table + "`");
             int end = schema.indexOf(") ENGINE", start);
             // H2 的 MySQL 模式支持这些列和约束，但不解析索引注释。
@@ -171,6 +179,52 @@ class AkAccountBindingCustomDatabaseTest {
     private MockMvc accountMvc() {
         return MockMvcBuilders.standaloneSetup(new AkAccountController(context.getBean(AkAccountService.class), service))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"custom", "third_party"})
+    void customUploadAtLimitCanBeReadBackAndOverflowDoesNotModifyIt(String source) throws Exception {
+        service.createProfile(OWNER, MAIN, source, null);
+        UserContext.set(OWNER, null, null);
+        var mvc = accountMvc();
+        String entries = IntStream.range(0, 1000).mapToObj(i -> "{\"id\":\"c" + i + "\",\"owned\":1}")
+                .collect(Collectors.joining(","));
+        String body = """
+                {"source":"%s","subaccountInfo":{"subaccountUid":"%s"},"operators":[%s]}""";
+        mvc.perform(post("/user/ak-accounts/operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(source, MAIN, entries)))
+                .andExpect(jsonPath("$.data.createdCount").value(1000));
+        mvc.perform(post("/user/ak-accounts/operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(source, MAIN, entries + ",{\"id\":\"extra\",\"owned\":1}")))
+                .andExpect(jsonPath("$.code").value(10002));
+        assertThat(service.listCustomOperators(OWNER, MAIN, source)).hasSize(1000);
+    }
+
+    @Test
+    void oversizedSkinSetLeavesAllExistingSklandDataIntact() throws Exception {
+        jdbc.execute("CREATE VIEW user_info AS SELECT " + OWNER + " AS uid");
+        UserContext.set(OWNER, null, null);
+        var mvc = accountMvc();
+        String body = """
+                {"source":"skland","playerInfo":{"akUid":"game"},"operators":[{"id":"%s"}],
+                 "items":[{"itemId":"%s","count":2}],"skins":[%s],"playerData":"%s"}""";
+        mvc.perform(post("/user/ak-accounts/operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted("old", "old", "{\"skinId\":\"old\"}", "old")))
+                .andExpect(jsonPath("$.code").value(200));
+        String skins = IntStream.range(0, 2001).mapToObj(i -> "{\"skinId\":\"s" + i + "\"}")
+                .collect(Collectors.joining(","));
+        mvc.perform(post("/user/ak-accounts/operators/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted("new", "new", skins, "new")))
+                .andExpect(jsonPath("$.code").value(10002));
+        var accounts = context.getBean(AkAccountService.class);
+        assertThat(accounts.listOperators(OWNER, "game", "skland").getItems())
+                .extracting(item -> item.getId()).containsExactly("old");
+        assertThat(accounts.listItems(OWNER, "game").getItems())
+                .extracting(item -> item.getItemId()).containsExactly("old");
+        assertThat(accounts.listSkins(OWNER, "game").getItems())
+                .extracting(item -> item.getSkinId()).containsExactly("old");
+        assertThat(jdbc.queryForObject("SELECT player_data FROM ak_player_info_snapshot", String.class))
+                .isEqualTo("old");
     }
 
     @Test
@@ -365,6 +419,10 @@ class AkAccountBindingCustomDatabaseTest {
             configuration.addMapper(AkAccountBindingCustomMapper.class);
             configuration.addMapper(AkDefaultSourceMapper.class);
             configuration.addMapper(AkOperatorStateCustomMapper.class);
+            configuration.addMapper(AkOperatorStateMapper.class);
+            configuration.addMapper(AkItemDataMapper.class);
+            configuration.addMapper(AkSkinStateMapper.class);
+            configuration.addMapper(AkPlayerInfoSnapshotMapper.class);
             return new SqlSessionTemplate(factory);
         }
 
@@ -386,11 +444,19 @@ class AkAccountBindingCustomDatabaseTest {
                     redis);
         }
 
-        @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService) {
+        @Bean AkOperatorSaveExecutor sklandExecutor(SqlSessionTemplate session) {
+            return new AkOperatorSaveExecutor(session.getMapper(AkAccountBindingMapper.class),
+                    session.getMapper(AkOperatorStateMapper.class), session.getMapper(AkItemDataMapper.class),
+                    session.getMapper(AkSkinStateMapper.class), session.getMapper(AkPlayerInfoSnapshotMapper.class));
+        }
+
+        @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService,
+                                        AkOperatorSaveExecutor executor, StringRedisTemplate redis) {
             return new AkAccountServiceImpl(session.getMapper(AkAccountBindingMapper.class),
-                    session.getMapper(AkDefaultSourceMapper.class),
-                    null, null, null, session.getMapper(AkAccountBindingCustomMapper.class), customService,
-                    null, null, null, null);
+                    session.getMapper(AkDefaultSourceMapper.class), session.getMapper(AkOperatorStateMapper.class),
+                    session.getMapper(AkItemDataMapper.class), session.getMapper(AkSkinStateMapper.class),
+                    session.getMapper(AkAccountBindingCustomMapper.class), customService, executor, null, redis,
+                    new ObjectMapper());
         }
     }
 }

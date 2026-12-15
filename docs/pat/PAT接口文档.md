@@ -346,6 +346,8 @@ Authorization: Bearer <PAT明文>
 - 鉴权：PAT 明文 + `arknights-data.write`；上级 `gama-data.write` 与元范围 `all` 可覆盖。只有读取权限或 `endfield-data.write` 不可上传。
 - 请求体、响应与保存逻辑和 `POST /oauth2/ak-accounts/operators/save` 一致，共用 `OperatorSaveRequest`、`OperatorSaveResultVO` 与 `AkAccountService#saveOperators`；完整字段见 [OAuth 游戏数据接口文档第 5 节](../oauth/OAuth游戏数据接口文档.md#5-保存角色信息与干员数据)。
 - 请求体必填非空白 `source` 和非空 `operators`。写入目标按请求体选择，用户身份取自 PAT。新旧 PAT 及无 payload 的 PAT 均可上传。
+- 完整请求体最多 10 MiB（含转义及空白）。干员最多 1,000 条，物品最多 3,000 条，皮肤最多 2,000 条。超过任一上限返回 HTTP 200、`10002`，整次拒绝，不写入或截断数据。皮肤按完整集合对齐，请勿拆批上传。
+- 明日方舟与终末地共享单实例上传名额，队列已满或等待超时返回 `30008`，请稍后重试。
 - `source=skland` 时，`playerInfo.akUid` 指定目标游戏账号，首次上传会建立绑定。此分支可保存物品、皮肤和 `playerData`，并按游戏账号限流。
 - 其他非空白 `source` 使用 `subaccountInfo.subaccountUid`，目标必须是 PAT 用户已创建的个人存档。此分支只保存干员，非空 `items`、`skins` 或 `playerData` 会返回 `10002`。
 - 干员按 ID 增量保存。`owned` 省略时森空岛按 `1`，个人存档按 `0`。
@@ -393,7 +395,7 @@ Authorization: Bearer <PAT明文>
 - `roleId` 必填，为不超过 32 位可见 ASCII 字符；`serverId` 可选，trim 后省略或空白按 `""` 保存，最多 16 位可见 ASCII 字符。
 - `playerData` 必须是 JSON 对象，服务端序列化后按 UTF-8 计不超过 2 MiB（2,097,152 字节）。同一角色与服务器的数据整份覆盖，不做字段级合并。`serverType` / `serverName` 可选，最多 64 字符，省略或 null 沿用已有展示信息，空串表示清空。
 - 若 `playerData` 顶层或其 `base` 提供了 `roleId` 或 `serverId`，对应值须与请求顶层字段一致。快照中的 ID 可以是字符串或整数，缺省或传 JSON `null` 时跳过该字段。身份冲突返回 `10002`，并指出冲突字段。
-- 完整请求体（含外层字段、转义和空白）上限为 2,101,248 字节，分块上传同样受限，超限返回 `10002`。与用户会话、OAuth 共用单实例上传并发名额，等待队列已满或等待超时返回 `30008`，请稍后重试。
+- 完整请求体（含外层字段、转义和空白）上限为 2,101,248 字节，分块上传同样受限，超限返回 `10002`。两款游戏的用户会话、OAuth 和 PAT 入口共用单实例上传名额，等待队列已满或等待超时返回 `30008`，请稍后重试。
 - 事务与限流沿用同一服务：同一 `roleId + serverId` 2 秒内最多一次上传，所有用户及上传入口共享名额。
 
 请求示例（角色和服务器可以与 PAT payload 不同）：

@@ -1,5 +1,7 @@
 package com.orange.interceptor;
 
+import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -32,7 +34,7 @@ public class WebConfig implements WebMvcConfigurer {
     private final UserAuthInterceptor userAuthInterceptor;
     private final OAuthAuthInterceptor oauthAuthInterceptor;
     private final PatAuthInterceptor patAuthInterceptor;
-    private final EfPlayerDataUploadInterceptor efUploadInterceptor;
+    private final GameUploadLimiter gameUploads;
 
     /**
      * 构造器注入拦截器
@@ -40,15 +42,16 @@ public class WebConfig implements WebMvcConfigurer {
      * @param userAuthInterceptor  用户认证拦截器
      * @param oauthAuthInterceptor OAuth access_token 认证拦截器
      * @param patAuthInterceptor   PAT 认证拦截器
-     * @param maxConcurrentUploads 单实例终末地玩家快照上传并发上限
+     * @param maxConcurrentUploads 单实例游戏数据上传并发上限，兼容原终末地配置
      */
     public WebConfig(UserAuthInterceptor userAuthInterceptor, OAuthAuthInterceptor oauthAuthInterceptor,
                      PatAuthInterceptor patAuthInterceptor,
-                     @Value("${tcl.ef-player-data.max-concurrent-uploads:4}") int maxConcurrentUploads) {
+                     @Value("${tcl.game-upload.max-concurrent-uploads:${tcl.ef-player-data.max-concurrent-uploads:4}}")
+                     int maxConcurrentUploads) {
         this.userAuthInterceptor = userAuthInterceptor;
         this.oauthAuthInterceptor = oauthAuthInterceptor;
         this.patAuthInterceptor = patAuthInterceptor;
-        this.efUploadInterceptor = new EfPlayerDataUploadInterceptor(maxConcurrentUploads);
+        this.gameUploads = new GameUploadLimiter(maxConcurrentUploads);
     }
 
     /**
@@ -82,8 +85,12 @@ public class WebConfig implements WebMvcConfigurer {
         //  验证时必须特意测「不带 PAT」这一场景）
         registry.addInterceptor(patAuthInterceptor)
                 .addPathPatterns("/pat/**");
-        // 凭证与账户检查之后、读取请求体之前，三个入口共享同一组上传名额。
-        registry.addInterceptor(efUploadInterceptor)
+        // 凭证与账户检查之后、读取请求体之前，两款游戏的六个入口共享同一组名额。
+        registry.addInterceptor(gameUploads.interceptor(OperatorSaveRequest.MAX_REQUEST_BYTES))
+                .addPathPatterns("/user/ak-accounts/operators/save", "/oauth2/ak-accounts/operators/save",
+                        "/pat/ak-accounts/operators/save")
+                .order(200);
+        registry.addInterceptor(gameUploads.interceptor(EfPlayerDataSaveRequest.MAX_REQUEST_BYTES))
                 .addPathPatterns("/user/ef-accounts/player-data/save", "/oauth2/ef-accounts/player-data/save",
                         "/pat/ef-accounts/player-data/save")
                 .order(200);

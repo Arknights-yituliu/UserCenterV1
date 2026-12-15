@@ -366,6 +366,8 @@ Authorization: Bearer <access_token>
 
 ### 5.1 请求字段
 
+完整请求体上限为 10 MiB（10,485,760 字节），包含转义和空白，分块上传同样受限。下列数组按每次请求计数。任一上限超出即整次拒绝，返回 `10002`，不截断、不写入，也不占用账号的 2 秒上传名额。请勿把完整皮肤集合拆成多次提交，每次非空提交都会对齐整套皮肤。
+
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `source` | string | 是 | 非空白上传来源标识。精确等于 `skland` 时走森空岛，其他值走个人存档 |
@@ -376,7 +378,7 @@ Authorization: Bearer <access_token>
 | `playerInfo.channelName` | string | 否 | 渠道名称（森空岛 `bindingList.channelName`，如官服、B服），最长 64 字符 |
 | `playerInfo.channelMasterId` | string | 否 | 渠道主账号标识（森空岛 `bindingList.channelMasterId`），最长 64 字符 |
 | `playerInfo.nickName` | string | 否 | 游戏内角色昵称（森空岛 `bindingList.nickName`），最长 64 字符 |
-| `operators` | array | 是 | 干员数组，不能为空 |
+| `operators` | array | 是 | 干员数组，所有来源均为 1 至 1,000 条 |
 | `operators[].id` | string | 是 | 稳定干员编码，1-64 位可见 ASCII 字符 |
 | `operators[].owned` | integer | 否 | 是否持有，0~1。缺省时森空岛按 `1`，个人存档按 `0` |
 | `operators[].rarity` | integer | 否 | 干员星级，0~6 |
@@ -386,10 +388,10 @@ Authorization: Bearer <access_token>
 | `operators[].skill1` / `skill2` / `skill3` | integer | 否 | 技能等级或状态，0~255 |
 | `operators[].equipX` / `equipY` / `equipD` / `equipA` / `equipB` | integer | 否 | 各模组数值，0~255 |
 | `operators[].potentialRank` | integer | 否 | 潜能等级，0~255 |
-| `items` | array | 否 | 森空岛物品存量数组。省略或空数组表示本次不上报 |
+| `items` | array | 否 | 森空岛物品存量数组，最多 3,000 条，序列化后不超过 2 MiB。省略或空数组表示本次不上报 |
 | `items[].itemId` | string | 是 | 稳定物品编码，1-64 位可见 ASCII 字符 |
 | `items[].count` | integer | 是 | 物品数量，非负整数，最大 18 位十进制 |
-| `skins` | array | 否 | 森空岛完整皮肤集合。非空时按 `skinId` 对齐，`gainTs` 为可选 Unix 秒 |
+| `skins` | array | 否 | 森空岛完整皮肤集合，最多 2,000 条。非空时按 `skinId` 对齐，`gainTs` 为可选 Unix 秒 |
 | `playerData` | string | 否 | 森空岛 `player/info` 文本，最多 2,000,000 个字符。非空时整段覆盖 |
 
 数值字段可以省略、传 `null` 或空字符串，服务端统一按 `0` 落库（与显式传 `0` 等价，**不表示沿用旧值**）；`owned` 按来源使用表中的默认值。负数或超出上述范围会返回 `code=10002`。
@@ -489,6 +491,7 @@ HTTP `200`：
 | `200` | `80008` | 缺少 `arknights-data.write` 或存档不属于当前用户 | 补齐权限或改用本人存档 |
 | `200` | `10002` | 字段缺失、越界、重复干员，或个人存档不存在、携带附加数据 | 修正请求或先创建存档 |
 | `200` | `30006` | 该游戏账号上传过于频繁 | 按 `data.retryAfterSeconds` 等待后重试 |
+| `200` | `30008` | 明日方舟与终末地共享的上传队列已满或等待超时 | 稍后重试 |
 | `200` | `40003` | 限流服务不可用 | 稍后重试 |
 | `200` | `40004` | 干员数据保存冲突 | 重试整个请求 |
 | `200` | `40001` | 服务端内部错误 | 稍后重试并保留请求信息 |
@@ -559,6 +562,7 @@ HTTP `200`：
 | `10002` | 参数校验失败 | 请求字段缺失、格式错误或数值越界 |
 | `30006` | 该游戏账号上传过于频繁 | 仅保存接口，等待秒数见 `data.retryAfterSeconds` |
 | `30007` | 该存档创建过于频繁 | 仅创建或获取存档接口，等待秒数见 `data.retryAfterSeconds` |
+| `30008` | 游戏数据上传繁忙 | 仅保存接口，请稍后重试 |
 | `40003` | 限流服务不可用 | 稍后重试 |
 | `40004` | 干员数据保存冲突，请重试 | 重试整个请求 |
 | `40001` | 系统繁忙，请稍后再试 | 稍后重试并保留请求信息 |

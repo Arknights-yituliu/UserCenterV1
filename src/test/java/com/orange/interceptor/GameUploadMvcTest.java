@@ -4,12 +4,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.GlobalExceptionHandler;
+import com.orange.controller.oauth.OAuthAkAccountController;
 import com.orange.controller.oauth.OAuthEfPlayerDataController;
+import com.orange.controller.pat.PatAkAccountController;
 import com.orange.controller.pat.PatEfPlayerDataController;
+import com.orange.controller.user.AkAccountController;
 import com.orange.controller.user.EfPlayerDataController;
+import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.po.EfPlayerData;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.service.AkAccountService;
+import com.orange.service.AkOperatorStateCustomService;
 import com.orange.service.EfPlayerDataService;
 import com.orange.service.impl.EfPlayerDataServiceImpl;
 import jakarta.servlet.ServletInputStream;
@@ -17,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,10 +60,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 使用生产 MVC 注册、三种控制器和真实保存服务，隔离凭证、数据库及 Redis。 */
+/** 验证两款游戏的六个入口共用上传名额，且各自执行对应的大小限制。 */
 @SpringJUnitWebConfig
-class EfPlayerDataUploadMvcTest {
+class GameUploadMvcTest {
 
+    private static final String AK_SAVE = "/ak-accounts/operators/save";
+    private static final String AK_VALID = """
+            {"source":"skland","playerInfo":{"akUid":"ak"},"operators":[{"id":"char_1"}]}""";
+    private static final int AK_BODY_LIMIT = 10 * 1024 * 1024;
     private static final String SAVE = "/ef-accounts/player-data/save";
     private static final String VALID = "{\"roleId\":\"r\",\"playerData\":{}}";
     private static final int SNAPSHOT_LIMIT = 2 * 1024 * 1024;
@@ -64,7 +75,8 @@ class EfPlayerDataUploadMvcTest {
 
     @Configuration
     @EnableWebMvc
-    @Import({WebConfig.class, EfPlayerDataBodyAdvice.class, AkAccountExceptionHandler.class,
+    @Import({WebConfig.class, GameUploadBodyAdvice.class, AkAccountExceptionHandler.class,
+            AkAccountController.class, OAuthAkAccountController.class, PatAkAccountController.class,
             GlobalExceptionHandler.class, EfPlayerDataController.class, OAuthEfPlayerDataController.class,
             PatEfPlayerDataController.class, EfPlayerDataServiceImpl.class, ObjectMapper.class})
     static class TestConfig {}
@@ -72,6 +84,8 @@ class EfPlayerDataUploadMvcTest {
     @MockBean UserAuthInterceptor user;
     @MockBean OAuthAuthInterceptor oauth;
     @MockBean PatAuthInterceptor pat;
+    @MockBean AkAccountService accounts;
+    @MockBean AkOperatorStateCustomService custom;
     @MockBean EfAccountBindingMapper bindings;
     @MockBean EfPlayerDataMapper data;
     @MockBean StringRedisTemplate redis;
@@ -87,7 +101,7 @@ class EfPlayerDataUploadMvcTest {
         when(pat.preHandle(any(), any(), any())).thenReturn(true);
         when(redis.opsForValue()).thenReturn(values);
         when(values.setIfAbsent(anyString(), eq("1"), any(Duration.class))).thenReturn(true);
-        UserContext.set(1L, null, "endfield-data.write");
+        UserContext.set(1L, null, "endfield-data.write,arknights-data.write");
     }
 
     @AfterEach
@@ -97,13 +111,76 @@ class EfPlayerDataUploadMvcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/user", "/oauth2", "/pat"})
+    void acceptsAllThreeArraysAtTheirLimits(String prefix) throws Exception {
+        String body = """
+                {"source":"skland","playerInfo":{"akUid":"ak"},
+                 "operators":[%s],"items":[%s],"skins":[%s]}"""
+                .formatted(entries("operators", 1000), entries("items", 3000), entries("skins", 2000));
+        mvc.perform(post(prefix + AK_SAVE).contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        var request = ArgumentCaptor.forClass(OperatorSaveRequest.class);
+        verify(accounts).saveOperators(eq(1L), request.capture());
+        assertThat(request.getValue().getOperators()).hasSize(1000);
+        assertThat(request.getValue().getItems()).hasSize(3000);
+        assertThat(request.getValue().getSkins()).hasSize(2000);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/user,operators,1000", "/oauth2,items,3000", "/pat,skins,2000"})
+    void rejectsBeforeParsingFirstExcessElement(String prefix, String field, int limit) throws Exception {
+        // 第一个超额元素内故意放入非法 JSON，若继续解析就会收到格式错误而非条数错误。
+        String body = "{\"" + field + "\":[" + entries(field, limit) + ",{!";
+        mvc.perform(post(prefix + AK_SAVE).contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.msg").value(field + " 不能超过" + limit + "条"));
+        verifyNoInteractions(accounts, custom, values);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"operators\":[{}],\"operators\":[{}]", "\"skins\":[null]", "\"items\":[null]"})
+    void rejectsRepeatedArraysAndNullElements(String fields) throws Exception {
+        mvc.perform(post("/pat" + AK_SAVE).contentType(APPLICATION_JSON).content("{" + fields + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10002));
+        verifyNoInteractions(accounts);
+    }
+
+    @Test
+    void enforcesAkBodyLimitWithAndWithoutDeclaredLength() throws Exception {
+        var declared = new ByteArrayInputStream(AK_VALID.getBytes(UTF_8));
+        upload("/user" + AK_SAVE, declared, AK_BODY_LIMIT + 1, 10002);
+        assertThat(declared.available()).isEqualTo(AK_VALID.length());
+        byte[] body = (AK_VALID + " ".repeat(AK_BODY_LIMIT + 2 - AK_VALID.length())).getBytes(UTF_8);
+        var chunked = new ByteArrayInputStream(body);
+        upload("/pat" + AK_SAVE, chunked, -1, 10002);
+        assertThat(chunked.available()).isOne();
+        verifyNoInteractions(accounts, custom, values);
+        upload("/oauth2" + AK_SAVE, new ByteArrayInputStream(body, 0, AK_BODY_LIMIT), -1, 200);
+        verify(accounts).saveOperators(eq(1L), any());
+    }
+
+    private String entries(String field, int count) {
+        String template = switch (field) {
+            case "operators" -> "{\"id\":\"char_%d\"}";
+            case "items" -> "{\"itemId\":\"item_%d\",\"count\":1}";
+            case "skins" -> "{\"skinId\":\"skin_%d\"}";
+            default -> throw new IllegalArgumentException(field);
+        };
+        var entries = new java.util.StringJoiner(",");
+        for (int i = 0; i < count; i++) {
+            entries.add(template.formatted(i));
+        }
+        return entries.toString();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/user", "/oauth2", "/pat"})
     void rejectsOversizedDeclarationWithoutReadingAndCountsChunkedTail(String prefix) throws Exception {
         var declared = new ByteArrayInputStream(VALID.getBytes(UTF_8));
-        upload(prefix, declared, BODY_LIMIT + 1, 10002);
+        upload(prefix + SAVE, declared, BODY_LIMIT + 1, 10002);
         assertThat(declared.available()).isEqualTo(VALID.length());
 
         var chunked = new ByteArrayInputStream((VALID + " ".repeat(BODY_LIMIT)).getBytes(UTF_8));
-        upload(prefix, chunked, -1, 10002);
+        upload(prefix + SAVE, chunked, -1, 10002);
         assertThat(chunked.available()).isEqualTo(VALID.length() - 1);
         verifyNoInteractions(values, bindings, data);
     }
@@ -112,7 +189,7 @@ class EfPlayerDataUploadMvcTest {
     void checksActualBytesEvenWithUnderstatedLengthBeforeJsonParsing() throws Exception {
         // 非法 JSON 的首字节不应先触发 OAuth 格式错误 10001。
         var input = new ByteArrayInputStream(new byte[BODY_LIMIT + 2]);
-        upload("/oauth2", input, 10, 10002);
+        upload("/oauth2" + SAVE, input, 10, 10002);
         assertThat(input.available()).isEqualTo(1);
         verifyNoInteractions(values, bindings, data);
     }
@@ -128,7 +205,7 @@ class EfPlayerDataUploadMvcTest {
                 .formatted(role, server, name, name, name, snapshot);
         assertThat(body.getBytes(UTF_8).length).isEqualTo(SNAPSHOT_LIMIT + 711);
         body += " ".repeat(BODY_LIMIT - body.getBytes(UTF_8).length);
-        upload("/oauth2", new ByteArrayInputStream(body.getBytes(UTF_8)), -1, 200);
+        upload("/oauth2" + SAVE, new ByteArrayInputStream(body.getBytes(UTF_8)), -1, 200);
 
         var saved = ArgumentCaptor.forClass(String.class);
         verify(data).upsertPlayerData(eq(role), eq(server), saved.capture(), any());
@@ -153,11 +230,11 @@ class EfPlayerDataUploadMvcTest {
         for (int i = 0; i < 4; i++) {
             InputStream slow = mock(InputStream.class);
             when(slow.read()).thenReturn((int) '{').thenThrow(new SocketTimeoutException());
-            upload("/pat", slow, -1, 10001);
-            upload("/user", new ByteArrayInputStream("{".getBytes(UTF_8)), -1, 10002);
+            upload("/pat" + SAVE, slow, -1, 10001);
+            upload("/user" + SAVE, new ByteArrayInputStream("{".getBytes(UTF_8)), -1, 10002);
         }
         verifyNoInteractions(values, bindings, data);
-        upload("/oauth2", new ByteArrayInputStream(VALID.getBytes(UTF_8)), -1, 200);
+        upload("/oauth2" + SAVE, new ByteArrayInputStream(VALID.getBytes(UTF_8)), -1, 200);
     }
 
     @Test
@@ -184,16 +261,18 @@ class EfPlayerDataUploadMvcTest {
                 }));
             }
             assertThat(writing.await(5, TimeUnit.SECONDS)).isTrue();
-            for (String prefix : new String[]{"/oauth2", "/pat"}) {
+            for (String path : new String[]{"/oauth2" + SAVE, "/pat" + SAVE,
+                    "/user" + AK_SAVE, "/oauth2" + AK_SAVE, "/pat" + AK_SAVE}) {
                 var unread = new ByteArrayInputStream(VALID.getBytes(UTF_8));
-                upload(prefix, unread, -1, 30008);
+                upload(path, unread, -1, 30008);
                 assertThat(unread.available()).isEqualTo(VALID.length());
             }
             finish.countDown();
             for (var request : active) {
                 request.get(5, TimeUnit.SECONDS).andExpect(jsonPath("$.code").value(200));
             }
-            upload("/pat", new ByteArrayInputStream(VALID.getBytes(UTF_8)), -1, 200);
+            upload("/pat" + AK_SAVE, new ByteArrayInputStream(AK_VALID.getBytes(UTF_8)), -1, 200);
+            upload("/pat" + SAVE, new ByteArrayInputStream(VALID.getBytes(UTF_8)), -1, 200);
         } finally {
             finish.countDown();
             workers.shutdownNow();
@@ -206,9 +285,9 @@ class EfPlayerDataUploadMvcTest {
         return prefix + "x".repeat(bytes - prefix.getBytes(UTF_8).length - 2) + "\"}";
     }
 
-    private void upload(String prefix, InputStream input, int length, int code) throws Exception {
+    private void upload(String path, InputStream input, int length, int code) throws Exception {
         mvc.perform(context -> {
-            var request = new MockHttpServletRequest(context, "POST", prefix + SAVE) {
+            var request = new MockHttpServletRequest(context, "POST", path) {
                 @Override public int getContentLength() { return length; }
                 @Override public long getContentLengthLong() { return length; }
                 @Override public ServletInputStream getInputStream() { return new DelegatingServletInputStream(input); }

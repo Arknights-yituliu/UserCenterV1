@@ -2,6 +2,8 @@ package com.orange.interceptor;
 
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
+import com.orange.entity.dto.akoperator.OperatorSaveRequest;
+import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpInputMessage;
@@ -19,34 +21,32 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import static com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest.MAX_REQUEST_BYTES;
-
 /** 先核对整个请求体的实际字节数，避免 Jackson 读到根对象末尾就停止，漏掉超长尾部。 */
 @ControllerAdvice
-public class EfPlayerDataBodyAdvice extends RequestBodyAdviceAdapter {
+public class GameUploadBodyAdvice extends RequestBodyAdviceAdapter {
 
     private static final int BLOCK_BYTES = 64 * 1024;
 
     @Override
     public boolean supports(MethodParameter parameter, Type targetType,
                             Class<? extends HttpMessageConverter<?>> converterType) {
-        return targetType == EfPlayerDataSaveRequest.class;
+        return targetType == OperatorSaveRequest.class || targetType == EfPlayerDataSaveRequest.class;
     }
 
     @Override
     public HttpInputMessage beforeBodyRead(HttpInputMessage message, MethodParameter parameter, Type targetType,
                                            Class<? extends HttpMessageConverter<?>> converterType) throws IOException {
+        int limit = targetType == OperatorSaveRequest.class
+                ? OperatorSaveRequest.MAX_REQUEST_BYTES : EfPlayerDataSaveRequest.MAX_REQUEST_BYTES;
         long length = message.getHeaders().getContentLength();
-        if (length > MAX_REQUEST_BYTES) {
-            throw requestTooLarge();
-        }
-        return new MappingJacksonInputMessage(readBounded(message.getBody(), length), message.getHeaders());
+        checkSize(length, limit);
+        return new MappingJacksonInputMessage(readBounded(message.getBody(), length, limit), message.getHeaders());
     }
 
     // 分块回放，避免整包大数组和扩容复制。声明长度仅用于估计分块大小。
-    private InputStream readBounded(InputStream input, long length) throws IOException {
+    private InputStream readBounded(InputStream input, long length, int limit) throws IOException {
         List<InputStream> blocks = new ArrayList<>();
-        int remaining = MAX_REQUEST_BYTES;
+        int remaining = limit;
         while (remaining > 0) {
             int size = Math.min(remaining, BLOCK_BYTES);
             if (length > 0 && length < size) {
@@ -62,12 +62,18 @@ public class EfPlayerDataBodyAdvice extends RequestBodyAdviceAdapter {
             length -= count;
         }
         if (remaining == 0 && input.read() != -1) {
-            throw requestTooLarge();
+            throw requestTooLarge(limit);
         }
         return new SequenceInputStream(Collections.enumeration(blocks));
     }
 
-    static BusinessException requestTooLarge() {
-        return new BusinessException(ResultCode.PARAM_VALID_ERROR, "玩家数据请求体不能超过" + MAX_REQUEST_BYTES + "字节");
+    static void checkSize(long length, int limit) {
+        if (length > limit) {
+            throw requestTooLarge(limit);
+        }
+    }
+
+    private static BusinessException requestTooLarge(int limit) {
+        return new BusinessException(ResultCode.PARAM_VALID_ERROR, "游戏数据请求体不能超过" + limit + "字节");
     }
 }

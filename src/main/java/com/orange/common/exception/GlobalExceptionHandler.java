@@ -3,6 +3,7 @@ package com.orange.common.exception;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.util.LogUtil;
 import com.orange.common.util.Result;
+import com.orange.entity.dto.akoperator.AkUploadListDeserializer;
 import com.orange.entity.vo.UserConfigConflictVO;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -72,6 +73,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleMessageNotReadable(HttpMessageNotReadableException e) {
+        if (e.getMostSpecificCause() instanceof AkUploadListDeserializer.InvalidArray error) {
+            return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), error.getOriginalMessage());
+        }
         LogUtil.debug(GlobalExceptionHandler.class, "请求体解析失败", e);
         return Result.error(ResultCode.PARAM_ERROR.getCode(), "请求体格式错误或字段类型非法");
     }

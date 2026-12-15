@@ -1,6 +1,7 @@
 package com.orange.entity.dto.akoperator;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.orange.common.enums.AkAccountSource;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -24,6 +25,11 @@ import java.util.List;
  */
 public class OperatorSaveRequest {
 
+    public static final int MAX_REQUEST_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_OPERATORS = 1_000;
+    public static final int MAX_ITEMS = 3_000;
+    public static final int MAX_SKINS = 2_000;
+
     /** playerData 允许的最大字符数，约 2M，足够覆盖正常账号（样例约 17 万字符） */
     public static final int PLAYER_DATA_MAX_LENGTH = 2_000_000;
 
@@ -39,14 +45,20 @@ public class OperatorSaveRequest {
 
     /** 干员数组，空数组拒绝 */
     @NotEmpty(message = "干员数据不能为空")
+    @Size(max = MAX_OPERATORS, message = "干员数量不能超过{max}条")
+    @JsonDeserialize(using = AkUploadListDeserializer.class)
     @Valid
     private List<OperatorItemRequest> operators;
 
     /** 物品存量数组，可选；缺省或空数组表示本次不上报物品，已有物品数据保持不变 */
+    @Size(max = MAX_ITEMS, message = "物品数量不能超过{max}条")
+    @JsonDeserialize(using = AkUploadListDeserializer.class)
     @Valid
     private List<ItemEntryRequest> items;
 
     /** 已拥有皮肤数组，可选；缺省或空数组表示本次不上报皮肤，已有皮肤数据保持不变 */
+    @Size(max = MAX_SKINS, message = "皮肤数量不能超过{max}条")
+    @JsonDeserialize(using = AkUploadListDeserializer.class)
     @Valid
     private List<SkinEntryRequest> skins;
 
