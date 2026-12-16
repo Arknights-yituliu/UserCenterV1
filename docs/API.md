@@ -46,12 +46,12 @@
 | `/user/account/send-delete-code` | POST | 是 | 用户会话 | 给当前绑定邮箱发送注销专用验证码，不接受指定收件地址。 |
 | `/user/account/delete` | POST | 是 | 用户会话 + 邮箱验证码 | 请求体 code 为 6 位数字；校验后保存注销审计，删除用户主记录、游戏绑定并清理登录会话；其他业务记录和游戏数据保留。详见 [账户注销接口文档](user/账户注销接口文档.md)。 |
 | `/user/profile/update` | POST | 是 | 用户会话 | 修改个人资料（昵称/头像）。 |
-| `/user/password` | POST | 是 | 用户会话 | 修改密码，需验证旧密码，成功后按策略处理会话。 |
+| `/user/password` | POST | 是 | 用户会话 | 提交 `oldPassword` 和 `newPassword`（6～32 位），成功后重新登录。无密码账号使用邮箱验证码重置。 |
 | `/user/email/bind` | POST | 是 | 用户会话 | 为无邮箱账号绑定新邮箱，需验证新邮箱所有权（验证码）。 |
 | `/user/email/send-change-code` | POST | 是 | 用户会话 | 发送换绑邮箱验证码，发到当前绑定邮箱，按 IP 限流，前端无需传邮箱。 |
 | `/user/email/change` | POST | 是 | 用户会话 | 换绑邮箱，需同时验证旧邮箱与新邮箱的验证码。 |
-| `/user/sessions` | GET | 是 | 用户会话 | 查看当前用户的登录设备列表（各会话的设备、IP、时间等）。 |
-| `/user/sessions/{token}/kick` | POST | 是 | 用户会话 | 踢指定设备下线，删除对应 Redis 会话，实时生效；仅能操作自己名下会话。 |
+| `/user/sessions` | GET | 是 | 用户会话 | 查看本人的登录设备，返回 `sessionId`、`current`、`clientId`、`loginTime`。不返回登录凭证。 |
+| `/user/sessions/{sessionId}/kick` | POST | 是 | 用户会话 | 传入列表中的会话标识，仅可退出本人的其他设备。当前设备使用普通退出。旧客户端需同步更新，不再接受登录凭证作为路径参数。 |
 
 管理员资格由 `user_admin` 表按 UID 维护，表定义见 [schema-user.sql](../src/main/resources/db/schema-user.sql)。仅当账户未封禁且管理员记录的 `enabled=1` 时，`GET /user/admin/check` 才返回 `data=true`。普通用户、已停用的管理员和被封禁的账户返回 `data=false`。授权变更在下一次请求时生效。
 

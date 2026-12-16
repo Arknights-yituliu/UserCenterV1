@@ -168,8 +168,9 @@ public class UserController {
      */
     @Operation(summary = "查看登录设备列表")
     @GetMapping("/sessions")
-    public Result<List<SessionVO>> listSessions() {
-        return Result.success(userService.listSessions(UserContext.requireUid()));
+    public ResponseEntity<Result<List<SessionVO>>> listSessions(HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                Result.success(userService.listSessions(UserContext.requireUid(), RequestUtil.resolveToken(request))));
     }
 
     /**
@@ -246,13 +247,13 @@ public class UserController {
     /**
      * 踢指定设备下线
      *
-     * @param token 要踢出的会话 token
+     * @param sessionId 目标会话标识
      * @return 统一返回结果
      */
     @Operation(summary = "踢指定设备下线")
-    @PostMapping("/sessions/{token}/kick")
-    public Result<Void> kickSession(@PathVariable("token") String token) {
-        userService.kickSession(UserContext.requireUid(), token);
+    @PostMapping("/sessions/{sessionId}/kick")
+    public Result<Void> kickSession(@PathVariable("sessionId") String sessionId, HttpServletRequest request) {
+        userService.kickSession(UserContext.requireUid(), sessionId, RequestUtil.resolveToken(request));
         return Result.success();
     }
 }

@@ -7,6 +7,7 @@ import com.orange.common.exception.BusinessException;
 import com.orange.common.util.DesensitizeUtil;
 import com.orange.common.util.LogUtil;
 import com.orange.common.util.RedisKeyUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.SessionInfo;
 import com.orange.entity.dto.user.BindEmailRequest;
 import com.orange.entity.dto.user.ChangeEmailRequest;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 用户服务实现：个人资料、修改密码、会话管理
@@ -203,7 +205,7 @@ public class UserServiceImpl implements UserService {
      * @return 会话列表
      */
     @Override
-    public List<SessionVO> listSessions(Long uid) {
+    public List<SessionVO> listSessions(Long uid, String currentToken) {
         // 兼容没有反向索引的历史会话，分批读取以限制内存和 Redis 往返次数。
         String prefix = RedisKeyUtil.token("");
         List<SessionVO> sessions = new ArrayList<>();
@@ -214,13 +216,13 @@ public class UserServiceImpl implements UserService {
                 while (cursor.hasNext() && keys.size() < SESSION_BATCH_SIZE) {
                     keys.add(cursor.next());
                 }
-                appendSessions(uid, prefix, keys, sessions);
+                appendSessions(uid, prefix, keys, sessions, currentToken);
             }
         }
         return sessions;
     }
 
-    private void appendSessions(Long uid, String prefix, List<String> keys, List<SessionVO> sessions) {
+    private void appendSessions(Long uid, String prefix, List<String> keys, List<SessionVO> sessions, String currentToken) {
         List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
         if (values == null) {
             return;
@@ -234,7 +236,9 @@ public class UserServiceImpl implements UserService {
                 SessionInfo session = objectMapper.readValue(json, SessionInfo.class);
                 if (session != null && uid.equals(session.getUid())) {
                     SessionVO vo = new SessionVO();
-                    vo.setToken(keys.get(i).substring(prefix.length()));
+                    String token = keys.get(i).substring(prefix.length());
+                    vo.setSessionId(sessionId(uid, token));
+                    vo.setCurrent(token.equals(currentToken));
                     vo.setClientId(session.getClientId());
                     vo.setLoginTime(session.getCreateTime());
                     sessions.add(vo);
@@ -245,14 +249,38 @@ public class UserServiceImpl implements UserService {
         }
     }
 
-    /**
-     * 踢指定设备下线（校验会话归属当前用户）
-     *
-     * @param uid   用户 uid
-     * @param token 要踢出的会话 token
-     */
+    private static String sessionId(Long uid, String token) {
+        return "sid_" + SignUtil.sha256("tcl:session:" + uid + ":" + token);
+    }
+
+    private String findSessionToken(Long uid, String id) {
+        Set<String> indexed = stringRedisTemplate.opsForSet().members(RedisKeyUtil.uidSession(uid));
+        if (indexed != null) {
+            for (String token : indexed) {
+                if (id.equals(sessionId(uid, token))) return token;
+            }
+        }
+        // 历史会话可能缺少反向索引，定位后仍须核对实际归属。
+        String prefix = RedisKeyUtil.token("");
+        try (Cursor<String> cursor = stringRedisTemplate.scan(
+                ScanOptions.scanOptions().match(prefix + "*").count(SESSION_BATCH_SIZE).build())) {
+            while (cursor.hasNext()) {
+                String token = cursor.next().substring(prefix.length());
+                if (id.equals(sessionId(uid, token))) return token;
+            }
+        }
+        throw new BusinessException(ResultCode.PARAM_ERROR, "该会话不存在或已失效");
+    }
+
     @Override
-    public void kickSession(Long uid, String token) {
+    public void kickSession(Long uid, String sessionId, String currentToken) {
+        if (sessionId == null || !sessionId.matches("sid_[0-9a-f]{64}")) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "会话标识无效");
+        }
+        if (sessionId.equals(sessionId(uid, currentToken))) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "当前设备请使用退出登录");
+        }
+        String token = findSessionToken(uid, sessionId);
         String sessionJson = stringRedisTemplate.opsForValue().get(RedisKeyUtil.token(token));
         if (sessionJson == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "该会话不存在或已失效");

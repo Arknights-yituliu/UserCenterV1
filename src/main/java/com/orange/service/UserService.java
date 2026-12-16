@@ -47,9 +47,10 @@ public interface UserService {
      * 查看当前用户的全部登录设备
      *
      * @param uid 用户 uid
+     * @param currentToken 当前请求的会话凭证
      * @return 会话列表
      */
-    List<SessionVO> listSessions(Long uid);
+    List<SessionVO> listSessions(Long uid, String currentToken);
 
     /**
      * 绑定邮箱（面向无邮箱用户，需验证新邮箱所有权）
@@ -79,7 +80,8 @@ public interface UserService {
      * 踢指定设备下线（校验会话归属当前用户）
      *
      * @param uid   用户 uid
-     * @param token 要踢出的会话 token
+     * @param sessionId 本人的目标会话标识
+     * @param currentToken 当前请求的会话凭证
      */
-    void kickSession(Long uid, String token);
+    void kickSession(Long uid, String sessionId, String currentToken);
 }
