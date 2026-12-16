@@ -71,7 +71,7 @@ class GameUploadMvcTest {
             {"source":"skland","playerInfo":{"akUid":"ak"},"operators":[{"id":"char_1"}]}""";
     private static final int AK_BODY_LIMIT = 10 * 1024 * 1024;
     private static final String SAVE = "/ef-accounts/player-data/save";
-    private static final String VALID = "{\"roleId\":\"r\",\"playerData\":{}}";
+    private static final String VALID = "{\"roleId\":\"r\",\"serverId\":\"1\",\"playerData\":{}}";
     private static final int SNAPSHOT_LIMIT = 2 * 1024 * 1024;
     private static final int BODY_LIMIT = SNAPSHOT_LIMIT + 4096;
 
@@ -220,9 +220,22 @@ class GameUploadMvcTest {
         assertThat(service.getPlayerData(1L, role, server).getPlayerData().toString()).isEqualTo(snapshot);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/user", "/oauth2", "/pat"})
+    void rejectsMissingOrBlankServerBeforeSaving(String prefix) throws Exception {
+        for (String field : new String[]{"", "\"serverId\":null,", "\"serverId\":\"\",", "\"serverId\":\"   \","}) {
+            String body = "{\"roleId\":\"r\"," + field + "\"playerData\":{}}";
+            mvc.perform(post(prefix + SAVE).contentType(APPLICATION_JSON).content(body))
+                    .andExpect(status().is("/user".equals(prefix) ? 200 : 400))
+                    .andExpect(jsonPath("$.code").value(10002))
+                    .andExpect(jsonPath("$.msg").value("serverId不能为空"));
+        }
+        verifyNoInteractions(values, bindings, data);
+    }
+
     @Test
     void rejectsSnapshotOneByteOverLimitEvenWhenEnvelopeFits() throws Exception {
-        String body = "{\"roleId\":\"r\",\"playerData\":" + snapshot(SNAPSHOT_LIMIT + 1) + "}";
+        String body = "{\"roleId\":\"r\",\"serverId\":\"1\",\"playerData\":" + snapshot(SNAPSHOT_LIMIT + 1) + "}";
         mvc.perform(post("/pat" + SAVE).contentType(APPLICATION_JSON).content(body))
                 .andExpect(jsonPath("$.code").value(10002))
                 .andExpect(jsonPath("$.msg").value("玩家数据不能超过2MB"));
@@ -254,7 +267,7 @@ class GameUploadMvcTest {
         try {
             var active = new ArrayList<Future<ResultActions>>();
             for (int i = 0; i < 4; i++) {
-                String body = "{\"roleId\":\"r%d\",\"playerData\":{}}".formatted(i);
+                String body = "{\"roleId\":\"r%d\",\"serverId\":\"1\",\"playerData\":{}}".formatted(i);
                 active.add(workers.submit(() -> {
                     UserContext.set(1L, null, null);
                     try {

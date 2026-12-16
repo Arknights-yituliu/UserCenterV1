@@ -14,7 +14,7 @@ public class EfPlayerDataSaveResultVO {
     /** 终末地游戏内角色 UID */
     private String roleId;
 
-    /** 服务器 ID（已归一化，可能为空串） */
+    /** 本次保存使用的非空服务器 ID。 */
     private String serverId;
 
     /** 本次保存时间 */

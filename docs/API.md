@@ -92,7 +92,7 @@
 | `/user/ef-accounts/profiles` | DELETE | 是 | 用户会话 | 必传 `roleId` 和 `serverId`，解除本人绑定、清除本人对应的已完成寻访任务并撤销匹配的单权限 PAT。最后一名绑定用户删除时清除玩家快照和对应寻访明细。详见[删除游戏档案](user/终末地玩家数据接口文档.md#24-删除游戏档案)。 |
 | `/user/ef-accounts/note/update` | POST | 是 | 用户会话 | 提交列表中的 `roleId`、`serverId` 和 `note`，更新本人绑定的备注，最多 255 字符。传空字符串清空，返回 `note: null`。未绑定返回 `80008`。详见[终末地玩家数据接口](user/终末地玩家数据接口文档.md#23-更新档案备注)。 |
 | `/user/ef-accounts/player-data` | GET | 是 | 用户会话 | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由当前用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
-| `/user/ef-accounts/player-data/save` | POST | 是 | 用户会话 | 保存终末地玩家数据：整份 JSON 文本直接落库，已有则覆盖，首次上传同时建立角色绑定。 |
+| `/user/ef-accounts/player-data/save` | POST | 是 | 用户会话 | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
 
 ### 终末地寻访记录（`/user/ef-pool-records/**`）
 
@@ -197,7 +197,7 @@
 |---|---|---|---|---|
 | `/oauth2/ef-accounts` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询当前令牌用户已绑定的终末地角色列表（不含玩家数据正文），按最近导入时间倒序。 |
 | `/oauth2/ef-accounts/player-data` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由令牌用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
-| `/oauth2/ef-accounts/player-data/save` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 保存终末地玩家数据：整份 JSON 文本直接落库，已有则覆盖，首次上传同时建立角色绑定。 |
+| `/oauth2/ef-accounts/player-data/save` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
 
 ### 终末地寻访记录（`/oauth2/ef-pool-records/**`）
 
@@ -243,6 +243,6 @@
 | `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 目标按显式 `akUid` 和 `source`、PAT payload、默认来源的顺序选择。两个查询参数须一起传入或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
 | `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `arknights-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
 | `/pat/ef-accounts/player-data` | GET | 是 | PAT + `endfield-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 优先按成对传入的 `roleId` 和 `serverId` 读取，其次按 payload，均未提供时读取本人最近保存的玩家数据。未导入该角色玩家数据返回 `80008`，不回退。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
-| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `endfield-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。目标角色与服务器取自请求体 `roleId + serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
+| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `endfield-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。请求体顶层必填 `roleId` 和 `serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
 
 > 已迁入 `tlc_pat` 的旧令牌继续走本组接口。一次性 PAT 迁移端点已下线，应用不再提供旧令牌搬迁入口。

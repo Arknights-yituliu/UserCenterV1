@@ -332,22 +332,20 @@ class PatEfPlayerDataMvcTest {
     }
 
     @Test
-    void uploadDefaultsOmittedServerToEmptyString() throws Exception {
-        authorize("endfield-data.write", null);
-        allowUpload();
+    void uploadCannotInferMissingServerFromPayloadOrSnapshot() throws Exception {
+        authorize("endfield-data.write", payload("role-1", "1"));
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roleId\":\"role-1\",\"playerData\":{}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.serverId").value(""));
-        verify(bindingMapper).upsertBinding("role-1", "", UID, null, null, null);
-        verify(playerDataMapper).upsertPlayerData(eq("role-1"), eq(""), eq("{}"), any(LocalDateTime.class));
+                        .content("{\"roleId\":\"role-1\",\"playerData\":{\"base\":{\"serverId\":\"1\"}}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.msg").value("serverId不能为空"));
+        verifyNoInteractions(bindingMapper, playerDataMapper, stringRedisTemplate);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"roleId\":\"role-1\"}",
-            "{\"roleId\":\"   \",\"playerData\":{}}"})
+    @ValueSource(strings = {"{}", "{\"roleId\":\"role-1\",\"serverId\":\"1\"}",
+            "{\"roleId\":\"   \",\"serverId\":\"1\",\"playerData\":{}}"})
     void uploadValidatesRequiredFields(String body) throws Exception {
         authorize("endfield-data.write", null);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
@@ -358,10 +356,10 @@ class PatEfPlayerDataMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{\"roleId\":\"role with spaces\",\"playerData\":{}}",
+    @ValueSource(strings = {"{\"roleId\":\"role with spaces\",\"serverId\":\"1\",\"playerData\":{}}",
             "{\"roleId\":\"role-1\",\"serverId\":\"非ASCII\",\"playerData\":{}}",
-            "{\"roleId\":\"role-1\",\"playerData\":[]}",
-            "{\"roleId\":\"role-1\",\"playerData\":\"text\"}"})
+            "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":[]}",
+            "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":\"text\"}"})
     void uploadRejectsInvalidIdentityOrNonObjectDataBeforeRateLimiting(String body) throws Exception {
         authorize("endfield-data.write", null);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)

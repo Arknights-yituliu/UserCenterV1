@@ -250,6 +250,19 @@ class EfPlayerDataServiceImplTest {
     }
 
     @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void rejectsMissingServerBeforeRateLimitingOrWriting(String serverId) {
+        EfPlayerDataSaveRequest request = saveRequest(null, null);
+        request.setServerId(serverId);
+        assertThatThrownBy(() -> service().savePlayerData(UID, request))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 10002)
+                .hasMessageContaining("serverId");
+        verifyNoInteractions(stringRedisTemplate, bindingMapper, playerDataMapper);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {
             "{\"base\":{\"roleId\":\"other-role\",\"serverId\":1}}",
             "{\"base\":{\"roleId\":\"role-1\",\"serverId\":2}}",

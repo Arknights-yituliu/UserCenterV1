@@ -52,7 +52,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
     /** 角色 UID 合法格式：不超过 32 位可见 ASCII 字符（与列定义 VARCHAR(32) utf8mb4_bin 一致） */
     private static final Pattern ROLE_ID_PATTERN = Pattern.compile("^[\\x21-\\x7E]{1,32}$");
 
-    /** 服务器 ID 合法格式：0-16 位可见 ASCII 字符，允许省略 */
+    /** 兼容已有空服档案。新上传另行要求服务器 ID 非空。 */
     private static final Pattern SERVER_ID_PATTERN = Pattern.compile("^[\\x21-\\x7E]{0,16}$");
 
     /** 上传限流业务标识，构成 Redis key 的中间段 */
@@ -255,6 +255,9 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
     public EfPlayerDataSaveResultVO savePlayerData(Long uid, EfPlayerDataSaveRequest request) {
         String roleId = request.getRoleId();
         String serverId = normalizeServerId(request.getServerId());
+        if (serverId.isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "serverId不能为空");
+        }
         validateIdentity(roleId, serverId);
         String playerData = serializePlayerData(request.getPlayerData(), roleId, serverId);
 

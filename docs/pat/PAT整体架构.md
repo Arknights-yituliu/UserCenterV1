@@ -238,7 +238,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | GET | `/pat/ak-accounts/operators` | 全量读取干员，目标按显式 `akUid` 和 `source`、payload、默认来源的顺序选择 |
 | POST | `/pat/ak-accounts/operators/save` | 按请求体 `source` 上传干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
 | GET | `/pat/ef-accounts/player-data` | 成对传入 `roleId` 和 `serverId`，可选择本人其他已绑定角色。省略时先取 payload，无 payload 时取最新玩家数据 |
-| POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据；目标角色与服务器取自请求体 roleId + serverId，不受 payload 限制，新旧 PAT 均可用；用户身份取自 PAT，首次上传自动建立绑定 |
+| POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据。请求体顶层必填 `roleId` 和 `serverId`，不受 payload 限制。新旧 PAT 均可用，用户身份取自 PAT，首次上传自动建立绑定 |
 
 明日方舟账号列表和终末地角色列表也提供 `/pat` 路径。详见 [PAT 接口文档第 7.7 节](PAT接口文档.md#77-账号和角色列表)。
 

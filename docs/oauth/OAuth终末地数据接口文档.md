@@ -224,7 +224,7 @@ Authorization: Bearer <access_token>
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `roleId` | string | 是 | 终末地游戏内角色 UID（`card/detail` 的 `roleId`），不超过 32 位可见 ASCII 字符 |
-| `serverId` | string | 否 | 服务器 ID（国服常见 `1`），不超过 16 位可见 ASCII 字符；省略时按空串保存 |
+| `serverId` | string | 是 | 服务器 ID（国服常见 `1`），1 至 16 位可见 ASCII 字符。必须在请求体顶层传入，不能从快照推断 |
 | `serverType` | string | 否 | 服务器类型，最长 64 字符；取值由写入方定义，服务端只校验长度 |
 | `serverName` | string | 否 | 服务器名称，最长 64 字符 |
 | `nickName` | string | 否 | 玩家昵称，最长 64 字符 |
@@ -288,7 +288,8 @@ Authorization: Bearer <access_token>
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `endfield-data.write` |
-| `200` | `10002` | 字段缺失、角色标识格式非法、快照身份与目标不一致、`playerData` 非对象、快照或完整请求体超限 |
+| `400` | `10002` | 请求体字段校验失败，例如缺少 `serverId` 或传入 `null`、空串、纯空白 |
+| `200` | `10002` | 角色标识格式非法、快照身份与目标不一致、`playerData` 非对象、快照或完整请求体超限 |
 | `200` | `30006` | 该角色上传过于频繁，按 `data.retryAfterSeconds` 等待后重试 |
 | `200` | `30008` | 游戏数据上传繁忙，请稍后重试 |
 | `200` | `40003` | 限流服务不可用 |

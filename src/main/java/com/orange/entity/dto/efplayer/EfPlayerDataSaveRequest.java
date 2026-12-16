@@ -33,7 +33,8 @@ public class EfPlayerDataSaveRequest {
     @Size(max = 32, message = "roleId长度不能超过32")
     private String roleId;
 
-    /** 服务器 ID，可省略；省略时按空串处理，长度不超过 16 */
+    /** 上传必须指定服务器，不能从快照或令牌推断。 */
+    @NotBlank(message = "serverId不能为空")
     @Size(max = 16, message = "serverId长度不能超过16")
     private String serverId;
 

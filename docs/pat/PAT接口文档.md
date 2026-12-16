@@ -421,7 +421,7 @@ Authorization: Bearer <PAT明文>
 - 请求体、响应与保存逻辑和 `POST /oauth2/ef-accounts/player-data/save` 一致，共用 `EfPlayerDataSaveRequest`、`EfPlayerDataSaveResultVO` 与 `EfPlayerDataService#savePlayerData`。完整字段见 [OAuth 终末地数据接口文档第 2.3 节](../oauth/OAuth终末地数据接口文档.md#23-保存玩家数据)。
 - **写入不限 PAT 绑定角色或服务器**：目标取自请求体 `roleId` + `serverId`，不核对 payload，新 PAT 无 payload 也可上传；已迁入 `tlc_pat` 的旧 64 位 hex 令牌同样支持，均须有效且具备写权限。
 - 用户身份始终取自 PAT，不接受请求参数或请求体覆盖。无需预先绑定目标角色，首次上传自动为当前用户建立绑定。
-- `roleId` 必填，为不超过 32 位可见 ASCII 字符；`serverId` 可选，trim 后省略或空白按 `""` 保存，最多 16 位可见 ASCII 字符。
+- 请求体顶层的 `roleId` 和 `serverId` 均必填，分别最多 32 和 16 位可见 ASCII 字符。`serverId` 缺失、为 `null`、空串或纯空白时返回 HTTP 400、`code=10002`。不会从 PAT 的 payload 或玩家快照补齐服务器。
 - `playerData` 必须是 JSON 对象，服务端序列化后按 UTF-8 计不超过 2 MiB（2,097,152 字节）。同一角色与服务器的数据整份覆盖，不做字段级合并。`serverType` / `serverName` 可选，最多 64 字符，省略或 null 沿用已有展示信息，空串表示清空。
 - 若 `playerData` 顶层或其 `base` 提供了 `roleId` 或 `serverId`，对应值须与请求顶层字段一致。快照中的 ID 可以是字符串或整数，缺省或传 JSON `null` 时跳过该字段。身份冲突返回 `10002`，并指出冲突字段。
 - 完整请求体（含外层字段、转义和空白）上限为 2,101,248 字节，分块上传同样受限，超限返回 `10002`。两款游戏的用户会话、OAuth 和 PAT 入口共用单实例上传名额，等待队列已满或等待超时返回 `30008`，请稍后重试。
