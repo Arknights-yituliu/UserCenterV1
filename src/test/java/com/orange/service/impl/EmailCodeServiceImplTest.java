@@ -42,6 +42,7 @@ class EmailCodeServiceImplTest {
     private StringRedisTemplate redisTemplate;
     private ValueOperations<String, String> valueOperations;
     private MailService mailService;
+    private UserInfoMapper userMapper;
     private EmailCodeServiceImpl service;
     private Map<String, Long> counters;
 
@@ -55,8 +56,27 @@ class EmailCodeServiceImplTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.increment(anyString())).thenAnswer(invocation ->
                 counters.merge(invocation.getArgument(0), 1L, Long::sum));
-        service = new EmailCodeServiceImpl(redisTemplate, mailService,
-                mock(UserInfoMapper.class), new UserAccentProperties());
+        userMapper = mock(UserInfoMapper.class);
+        service = new EmailCodeServiceImpl(redisTemplate, mailService, userMapper, new UserAccentProperties());
+    }
+
+    @Test
+    void registeredEmailIsRejectedBeforeSendingAndCanImmediatelyRequestLoginCode() {
+        String email = "existing@example.com";
+        when(userMapper.selectCount(any())).thenReturn(1L);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.sendCode(email, "register", IP));
+        assertEquals(20003, exception.getCode());
+        assertEquals("该邮箱已被注册", exception.getMessage());
+        verifyNoInteractions(mailService);
+        verify(valueOperations, never()).increment(RedisKeyUtil.rate("send-code-email", email));
+        verify(valueOperations, never()).set(eq(RedisKeyUtil.code(email, "register")), anyString(),
+                eq(300L), eq(TimeUnit.SECONDS));
+
+        service.sendCode(email, "login", IP);
+        verify(mailService).sendText(anyString(), anyString(), anyString(), any());
+        assertEquals(2L, counters.get(RedisKeyUtil.rate("send-code", IP)));
     }
 
     @Test
