@@ -163,7 +163,7 @@ public class EfPoolRecordTaskService {
         if (binding == null) {
             return null;
         }
-        return new EfPoolRecordIdentityVO(binding.getHgUid(), binding.getRoleId(), binding.getNickName());
+        return new EfPoolRecordIdentityVO(binding.getRoleId(), binding.getNickName());
     }
 
     /**
@@ -273,7 +273,7 @@ public class EfPoolRecordTaskService {
             // 匿名接口下线前遗留的未完成任务仍可完成，但不产生归属
             if (task.getOwnerUid() != null) {
                 accountBindingMapper.upsertPoolRecordBinding(roleId, EfPoolRecordImport.SERVER_ID,
-                        task.getOwnerUid(), userInfo.getUid(), userInfo.getServerType(),
+                        task.getOwnerUid(), userInfo.getServerType(),
                         userInfo.getServerName(), userInfo.getNickName());
             }
             task.setCompleteFlag(true);

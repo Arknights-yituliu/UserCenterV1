@@ -40,8 +40,6 @@ BEGIN
     SELECT s.id, t.id,
            CASE
                WHEN s.player_data_imported <> 0 THEN '空服绑定同时存在玩家数据，须核对其归属'
-               WHEN s.hg_uid <> '' AND t.hg_uid <> '' AND BINARY s.hg_uid <> BINARY t.hg_uid
-                   THEN '鹰角 UID 不一致'
                WHEN s.source <> '' AND t.source <> '' AND BINARY s.source <> BINARY t.source
                    THEN '绑定来源不一致'
                WHEN s.server_type <> '' AND t.server_type <> '' AND BINARY s.server_type <> BINARY t.server_type
@@ -98,7 +96,6 @@ BEGIN
     SET t.nick_name = CASE WHEN TRIM(s.nick_name) <> ''
                                 AND (TRIM(t.nick_name) = '' OR s.update_time > t.update_time)
                            THEN s.nick_name ELSE t.nick_name END,
-        t.hg_uid = COALESCE(NULLIF(t.hg_uid, ''), s.hg_uid, ''),
         t.source = COALESCE(NULLIF(t.source, ''), s.source, ''),
         t.server_type = COALESCE(NULLIF(t.server_type, ''), s.server_type, ''),
         t.server_name = COALESCE(NULLIF(t.server_name, ''), s.server_name, ''),

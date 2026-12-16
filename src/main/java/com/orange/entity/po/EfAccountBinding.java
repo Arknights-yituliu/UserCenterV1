@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  *
  * <p>多对多关系：一个用户可绑定多个角色，一个角色也可被多个用户绑定；
  * 玩家数据与寻访记录按角色只存一份，本表记录授权归属，并冗余角色维度档案
- * （鹰角通行证 UID、玩家昵称、导入标记）和服务器展示信息（类型、名称）。</p>
+ * （玩家昵称、导入标记）和服务器展示信息（类型、名称）。</p>
  *
  * <p>保存玩家数据时，{@code serverType / serverName / nickName} 均为可选项，缺省时沿用旧值。
  * 寻访导入也可更新这三个展示字段，缺失和空白值不会清空原有信息。</p>
@@ -42,9 +42,6 @@ public class EfAccountBinding {
 
     /** 角色绑定来源，当前为 skland。 */
     private String source = "skland";
-
-    /** 鹰角通行证 UID（原 endministrator_info.uid） */
-    private String hgUid;
 
     /** 玩家昵称（原 endministrator_info.nick_name） */
     private String nickName;
@@ -118,14 +115,6 @@ public class EfAccountBinding {
 
     public void setSource(String source) {
         this.source = source;
-    }
-
-    public String getHgUid() {
-        return hgUid;
-    }
-
-    public void setHgUid(String hgUid) {
-        this.hgUid = hgUid;
     }
 
     public String getNickName() {

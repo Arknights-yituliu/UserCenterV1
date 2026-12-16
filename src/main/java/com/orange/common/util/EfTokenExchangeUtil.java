@@ -53,7 +53,7 @@ public final class EfTokenExchangeUtil {
     }
 
     /**
-     * 把鹰角通行证 token 换成终末地玩家信息（uid、roleId、昵称、u8Token）
+     * 把鹰角通行证 token 换成终末地角色信息和 u8Token，通行证 UID 仅用于本次换取。
      *
      * @param hgToken 鹰角通行证 token
      * @return 玩家信息；任一步骤失败时返回 null
@@ -73,7 +73,7 @@ public final class EfTokenExchangeUtil {
         JsonNode role = pickDefaultRole(endfieldBinding);
         if (role == null || uid.isBlank() || uid.length() > 64
                 || !role.path("roleId").asText("").matches("[!-~]{1,32}")) {
-            LogUtil.warn(EfTokenExchangeUtil.class, "终末地绑定信息中未找到可用角色，uid={}", uid);
+            LogUtil.warn(EfTokenExchangeUtil.class, "终末地绑定信息中未找到可用角色");
             return null;
         }
 
@@ -83,7 +83,6 @@ public final class EfTokenExchangeUtil {
         }
 
         EfEndfieldUserInfoDTO userInfo = new EfEndfieldUserInfoDTO();
-        userInfo.setUid(uid);
         userInfo.setRoleId(role.path("roleId").asText(""));
         userInfo.setServerId(role.path("serverId").asText("").trim());
         userInfo.setServerType(profileValue(role, "serverType"));
@@ -91,8 +90,7 @@ public final class EfTokenExchangeUtil {
         String nickName = profileValue(role, "nickName");
         userInfo.setNickName(nickName != null ? nickName : profileValue(role, "nickname"));
         userInfo.setU8Token(u8Token);
-        LogUtil.info(EfTokenExchangeUtil.class, "换取终末地角色信息成功，uid={}，roleId={}",
-                uid, userInfo.getRoleId());
+        LogUtil.info(EfTokenExchangeUtil.class, "换取终末地角色信息成功");
         return userInfo;
     }
 

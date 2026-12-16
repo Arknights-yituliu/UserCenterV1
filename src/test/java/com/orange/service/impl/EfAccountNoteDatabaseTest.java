@@ -128,7 +128,7 @@ class EfAccountNoteDatabaseTest {
         update("""
                 {"roleId":"Role","serverId":"1","note":"%s"}
                 """.formatted(note)).andExpect(jsonPath("$.code").value(200));
-        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, "寻访昵称");
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, null, null, "寻访昵称");
         bindings.upsertBinding("Role", "1", 1L, "official", "官服", "玩家昵称");
         var accounts = service.listUserAccounts(1L);
         assertThat(accounts).hasSize(2).anySatisfy(item -> {
@@ -142,7 +142,7 @@ class EfAccountNoteDatabaseTest {
             assertThat(item.playerDataImported()).isFalse();
             assertThat(item.note()).isEqualTo("寻访备注");
         });
-        assertThat(bindings.selectPoolBinding("Role", "1", 1L).getHgUid()).isEqualTo("hg");
+        assertThat(bindings.selectPoolBinding("Role", "1", 1L).getNote()).isEqualTo(note);
     }
 
     @Test
@@ -150,8 +150,8 @@ class EfAccountNoteDatabaseTest {
         bindings.upsertBinding("Role", "1", 1L, "official", "原服名", "原昵称");
         bindings.upsertBinding("Role", "2", 1L, "other", "其他服", "其他昵称");
         assertThat(bindings.selectPoolBinding("Role", "1", 1L)).isNull();
-        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, "官服", "新昵称");
-        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, null);
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, null, "官服", "新昵称");
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, null, null, null);
         var current = bindings.selectPoolBinding("Role", "1", 1L);
         assertThat(current.getPlayerDataImported()).isEqualTo(1);
         assertThat(current.getServerType()).isEqualTo("official");
@@ -172,7 +172,7 @@ class EfAccountNoteDatabaseTest {
                 + "player_data VARCHAR(255), update_time TIMESTAMP)");
         db.update("INSERT INTO ef_player_data VALUES ('Shared', '1', '{}', CURRENT_TIMESTAMP)");
         bindings.upsertBinding("Shared", "1", 2L, null, null, null);
-        bindings.upsertPoolRecordBinding("Shared", "1", 1L, "hg", "official", "官服", "昵称");
+        bindings.upsertPoolRecordBinding("Shared", "1", 1L, "official", "官服", "昵称");
         assertThat(bindings.countBinding("Shared", "1", 1L)).isZero();
         assertThat(players.selectLatestByOwner(1L)).isNull();
         assertThat(players.selectLatestByOwner(2L).getRoleId()).isEqualTo("Shared");
@@ -189,8 +189,8 @@ class EfAccountNoteDatabaseTest {
         var pools = new EfPoolRecordTaskService(null, bindings, null, null, null);
         assertThat(bindings.selectPoolBinding("Role", "1", 1L)).isNull();
         assertThat(pools.listImportedAccounts(1L)).isEmpty();
-        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, "新");
-        bindings.upsertPoolRecordBinding("Fresh", "1", 2L, "hg", null, null, null);
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, null, null, "新");
+        bindings.upsertPoolRecordBinding("Fresh", "1", 2L, null, null, null);
         for (var binding : List.of(bindings.selectPoolBinding("Role", "1", 1L),
                 bindings.selectPoolBinding("Fresh", "1", 2L))) {
             assertThat(binding.getServerType()).isEqualTo("domestic");

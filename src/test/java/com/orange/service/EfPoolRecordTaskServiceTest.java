@@ -1,5 +1,6 @@
 package com.orange.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.HttpClientUtil;
 import com.orange.entity.po.EfAccountBinding;
@@ -14,6 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -37,7 +40,10 @@ class EfPoolRecordTaskServiceTest {
         when(tasks.selectFirstByStartFlagFalseOrderByCreateTimeAsc()).thenReturn(task);
         when(tasks.selectById("task")).thenReturn(task);
         try (var http = mockStatic(HttpClientUtil.class)) {
-            http.when(() -> HttpClientUtil.postJson(anyString(), anyMap(), anyString()))
+            http.when(() -> HttpClientUtil.postJson(endsWith("/grant"), anyMap(), anyString()))
+                    .thenReturn("{\"data\":{\"token\":\"test\"}}");
+            http.when(() -> HttpClientUtil.postJson(endsWith("/u8_token_by_uid"), anyMap(),
+                            contains("\"uid\":\"hg\"")))
                     .thenReturn("{\"data\":{\"token\":\"test\"}}");
             http.when(() -> HttpClientUtil.get(anyString(), anyMap())).thenReturn("""
                     {"data":{"list":[{"appCode":"endfield","bindingList":[{"uid":"hg","roles":%s}]}]}}
@@ -55,11 +61,16 @@ class EfPoolRecordTaskServiceTest {
                   "serverType":"official","serverName":"官服","nickName":" ","nickname":"玩家"}]
                 """);
         assertThat(task.getCompleteFlag()).isTrue();
-        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "hg", "official", "官服", "玩家");
+        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "official", "官服", "玩家");
         var binding = new EfAccountBinding();
-        binding.setHgUid("hg");
+        binding.setRoleId("Role");
+        binding.setNickName("玩家");
         when(bindings.selectPoolBinding("Role", "1", 9L)).thenReturn(binding);
-        assertThat(service.checkTask("task", 9L).getUid()).isEqualTo("hg");
+        var result = new ObjectMapper().valueToTree(service.checkTask("task", 9L));
+        assertThat(result.size()).isEqualTo(2);
+        assertThat(result.path("roleId").asText()).isEqualTo("Role");
+        assertThat(result.path("nickName").asText()).isEqualTo("玩家");
+        assertThat(result.has("uid")).isFalse();
         assertThatThrownBy(() -> service.checkTask("task", 10L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 80008);
     }
@@ -69,7 +80,7 @@ class EfPoolRecordTaskServiceTest {
         runTask("""
                 [{"roleId":"Role","nickName":"昵称","serverType":" ","serverName":"%s"}]
                 """.formatted("x".repeat(65)));
-        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "hg", null, null, "昵称");
+        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, null, null, "昵称");
     }
 
     @Test

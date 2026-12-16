@@ -15,9 +15,6 @@ public class EfEndfieldUserInfoDTO {
     /** 玩家昵称 */
     private String nickName;
 
-    /** 鹰角账号 uid */
-    private String uid;
-
     /** 终末地游戏内角色 UID */
     private String roleId;
 
@@ -64,14 +61,6 @@ public class EfEndfieldUserInfoDTO {
 
     public void setNickName(String nickName) {
         this.nickName = nickName;
-    }
-
-    public String getUid() {
-        return uid;
-    }
-
-    public void setUid(String uid) {
-        this.uid = uid;
     }
 
     public String getRoleId() {

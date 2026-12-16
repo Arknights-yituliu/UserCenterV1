@@ -65,19 +65,18 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
      * @param roleId   终末地游戏内角色 UID
      * @param ownerUid 用户中心 UID
      * @param serverId 寻访服务器 ID
-     * @param hgUid    鹰角通行证 UID
      * @param serverType 服务器类型
      * @param serverName 服务器名称
      * @param nickName 玩家昵称
      * @return 影响行数
      */
     @Insert("INSERT INTO ef_account_binding "
-            + "(role_id, server_id, owner_uid, hg_uid, server_type, server_name, nick_name, pool_record_imported) "
-            + "SELECT #{roleId}, #{serverId}, #{ownerUid}, #{hgUid}, "
+            + "(role_id, server_id, owner_uid, server_type, server_name, nick_name, pool_record_imported) "
+            + "SELECT #{roleId}, #{serverId}, #{ownerUid}, "
             + "COALESCE(#{serverType,jdbcType=VARCHAR}, 'domestic'), COALESCE(#{serverName,jdbcType=VARCHAR}, 'China'), "
             + "COALESCE(#{nickName,jdbcType=VARCHAR}, ''), 1 "
             + "FROM user_info WHERE uid = #{ownerUid} "
-            + "ON DUPLICATE KEY UPDATE hg_uid = #{hgUid}, "
+            + "ON DUPLICATE KEY UPDATE "
             + "server_type = COALESCE(#{serverType,jdbcType=VARCHAR}, NULLIF(server_type, ''), 'domestic'), "
             + "server_name = COALESCE(#{serverName,jdbcType=VARCHAR}, NULLIF(server_name, ''), 'China'), "
             + "nick_name = COALESCE(#{nickName,jdbcType=VARCHAR}, nick_name), "
@@ -85,7 +84,6 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
     int upsertPoolRecordBinding(@Param("roleId") String roleId,
                                 @Param("serverId") String serverId,
                                 @Param("ownerUid") Long ownerUid,
-                                @Param("hgUid") String hgUid,
                                 @Param("serverType") String serverType,
                                 @Param("serverName") String serverName,
                                 @Param("nickName") String nickName);

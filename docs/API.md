@@ -98,7 +98,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/user/ef-pool-records/create-task` | POST | 是 | 用户会话 | 创建寻访记录导入任务并记录归属用户（匿名接口 `/ef/pool-record/create-task` 已下线）。 |
-| `/user/ef-pool-records/check-task` | GET | 是 | 用户会话 | 查询任务状态，仅任务创建者可见。 |
+| `/user/ef-pool-records/check-task` | GET | 是 | 用户会话 | 查询任务状态，仅任务创建者可见，完成时返回 roleId / nickName。 |
 | `/user/ef-pool-records/accounts` | GET | 是 | 用户会话 | 查询当前用户导入过寻访记录的终末地账户列表，按导入时间倒序。 |
 | `/user/ef-pool-records/record` | GET | 是 | 用户会话 | 按 `roleId` 读取我的干员与武器寻访记录，须由当前用户导入过寻访记录；响应 Cache-Control 为 private, no-cache。 |
 
@@ -203,7 +203,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/oauth2/ef-pool-records/create-task` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 创建寻访记录导入任务，任务归属取令牌用户 uid，返回 taskId 供轮询。 |
-| `/oauth2/ef-pool-records/check-task` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询任务状态，仅任务创建者可见，完成时返回 uid / roleId / nickName。 |
+| `/oauth2/ef-pool-records/check-task` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询任务状态，仅任务创建者可见，完成时返回 roleId / nickName。 |
 | `/oauth2/ef-pool-records/accounts` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询当前令牌用户导入过寻访记录的终末地账户列表，按导入时间倒序。 |
 | `/oauth2/ef-pool-records/record` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 按 `roleId` 读取干员与武器寻访记录，须由令牌用户导入过寻访记录；响应 Cache-Control 为 private, no-cache。 |
 

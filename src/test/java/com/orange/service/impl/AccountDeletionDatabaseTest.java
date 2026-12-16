@@ -57,7 +57,7 @@ class AccountDeletionDatabaseTest {
                 + "channel_name VARCHAR(64), channel_master_id VARCHAR(64), nick_name VARCHAR(64), "
                 + "update_time TIMESTAMP, UNIQUE(ak_uid, owner_uid))");
         jdbc.execute("CREATE TABLE ef_account_binding (role_id VARCHAR(64), server_id VARCHAR(64), owner_uid BIGINT, "
-                + "hg_uid VARCHAR(64), nick_name VARCHAR(64), server_type VARCHAR(64), server_name VARCHAR(64), "
+                + "nick_name VARCHAR(64), server_type VARCHAR(64), server_name VARCHAR(64), "
                 + "player_data_imported INT, pool_record_imported INT, update_time TIMESTAMP, "
                 + "UNIQUE(role_id, server_id, owner_uid))");
         jdbc.execute("CREATE TABLE audit_log (operator_id BIGINT, operator_type VARCHAR(16))");
@@ -172,7 +172,7 @@ class AccountDeletionDatabaseTest {
         EfAccountBindingMapper ef = session.getMapper(EfAccountBindingMapper.class);
         assertEquals(0, ak.upsertBinding("late", 9L, null, null, null));
         assertEquals(0, ef.upsertBinding("late", "server", 9L, null, null, "山桜"));
-        assertEquals(0, ef.upsertPoolRecordBinding("late", "1", 9L, "hg", null, null, "nickname"));
+        assertEquals(0, ef.upsertPoolRecordBinding("late", "1", 9L, null, null, "nickname"));
         assertEquals(1, ak.upsertBinding("active", 10L, null, null, null));
         assertEquals(1, ef.upsertBinding("active", "server", 10L, null, null, "旧昵称"));
         ef.upsertBinding("active", "server", 10L, null, null, "山桜");
@@ -180,7 +180,7 @@ class AccountDeletionDatabaseTest {
         assertEquals("山桜", jdbc.queryForObject(
                 "SELECT nick_name FROM ef_account_binding WHERE role_id = ? AND server_id = ? AND owner_uid = ?",
                 String.class, "active", "server", 10L));
-        assertEquals(1, ef.upsertPoolRecordBinding("active", "1", 10L, "hg", null, null, "nickname"));
+        assertEquals(1, ef.upsertPoolRecordBinding("active", "1", 10L, null, null, "nickname"));
     }
 
     private int count(String table, String condition) {
