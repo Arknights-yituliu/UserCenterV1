@@ -128,7 +128,7 @@ class PatEfPlayerDataMvcTest {
         boundData("role-1", "1");
 
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT)
-                        .param("uid", "9999").param("roleId", "other-role").param("serverId", "2"))
+                        .param("uid", "9999"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-cache"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -160,12 +160,39 @@ class PatEfPlayerDataMvcTest {
         verifyNoInteractions(bindingMapper, playerDataMapper);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void explicitTargetOverridesPayloadForBothTokenGenerations(boolean prefixed) throws Exception {
+        String token = prefixed ? PAT : LEGACY_PAT;
+        when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
+                "endfield-data.read", payload("role-1", "1"), prefixed));
+        boundData("other-role", "2");
+        mockMvc.perform(get(PATH).header("Authorization", "Bearer " + token)
+                        .param("roleId", "other-role").param("serverId", "2").param("uid", "9999"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.roleId").value("other-role"))
+                .andExpect(jsonPath("$.data.serverId").value("2"));
+        verify(bindingMapper).countBinding("other-role", "2", UID);
+        verify(playerDataMapper, never()).selectLatestByOwner(any());
+    }
+
     @Test
-    void missingPayloadIsRejected() throws Exception {
-        authorize("endfield-data.read", null);
-        mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
-                .andExpect(jsonPath("$.code").value(10002));
+    void incompleteTargetDoesNotFallBackToPayload() throws Exception {
+        authorize("endfield-data.read", payload("role-1", "1"));
+        for (var request : List.of(get(PATH).param("roleId", "other-role"), get(PATH).param("serverId", "1"),
+                get(PATH).param("roleId", " ").param("serverId", "1"))) {
+            mockMvc.perform(request.header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(10002));
+        }
         verifyNoInteractions(bindingMapper, playerDataMapper);
+    }
+
+    @Test
+    void explicitEmptyServerCannotUseOtherBindingOrFallBack() throws Exception {
+        authorize("endfield-data.read", payload("role-1", "1"));
+        mockMvc.perform(get(PATH).header("TCL-Token", PAT).param("roleId", "role-1").param("serverId", ""))
+                .andExpect(jsonPath("$.code").value(80008));
+        verify(bindingMapper).countBinding("role-1", "", UID);
+        verifyNoInteractions(playerDataMapper);
     }
 
     @ParameterizedTest
@@ -210,14 +237,15 @@ class PatEfPlayerDataMvcTest {
                 .andExpect(header().string("Cache-Control", "private, no-cache"));
     }
 
-    @Test
-    void legacyPatUsesLatestOwnedDataAndIgnoresPayloadAndQueryParameters() throws Exception {
-        when(patService.resolve(LEGACY_PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.read", payload("ignored-role", "ignored-server"), false));
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void noPayloadOrQueryReadsLatestOwnedData(boolean prefixed) throws Exception {
+        String token = prefixed ? PAT : LEGACY_PAT;
+        when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
+                "endfield-data.read", null, prefixed));
         when(playerDataMapper.selectLatestByOwner(UID)).thenReturn(data("latest-role", "2"));
 
-        mockMvc.perform(get(PATH).header("UC-Token", LEGACY_PAT)
-                        .param("roleId", "other-role").param("serverId", "1").param("uid", "9999"))
+        mockMvc.perform(get(PATH).header("UC-Token", token).param("uid", "9999"))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.roleId").value("latest-role"))
                 .andExpect(jsonPath("$.data.serverId").value("2"))
@@ -229,7 +257,7 @@ class PatEfPlayerDataMvcTest {
     @Test
     void legacyPatWithoutAvailableDataReturns10002() throws Exception {
         when(patService.resolve(LEGACY_PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.read", new PatPayload(), false));
+                "endfield-data.read", null, false));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + LEGACY_PAT))
                 .andExpect(jsonPath("$.code").value(10002));
         verify(playerDataMapper).selectLatestByOwner(UID);

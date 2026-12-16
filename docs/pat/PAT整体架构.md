@@ -71,8 +71,8 @@
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可选 | 明日方舟按第 5.2 节选择来源，终末地按 `payload.game_uid` 和 `server_id` 读取已绑定角色 |
-| 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 迁移时写入 `NULL` | 明日方舟按第 5.2 节选择来源，终末地读取当前用户已绑定角色中最新保存的数据 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可选 | 明日方舟按第 5.2 节选择来源，终末地按参数、payload、最近保存数据的顺序选择目标 |
+| 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 迁移时写入 `NULL` | 明日方舟按第 5.2 节选择来源，终末地支持显式选择已绑定角色，默认读取本人最近保存的数据 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
 
@@ -187,7 +187,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 - **不写 `last_used_at`**：当前没有回写点，列表里这一列恒为 `null`。
 - 个人存档逐次核对 `ak_account_binding_custom`，森空岛账号逐次核对 `ak_account_binding`。
 
-终末地共用同一认证链路，控制器检查 `EF_DATA_READ`。新令牌调用 `getPlayerData(uid, game_uid, server_id)`（game_uid trim 后必填），旧令牌调用 `getPlayerData(uid, null, null)`；取数服务按角色与服务器检查 `ef_account_binding`，响应缓存策略一致。
+终末地共用同一认证链路，控制器检查 `EF_DATA_READ`。新旧令牌均优先采用显式 `roleId + serverId`，其次采用 payload，均未提供时才读取本人最近保存的数据。指定目标时按角色、服务器和 PAT 所属用户校验绑定。
 
 ### 5.3 scope 判定
 
@@ -237,12 +237,12 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | --- | --- | --- |
 | GET | `/pat/ak-accounts/operators` | 全量读取干员，目标按显式 `akUid` 和 `source`、payload、默认来源的顺序选择 |
 | POST | `/pat/ak-accounts/operators/save` | 按请求体 `source` 上传干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
-| GET | `/pat/ef-accounts/player-data` | 终末地玩家数据；新令牌按 payload.game_uid + server_id 校验绑定，旧令牌读当前用户最新保存的数据；无查询参数 |
+| GET | `/pat/ef-accounts/player-data` | 成对传入 `roleId` 和 `serverId`，可选择本人其他已绑定角色。省略时先取 payload，无 payload 时取最新玩家数据 |
 | POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据；目标角色与服务器取自请求体 roleId + serverId，不受 payload 限制，新旧 PAT 均可用；用户身份取自 PAT，首次上传自动建立绑定 |
 
 明日方舟账号列表和终末地角色列表也提供 `/pat` 路径。详见 [PAT 接口文档第 7.7 节](PAT接口文档.md#77-账号和角色列表)。
 
-终末地玩家数据读取需要 `endfield-data.read`（`gama-data.read` / `all` 可覆盖），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。新令牌 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
+终末地玩家数据读取需要 `endfield-data.read`（`gama-data.read` / `all` 可覆盖），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。选用 payload 时 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
 
 终末地上传需要 `endfield-data.write`（`gama-data.write` / `all` 可覆盖），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；目标由请求体决定，无需预先绑定，也无需 payload，不使用读取接口的选角色规则。
 

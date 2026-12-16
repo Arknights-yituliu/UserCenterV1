@@ -4,7 +4,7 @@
 
 > 面向调用方：本系统自有前端、已开通直连认证的应用后端、以及需要用长期凭证读取数据的脚本/服务。
 > 存储、迁移和消费端链路见 [PAT 整体架构](PAT整体架构.md)，接口总览见 [API 文档](../API.md)。
-> 2026-12-16 更新了游戏预设判重和用户侧原子重置。
+> 2026-12-16 更新了游戏预设判重、用户侧原子重置和终末地角色选择规则。
 
 ## 1. 快速上手
 
@@ -47,8 +47,8 @@ curl https://<host>/pat/ak-accounts/operators -H 'Authorization: Bearer <PAT明�
 
 | 代际 | 形态 | 来源 | 终末地玩家数据读取 |
 | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 按 `payload.game_uid` 和 `server_id` 读取已绑定角色 |
-| 旧令牌 | 纯 **64 位小写 hex**，无前缀 | 由存量自定义令牌迁移进 `tlc_pat` | 读取当前用户已绑定角色中最近保存的玩家数据 |
+| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 **72 字符** | `POST /user/pat` 或 `POST /oauth2/pat` | 先查显式目标，再查 payload，两者均无时读取本人最近保存的数据 |
+| 旧令牌 | 纯 **64 位小写 hex**，无前缀 | 由存量自定义令牌迁移进 `tlc_pat` | 同上。迁移时 payload 为空 |
 
 > 旧令牌迁移时**原样保留明文**写入新表，不换形态、不重算任何值。已经发出去多年的凭证，调用方无需更换字符串，只需把请求打到 `/pat/**`。
 
@@ -141,7 +141,7 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 
 签发时可以省略 payload 或传 `{}`，两者均存为 SQL `NULL`。单独填写 `game_name`、`source` 或 `server_id` 时仍会保存 payload。读取接口选用该 payload 时，需要填写有效的 `game_uid`。
 
-读取接口使用 payload 时会对 `game_uid` 去掉首尾空白，缺失或为空白返回 `10002`。字段类型为 `String`，Jackson 会把整数、布尔值和浮点数转换成字符串，随后由业务服务校验格式及归属。对象或数组在请求绑定阶段返回 `10001`。已签发令牌的 payload 需通过撤销并重签更换，明日方舟干员读取也可通过查询参数为本次请求选择目标。
+读取接口使用 payload 时会对 `game_uid` 去掉首尾空白，缺失或为空白返回 `10002`。字段类型为 `String`，Jackson 会把整数、布尔值和浮点数转换成字符串，随后由业务服务校验格式及归属。对象或数组在请求绑定阶段返回 `10001`。已签发令牌的 payload 需通过撤销并重签更换，明日方舟和终末地均可通过查询参数为本次读取选择其他已绑定档案。
 
 **游戏预设的重复签发规则**
 
@@ -329,11 +329,11 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 ### 7.4 `GET /pat/ef-accounts/player-data`（终末地玩家数据）
 
 - 鉴权：PAT 明文 + `endfield-data.read`；上级 `gama-data.read` 与元范围 `all` 可覆盖。只有 `arknights-data.read` 或 `endfield-data.write` 不可读取。
-- 请求参数：**无**。`roleId`、`serverId`、`uid` 等查询参数均不参与取数，不能覆盖 PAT 中的角色与用户。
-- 新令牌：`payload.game_uid` 对应终末地角色 `roleId`，trim 后必填；`payload.server_id` 对应服务器 ID，trim 后省略或空白按 `""` 定位。服务层按 `roleId + serverId + 当前用户 uid` 校验 `ef_account_binding`，未绑定返回 `80008`，不回退其它服务器或角色。
-- 旧令牌：忽略 payload，不指定角色或服务器；读取当前用户已绑定角色中最近保存的玩家数据，与 OAuth 版不传参数一致。按玩家数据保存时间倒序，同一时间按角色、服务器升序；无可用数据返回 `10002`。
+- 新旧令牌均可指定其他已绑定角色，例如 `GET /pat/ef-accounts/player-data?roleId=123456789&serverId=1`。`roleId` 和 `serverId` 须成对传入，角色不能为空，`serverId=` 仅匹配空服务器。单独传参返回 `10002`。`uid` 查询参数无效。
+- 省略两个参数时使用 `payload.game_uid` 和 `payload.server_id`。已配置 payload 却缺少有效 `game_uid` 返回 `10002`。显式目标或 payload 目标均要求当前用户已导入对应角色和服务器的玩家数据，未导入或仅有寻访绑定时返回 `80008`，不自动切换角色或服务器。
+- 两个参数均省略且没有 payload 时，读取当前用户已导入玩家数据的角色中最近保存的玩家数据。同一保存时间按角色、服务器升序选择，无可用数据返回 `10002`。
 - 响应：`Result<EfPlayerDataVO>`，字段为 `roleId`、`serverId`、`playerData`（JSON 对象）、`updateTime`；与 `GET /oauth2/ef-accounts/player-data` 一致，共用 `EfPlayerDataService#getPlayerData`。绑定存在但数据行缺失时返回成功、`data=null`。缓存头为 `Cache-Control: private, no-cache`。
-- 格式约束：`game_uid` trim 后不超过 32 位可见 ASCII 字符，`server_id` trim 后不超过 16 位可见 ASCII 字符，非法返回 `10002`。已有 PAT 缺少服务器字段时按空串定位；若实际绑定使用 `"1"`，需重新签发并填入 `server_id: "1"`。
+- 角色 ID 最多 32 位可见 ASCII 字符，服务器 ID 最多 16 位可见 ASCII 字符，非法返回 `10002`。payload 缺少服务器时按空串定位，可显式传入完整目标选择其他服务器。
 
 签发示例（使用会话凭证调用 `POST /user/pat`，或按 6.1 使用 refresh_token 调用 `POST /oauth2/pat`）：
 

@@ -71,8 +71,6 @@ public class PatPrincipal {
     /**
      * 明文是否带 {@code tlc_pat_} 前缀
      *
-     * <p>终末地玩家数据接口据此判断使用 payload 指定角色还是读取最新玩家数据。</p>
-     *
      * @return true=新令牌；false=迁移进来的旧令牌
      */
     public boolean isPrefixed() {
