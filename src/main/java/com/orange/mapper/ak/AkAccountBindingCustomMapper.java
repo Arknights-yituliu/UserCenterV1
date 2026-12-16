@@ -12,6 +12,9 @@ import java.util.List;
 @Mapper
 public interface AkAccountBindingCustomMapper extends BaseMapper<AkAccountBindingCustom> {
 
+    @Select("SELECT uid FROM user_info WHERE uid = #{uid} FOR UPDATE")
+    Long lockOwner(@Param("uid") Long uid);
+
     @Select("SELECT * FROM ak_account_binding_custom WHERE owner_uid = #{uid} ORDER BY update_time DESC, id DESC")
     List<AkAccountBindingCustom> listByOwner(@Param("uid") Long uid);
 

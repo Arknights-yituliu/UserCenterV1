@@ -366,6 +366,44 @@ class AkAccountBindingCustomDatabaseTest {
     }
 
     @Test
+    void autoAllocationSkipsOccupiedSlotsAndReusesDeletedOnes() {
+        jdbc.execute("CREATE TABLE user_info (uid BIGINT PRIMARY KEY)");
+        jdbc.update("INSERT INTO user_info VALUES (12345), (12346)");
+        service.createProfile(OWNER, MAIN, "third_party", null);
+        for (int i = 0; i < 10; i++) {
+            if (i == 1) continue;
+            var result = service.createProfile(OWNER, null, null, null);
+            assertThat(result.subaccountUid()).isEqualTo("12345_" + i);
+            assertThat(result.source()).isEqualTo("custom");
+        }
+        assertThatThrownBy(() -> service.createProfile(OWNER, null, null, null))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", 10003);
+        assertThat(service.createProfile(12346L, null, null, null).subaccountUid()).isEqualTo("12346_0");
+        service.deleteProfile(OWNER, MAIN, "third_party");
+        assertThat(service.createProfile(OWNER, null, "external", "备注").subaccountUid()).isEqualTo(MAIN);
+        assertThat(customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getNote()).isEqualTo("备注");
+    }
+
+    @Test
+    void concurrentAutoCreatesUseDifferentSlots() throws Exception {
+        jdbc.execute("CREATE TABLE user_info (uid BIGINT PRIMARY KEY)");
+        jdbc.update("INSERT INTO user_info VALUES (?)", OWNER);
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var futures = IntStream.range(0, 2).mapToObj(i -> pool.submit(() -> {
+                start.await();
+                return service.createProfile(OWNER, null, null, null).subaccountUid();
+            })).toList();
+            start.countDown();
+            assertThat(List.of(futures.get(0).get(5, TimeUnit.SECONDS), futures.get(1).get(5, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("12345_0", "12345_1");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void concurrentCreatesKeepOneProfile() throws Exception {
         var pool = Executors.newFixedThreadPool(2);
         var start = new CountDownLatch(1);

@@ -25,6 +25,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 
 /**
@@ -69,9 +70,13 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AkProfileCreateResultVO createProfile(Long uid, String subaccountUid, String source, String note) {
+        boolean automatic = subaccountUid == null;
+        if (automatic) {
+            subaccountUid = nextProfileUid(uid);
+        }
         AkSubaccountUid.validate(uid, subaccountUid);
         acquireCreateQuota(subaccountUid);
-        AkAccountBindingCustom binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
+        AkAccountBindingCustom binding = automatic ? null : customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
         if (binding == null) {
             AkSubaccountUid.validateForCreation(uid, subaccountUid);
             if (AkAccountSource.SKLAND.matches(source)) {
@@ -85,6 +90,9 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
             try {
                 customBindingMapper.insert(binding);
             } catch (DuplicateKeyException e) {
+                if (automatic) {
+                    throw new BusinessException(ResultCode.ILLEGAL_OPERATION, "档案位已被占用，请刷新列表后重试");
+                }
                 // 另一请求先建档时，重新读取其已提交的存档。
                 binding = customBindingMapper.findByOwnerAndSubaccountUid(uid, subaccountUid);
                 if (binding == null) {
@@ -93,6 +101,24 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
             }
         }
         return new AkProfileCreateResultVO(binding.getSubaccountUid(), binding.getSource());
+    }
+
+    private String nextProfileUid(Long uid) {
+        // 首次创建还没有档案行可锁。按用户串行分配，所有来源共用十个数字档案位。
+        if (customBindingMapper.lockOwner(uid) == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        }
+        var used = new HashSet<String>();
+        for (var profile : customBindingMapper.listByOwner(uid)) {
+            used.add(profile.getSubaccountUid());
+        }
+        for (int suffix = 0; suffix < 10; suffix++) {
+            String candidate = uid + "_" + suffix;
+            if (!used.contains(candidate)) {
+                return candidate;
+            }
+        }
+        throw new BusinessException(ResultCode.ILLEGAL_OPERATION, "10 个档案位均已占用，请删除一个档案后再试");
     }
 
     private void acquireCreateQuota(String subaccountUid) {

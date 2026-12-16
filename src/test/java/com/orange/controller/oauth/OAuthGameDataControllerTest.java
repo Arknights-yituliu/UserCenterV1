@@ -244,6 +244,11 @@ class OAuthGameDataControllerTest {
                 .andExpect(jsonPath("$.data.subaccountUid").value("7_1"))
                 .andExpect(jsonPath("$.data.source").value("custom"));
         verify(customService).createProfile(7L, "7_1", null, null);
+        when(customService.createProfile(7L, null, null, null))
+                .thenReturn(new AkProfileCreateResultVO("7_0", "custom"));
+        mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.subaccountUid").value("7_0"));
         mvc.perform(post(prefix + "/profiles").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subaccountUid\":\"7_2\",\"note\":\"" + "a".repeat(256) + "\"}"))
                 .andExpect(jsonPath("$.code").value(10002));
