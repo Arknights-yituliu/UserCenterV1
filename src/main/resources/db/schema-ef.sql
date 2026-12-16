@@ -34,16 +34,16 @@ CREATE TABLE IF NOT EXISTS `ef_player_data` (
 --
 -- 与 ak_account_binding 同构：一个 uid 可绑定多个角色，一个角色也可被多个 uid 绑定；
 -- 玩家数据按角色存一份，绑定表保存授权关系及各用户独立的档案备注。
--- server_type / server_name / nick_name 为客户端保存玩家数据时上报的角色展示信息，可选：
+-- server_type / server_name / nick_name 来自玩家数据上传或寻访导入，可选。
 -- 未上报时落空串、后续导入沿用旧值，不参与唯一键与归属校验。
--- 寻访记录导入也会写入相应绑定行的 nick_name。
+-- 寻访绑定仅使用服 1，服务器类型、名称缺失时分别补为 domestic、China。
 -- -------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ef_account_binding` (
     `id`                   BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `role_id`              VARCHAR(32) NOT NULL COMMENT '终末地游戏内角色UID',
-    `server_id`            VARCHAR(16) NOT NULL DEFAULT '' COMMENT '服务器ID；寻访记录导入不区分服务器，固定为空串',
-    `server_type`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器类型（客户端保存玩家数据时上报，可选）',
-    `server_name`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器名称（客户端保存玩家数据时上报，可选）',
+    `server_id`            VARCHAR(16) NOT NULL DEFAULT '' COMMENT '服务器ID；寻访记录使用服1，玩家数据可为空串',
+    `server_type`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器类型（可选）',
+    `server_name`          VARCHAR(64) NOT NULL DEFAULT '' COMMENT '服务器名称（可选）',
     `owner_uid`            BIGINT      NOT NULL COMMENT '绑定该角色的用户中心UID；0 表示匿名导入档案，不对应任何用户',
     `source`               VARCHAR(32) NOT NULL DEFAULT 'skland' COMMENT '角色绑定来源，当前为 skland',
     `hg_uid`               VARCHAR(64) NOT NULL DEFAULT '' COMMENT '鹰角通行证UID（原 endministrator_info.uid）',

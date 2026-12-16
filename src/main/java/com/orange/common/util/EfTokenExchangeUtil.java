@@ -71,7 +71,8 @@ public final class EfTokenExchangeUtil {
         }
         String uid = endfieldBinding.path("uid").asText("");
         JsonNode role = pickDefaultRole(endfieldBinding);
-        if (role == null) {
+        if (role == null || uid.isBlank() || uid.length() > 64
+                || !role.path("roleId").asText("").matches("[!-~]{1,32}")) {
             LogUtil.warn(EfTokenExchangeUtil.class, "终末地绑定信息中未找到可用角色，uid={}", uid);
             return null;
         }
@@ -84,11 +85,25 @@ public final class EfTokenExchangeUtil {
         EfEndfieldUserInfoDTO userInfo = new EfEndfieldUserInfoDTO();
         userInfo.setUid(uid);
         userInfo.setRoleId(role.path("roleId").asText(""));
-        userInfo.setNickName(role.path("nickName").asText(""));
+        userInfo.setServerId(role.path("serverId").asText("").trim());
+        userInfo.setServerType(profileValue(role, "serverType"));
+        userInfo.setServerName(profileValue(role, "serverName"));
+        String nickName = profileValue(role, "nickName");
+        userInfo.setNickName(nickName != null ? nickName : profileValue(role, "nickname"));
         userInfo.setU8Token(u8Token);
         LogUtil.info(EfTokenExchangeUtil.class, "换取终末地角色信息成功，uid={}，roleId={}",
                 uid, userInfo.getRoleId());
         return userInfo;
+    }
+
+    /** 忽略缺失、空白或超长的展示值，保留已有绑定中的信息。 */
+    private static String profileValue(JsonNode role, String field) {
+        JsonNode node = role.path(field);
+        if (!node.isTextual() && !node.isIntegralNumber()) {
+            return null;
+        }
+        String value = node.asText().strip();
+        return value.isEmpty() || value.length() > 64 ? null : value;
     }
 
     /**

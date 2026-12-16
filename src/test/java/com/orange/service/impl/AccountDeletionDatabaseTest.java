@@ -172,7 +172,7 @@ class AccountDeletionDatabaseTest {
         EfAccountBindingMapper ef = session.getMapper(EfAccountBindingMapper.class);
         assertEquals(0, ak.upsertBinding("late", 9L, null, null, null));
         assertEquals(0, ef.upsertBinding("late", "server", 9L, null, null, "山桜"));
-        assertEquals(0, ef.upsertPoolRecordBinding("late", 9L, "hg", "nickname"));
+        assertEquals(0, ef.upsertPoolRecordBinding("late", "1", 9L, "hg", null, null, "nickname"));
         assertEquals(1, ak.upsertBinding("active", 10L, null, null, null));
         assertEquals(1, ef.upsertBinding("active", "server", 10L, null, null, "旧昵称"));
         ef.upsertBinding("active", "server", 10L, null, null, "山桜");
@@ -180,7 +180,7 @@ class AccountDeletionDatabaseTest {
         assertEquals("山桜", jdbc.queryForObject(
                 "SELECT nick_name FROM ef_account_binding WHERE role_id = ? AND server_id = ? AND owner_uid = ?",
                 String.class, "active", "server", 10L));
-        assertEquals(1, ef.upsertPoolRecordBinding("active", 10L, "hg", "nickname"));
+        assertEquals(1, ef.upsertPoolRecordBinding("active", "1", 10L, "hg", null, null, "nickname"));
     }
 
     private int count(String table, String condition) {

@@ -1,6 +1,5 @@
 package com.orange.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.EfTokenExchangeUtil;
@@ -24,9 +23,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 寻访记录导入任务服务
@@ -58,6 +55,10 @@ public class EfPoolRecordTaskService {
 
     /** 过期 token 的覆盖占位值 */
     private static final String EXPIRED_TOKEN_PLACEHOLDER = "complete_114514";
+
+    /** 沿用未完成任务通过 role_id 记录失败原因的约定。 */
+    private static final String ERROR_TASK = "ERROR_TASK";
+    private static final String UNSUPPORTED_SERVER = "UNSUPPORTED_SERVER";
 
     /** 限流业务标识，构成 Redis key 的中间段 */
     private static final String RATE_LIMIT_BIZ = "ef-pool-record-task";
@@ -148,16 +149,17 @@ public class EfPoolRecordTaskService {
      */
     private EfPoolRecordIdentityVO checkCompletedTask(EfPlayerPoolRecordTask task) {
         if (!Boolean.TRUE.equals(task.getCompleteFlag())) {
+            if (UNSUPPORTED_SERVER.equals(task.getRoleId())) {
+                throw new BusinessException(ResultCode.PARAM_ERROR,
+                        "寻访记录仅支持服务器 " + EfPoolRecordImport.SERVER_ID + "，请切换默认角色后重试");
+            }
+            if (ERROR_TASK.equals(task.getRoleId())) {
+                throw new BusinessException(ResultCode.OUTER_API_INVOKE_ERROR, "寻访记录导入失败，请稍后重试");
+            }
             throw new BusinessException(ResultCode.ILLEGAL_OPERATION, "任务尚未完成");
         }
-        // 角色档案统一存放在 ef_account_binding：同一角色可能同时存在玩家数据绑定、
-        // 匿名档案与多个用户绑定，取最近更新的一条「已导入寻访记录」的档案
-        LambdaQueryWrapper<EfAccountBinding> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(EfAccountBinding::getRoleId, task.getRoleId())
-                .eq(EfAccountBinding::getPoolRecordImported, 1)
-                .orderByDesc(EfAccountBinding::getUpdateTime)
-                .last("LIMIT 1");
-        EfAccountBinding binding = accountBindingMapper.selectOne(queryWrapper);
+        EfAccountBinding binding = accountBindingMapper.selectPoolBinding(task.getRoleId(),
+                EfPoolRecordImport.SERVER_ID, task.getOwnerUid());
         if (binding == null) {
             return null;
         }
@@ -168,8 +170,7 @@ public class EfPoolRecordTaskService {
      * 查询当前用户导入过寻访记录的终末地账户列表
      *
      * <p>归属与角色档案都取自 ef_account_binding：鉴权接口创建的导入任务完成后会写入该表，
-     * 并把 pool_record_imported 置为 1。同一角色可能同时存在玩家数据绑定与寻访绑定，
-     * 这里只保留已导入过寻访记录的绑定，并按 roleId 去重。</p>
+     * 并把 pool_record_imported 置为 1。指定服务器内每个用户的同一角色只有一条绑定。</p>
      *
      * @param ownerUid 用户中心 UID
      * @return 已导入账户列表，按绑定最近更新时间倒序；无记录时返回空列表
@@ -179,20 +180,11 @@ public class EfPoolRecordTaskService {
         if (ownerUid == null || ownerUid <= 0) {
             return new ArrayList<>();
         }
-        List<EfAccountBinding> bindings = accountBindingMapper.selectByOwnerOrderByUpdateTime(ownerUid);
-        // 绑定列表已按最近导入时间倒序，同角色只保留首条即可
-        Map<String, EfAccountBinding> latestByRoleId = new LinkedHashMap<>();
+        List<EfAccountBinding> bindings = accountBindingMapper.selectPoolBindings(ownerUid, EfPoolRecordImport.SERVER_ID);
+        List<EfPoolRecordAccountVO> accounts = new ArrayList<>(bindings.size());
         for (EfAccountBinding binding : bindings) {
-            if (Integer.valueOf(1).equals(binding.getPoolRecordImported())) {
-                latestByRoleId.putIfAbsent(binding.getRoleId(), binding);
-            }
-        }
-
-        List<EfPoolRecordAccountVO> accounts = new ArrayList<>(latestByRoleId.size());
-        for (Map.Entry<String, EfAccountBinding> entry : latestByRoleId.entrySet()) {
-            accounts.add(new EfPoolRecordAccountVO(entry.getKey(), entry.getValue().getNickName(),
-                    entry.getValue().getUpdateTime(),
-                    Integer.valueOf(1).equals(entry.getValue().getPlayerDataImported())));
+            accounts.add(new EfPoolRecordAccountVO(binding.getRoleId(), binding.getNickName(),
+                    binding.getUpdateTime(), Integer.valueOf(1).equals(binding.getPlayerDataImported())));
         }
         return accounts;
     }
@@ -200,7 +192,7 @@ public class EfPoolRecordTaskService {
     /**
      * 按归属用户读取指定角色的干员与武器寻访记录
      *
-     * <p>先校验当前用户对该角色存在绑定关系，避免通过遍历 roleId 读取他人记录。</p>
+     * <p>只允许本人导入过寻访的角色，单独的玩家数据绑定不授予读取权限。</p>
      *
      * @param ownerUid 用户中心 UID
      * @param roleId   终末地游戏内角色 UID
@@ -210,7 +202,7 @@ public class EfPoolRecordTaskService {
         if (roleId == null || roleId.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "roleId不能为空");
         }
-        if (accountBindingMapper.countBindingByRoleId(roleId, ownerUid) == 0) {
+        if (accountBindingMapper.selectPoolBinding(roleId, EfPoolRecordImport.SERVER_ID, ownerUid) == null) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
         List<EfCharacterPoolRecord> characterRecords = characterPoolRecordService.listByRoleId(roleId);
@@ -266,22 +258,28 @@ public class EfPoolRecordTaskService {
         try {
             EfEndfieldUserInfoDTO userInfo = getPlayerInfo(task);
             roleId = userInfo.getRoleId();
+            // 上游未提供服号时，沿用实际寻访请求的固定服号。明确为其他服时禁止请求与落库。
+            String serverId = userInfo.getServerId();
+            if (serverId != null && !serverId.isBlank() && !EfPoolRecordImport.SERVER_ID.equals(serverId)) {
+                markFailed(task, UNSUPPORTED_SERVER);
+                return;
+            }
             LogUtil.info(EfPoolRecordTaskService.class, "roleId：{} 开始导入干员寻访记录", roleId);
             characterPoolRecordService.saveCharacterPoolRecordAsync(userInfo);
             LogUtil.info(EfPoolRecordTaskService.class, "roleId：{} 开始导入武器寻访记录", roleId);
             weaponPoolRecordService.saveWeaponPoolRecordAsync(userInfo);
 
+            // 角色档案与归属统一写入 ef_account_binding；仅带归属的任务写绑定，
+            // 匿名接口下线前遗留的未完成任务仍可完成，但不产生归属
+            if (task.getOwnerUid() != null) {
+                accountBindingMapper.upsertPoolRecordBinding(roleId, EfPoolRecordImport.SERVER_ID,
+                        task.getOwnerUid(), userInfo.getUid(), userInfo.getServerType(),
+                        userInfo.getServerName(), userInfo.getNickName());
+            }
             task.setCompleteFlag(true);
             task.setRoleId(roleId);
             task.setToken("token" + idGenerator.nextId());
             task.setUpdateTime(new Date());
-
-            // 角色档案与归属统一写入 ef_account_binding；仅带归属的任务写绑定，
-            // 匿名接口下线前遗留的未完成任务仍可完成，但不产生归属
-            if (task.getOwnerUid() != null) {
-                accountBindingMapper.upsertPoolRecordBinding(roleId, task.getOwnerUid(),
-                        userInfo.getUid(), userInfo.getNickName());
-            }
             poolRecordTaskMapper.updateById(task);
             LogUtil.info(EfPoolRecordTaskService.class, "roleId：{} 寻访记录导入任务完成，耗时 {} ms",
                     roleId, System.currentTimeMillis() - startTime);
@@ -351,9 +349,8 @@ public class EfPoolRecordTaskService {
             LogUtil.info(EfPoolRecordTaskService.class, "当前执行任务：{}", task.getTaskId());
         } catch (Exception e) {
             if (task != null) {
-                task.setRoleId("ERROR_TASK");
                 try {
-                    poolRecordTaskMapper.updateById(task);
+                    markFailed(task, ERROR_TASK);
                 } catch (Exception updateError) {
                     LogUtil.error(EfPoolRecordTaskService.class, "标记异常任务失败", updateError);
                 }
@@ -361,5 +358,13 @@ public class EfPoolRecordTaskService {
             LogUtil.error(EfPoolRecordTaskService.class,
                     "处理寻访记录任务失败，任务ID：" + (task == null ? "unknown" : task.getTaskId()), e);
         }
+    }
+
+    private void markFailed(EfPlayerPoolRecordTask task, String reason) {
+        task.setCompleteFlag(false);
+        task.setRoleId(reason);
+        task.setToken(EXPIRED_TOKEN_PLACEHOLDER);
+        task.setUpdateTime(new Date());
+        poolRecordTaskMapper.updateById(task);
     }
 }

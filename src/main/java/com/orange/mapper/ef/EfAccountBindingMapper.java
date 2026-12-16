@@ -59,24 +59,35 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
     /**
      * 建立或刷新寻访记录绑定：写入角色档案并标记该角色已导入过寻访记录
      *
-     * <p>寻访记录不区分服务器，server_id 固定为空串；同一角色已有绑定时不改归属，
-     * 只刷新角色档案与最近导入时间。本方法既不写入也不覆盖 server_type / server_name，
-     * 这两列由保存玩家数据时上报，避免寻访记录导入把已上报的服务器信息清空。</p>
+     * <p>使用寻访请求的服务器 ID。上游未提供服务器信息时优先沿用已有值，再用服 1 的默认值，
+     * 保留玩家数据导入标记、来源和用户备注。</p>
      *
      * @param roleId   终末地游戏内角色 UID
      * @param ownerUid 用户中心 UID
+     * @param serverId 寻访服务器 ID
      * @param hgUid    鹰角通行证 UID
+     * @param serverType 服务器类型
+     * @param serverName 服务器名称
      * @param nickName 玩家昵称
      * @return 影响行数
      */
-    @Insert("INSERT INTO ef_account_binding (role_id, server_id, owner_uid, hg_uid, nick_name, pool_record_imported) "
-            + "SELECT #{roleId}, '', #{ownerUid}, #{hgUid}, #{nickName}, 1 "
+    @Insert("INSERT INTO ef_account_binding "
+            + "(role_id, server_id, owner_uid, hg_uid, server_type, server_name, nick_name, pool_record_imported) "
+            + "SELECT #{roleId}, #{serverId}, #{ownerUid}, #{hgUid}, "
+            + "COALESCE(#{serverType,jdbcType=VARCHAR}, 'domestic'), COALESCE(#{serverName,jdbcType=VARCHAR}, 'China'), "
+            + "COALESCE(#{nickName,jdbcType=VARCHAR}, ''), 1 "
             + "FROM user_info WHERE uid = #{ownerUid} "
-            + "ON DUPLICATE KEY UPDATE hg_uid = #{hgUid}, nick_name = #{nickName}, "
+            + "ON DUPLICATE KEY UPDATE hg_uid = #{hgUid}, "
+            + "server_type = COALESCE(#{serverType,jdbcType=VARCHAR}, NULLIF(server_type, ''), 'domestic'), "
+            + "server_name = COALESCE(#{serverName,jdbcType=VARCHAR}, NULLIF(server_name, ''), 'China'), "
+            + "nick_name = COALESCE(#{nickName,jdbcType=VARCHAR}, nick_name), "
             + "pool_record_imported = 1, update_time = NOW(3)")
     int upsertPoolRecordBinding(@Param("roleId") String roleId,
+                                @Param("serverId") String serverId,
                                 @Param("ownerUid") Long ownerUid,
                                 @Param("hgUid") String hgUid,
+                                @Param("serverType") String serverType,
+                                @Param("serverName") String serverName,
                                 @Param("nickName") String nickName);
 
     /**
@@ -105,7 +116,7 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
     void updateNote(@Param("id") Long id, @Param("note") String note);
 
     /**
-     * 统计当前用户对某个角色的绑定关系
+     * 统计当前用户已导入玩家数据的绑定
      *
      * @param roleId   终末地游戏内角色 UID
      * @param serverId 服务器 ID（已归一化，非 null）
@@ -113,22 +124,21 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
      * @return 绑定条数，0 表示未绑定
      */
     @Select("SELECT COUNT(1) FROM ef_account_binding "
-            + "WHERE role_id = #{roleId} AND server_id = #{serverId} AND owner_uid = #{ownerUid}")
+            + "WHERE role_id = #{roleId} AND server_id = #{serverId} AND owner_uid = #{ownerUid} "
+            + "AND owner_uid > 0 AND player_data_imported = 1")
     int countBinding(@Param("roleId") String roleId,
                      @Param("serverId") String serverId,
                      @Param("ownerUid") Long ownerUid);
 
-    /**
-     * 统计当前用户对某个角色的绑定关系（不限服务器）
-     *
-     * <p>寻访记录只按 roleId 存储、不区分服务器，因此归属校验只需角色维度。</p>
-     *
-     * @param roleId   终末地游戏内角色 UID
-     * @param ownerUid 用户中心 UID
-     * @return 绑定条数，0 表示未绑定
-     */
-    @Select("SELECT COUNT(1) FROM ef_account_binding "
-            + "WHERE role_id = #{roleId} AND owner_uid = #{ownerUid}")
-    int countBindingByRoleId(@Param("roleId") String roleId,
-                             @Param("ownerUid") Long ownerUid);
+    /** 仅允许读取本人在指定服务器导入过的寻访记录。 */
+    @Select("SELECT * FROM ef_account_binding WHERE role_id = #{roleId} AND owner_uid = #{ownerUid} "
+            + "AND owner_uid > 0 AND pool_record_imported = 1 AND server_id = #{serverId}")
+    EfAccountBinding selectPoolBinding(@Param("roleId") String roleId,
+                                       @Param("serverId") String serverId,
+                                       @Param("ownerUid") Long ownerUid);
+
+    @Select("SELECT * FROM ef_account_binding WHERE owner_uid = #{ownerUid} AND owner_uid > 0 "
+            + "AND pool_record_imported = 1 AND server_id = #{serverId} ORDER BY update_time DESC, role_id ASC")
+    List<EfAccountBinding> selectPoolBindings(@Param("ownerUid") Long ownerUid,
+                                              @Param("serverId") String serverId);
 }

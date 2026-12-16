@@ -17,7 +17,7 @@ public class EfPoolRecordAccountVO {
     /** 玩家昵称 */
     private String nickName;
 
-    /** 最近一次导入该角色寻访记录的时间 */
+    /** 最近一次更新该绑定的导入时间，合并后也会随玩家数据导入刷新 */
     private LocalDateTime updateTime;
 
     /** 该角色是否已导入过玩家数据（角色详情） */

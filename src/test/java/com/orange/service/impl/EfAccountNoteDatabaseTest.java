@@ -10,6 +10,7 @@ import com.orange.controller.user.EfPlayerDataController;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
 import com.orange.service.EfPlayerDataService;
+import com.orange.service.EfPoolRecordTaskService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,6 +50,7 @@ class EfAccountNoteDatabaseTest {
     private static final String LIST = "/user/ef-accounts";
     @Autowired private DataSource source;
     @Autowired private EfAccountBindingMapper bindings;
+    @Autowired private EfPlayerDataMapper players;
     @Autowired private EfPlayerDataService service;
     private MockMvc mvc;
     private JdbcTemplate db;
@@ -125,7 +128,7 @@ class EfAccountNoteDatabaseTest {
         update("""
                 {"roleId":"Role","serverId":"1","note":"%s"}
                 """.formatted(note)).andExpect(jsonPath("$.code").value(200));
-        bindings.upsertPoolRecordBinding("Role", 1L, "hg", "寻访昵称");
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, "寻访昵称");
         bindings.upsertBinding("Role", "1", 1L, "official", "官服", "玩家昵称");
         var accounts = service.listUserAccounts(1L);
         assertThat(accounts).hasSize(2).anySatisfy(item -> {
@@ -139,6 +142,68 @@ class EfAccountNoteDatabaseTest {
             assertThat(item.playerDataImported()).isFalse();
             assertThat(item.note()).isEqualTo("寻访备注");
         });
+        assertThat(bindings.selectPoolBinding("Role", "1", 1L).getHgUid()).isEqualTo("hg");
+    }
+
+    @Test
+    void playerThenPoolRefreshesOnlyProvidedFieldsOnTheSameBinding() throws Exception {
+        bindings.upsertBinding("Role", "1", 1L, "official", "原服名", "原昵称");
+        bindings.upsertBinding("Role", "2", 1L, "other", "其他服", "其他昵称");
+        assertThat(bindings.selectPoolBinding("Role", "1", 1L)).isNull();
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, "官服", "新昵称");
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, null);
+        var current = bindings.selectPoolBinding("Role", "1", 1L);
+        assertThat(current.getPlayerDataImported()).isEqualTo(1);
+        assertThat(current.getServerType()).isEqualTo("official");
+        assertThat(current.getServerName()).isEqualTo("官服");
+        assertThat(current.getNickName()).isEqualTo("新昵称");
+        assertThat(current.getSource()).isEqualTo("skland");
+        assertThat(bindings.selectPoolBinding("Role", "1", 2L)).isNull();
+        assertThat(bindings.selectPoolBinding("Role", "2", 1L)).isNull();
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(1L)).hasSize(3);
+        mvc.perform(get(LIST))
+                .andExpect(jsonPath("$.data[?(@.serverId=='1')].playerDataImported", contains(true)))
+                .andExpect(jsonPath("$.data[?(@.serverId=='')].playerDataImported", contains(false)));
+    }
+
+    @Test
+    void poolOnlyCannotReadAnotherOwnersPlayerDataEvenAsLatest() {
+        db.execute("CREATE TABLE ef_player_data (role_id VARCHAR(32), server_id VARCHAR(16), "
+                + "player_data VARCHAR(255), update_time TIMESTAMP)");
+        db.update("INSERT INTO ef_player_data VALUES ('Shared', '1', '{}', CURRENT_TIMESTAMP)");
+        bindings.upsertBinding("Shared", "1", 2L, null, null, null);
+        bindings.upsertPoolRecordBinding("Shared", "1", 1L, "hg", "official", "官服", "昵称");
+        assertThat(bindings.countBinding("Shared", "1", 1L)).isZero();
+        assertThat(players.selectLatestByOwner(1L)).isNull();
+        assertThat(players.selectLatestByOwner(2L).getRoleId()).isEqualTo("Shared");
+        assertThat(bindings.selectPoolBinding("Shared", "1", 2L)).isNull();
+        bindings.upsertBinding("Shared", "1", 1L, null, null, null);
+        assertThat(bindings.countBinding("Shared", "1", 1L)).isOne();
+        assertThat(players.selectLatestByOwner(1L).getRoleId()).isEqualTo("Shared");
+        assertThat(bindings.selectPoolBinding("Shared", "1", 1L).getServerName()).isEqualTo("官服");
+    }
+
+    @Test
+    void poolReadsOnlyServerOneAndFillsMissingServerMetadata() {
+        db.update("UPDATE ef_account_binding SET pool_record_imported=1, nick_name='旧' WHERE server_id=''");
+        var pools = new EfPoolRecordTaskService(null, bindings, null, null, null);
+        assertThat(bindings.selectPoolBinding("Role", "1", 1L)).isNull();
+        assertThat(pools.listImportedAccounts(1L)).isEmpty();
+        bindings.upsertPoolRecordBinding("Role", "1", 1L, "hg", null, null, "新");
+        bindings.upsertPoolRecordBinding("Fresh", "1", 2L, "hg", null, null, null);
+        for (var binding : List.of(bindings.selectPoolBinding("Role", "1", 1L),
+                bindings.selectPoolBinding("Fresh", "1", 2L))) {
+            assertThat(binding.getServerType()).isEqualTo("domestic");
+            assertThat(binding.getServerName()).isEqualTo("China");
+            assertThat(binding.getSource()).isEqualTo("skland");
+        }
+        db.update("UPDATE ef_account_binding SET pool_record_imported=1 WHERE server_id='2'");
+        assertThat(bindings.selectPoolBinding("Role", "1", 1L).getNickName()).isEqualTo("新");
+        assertThat(pools.listImportedAccounts(1L)).singleElement()
+                .satisfies(account -> assertThat(account.getNickName()).isEqualTo("新"));
+        assertThat(bindings.selectPoolBinding("Role", "1", 2L)).isNull();
+        assertThat(pools.listImportedAccounts(2L)).singleElement()
+                .satisfies(account -> assertThat(account.getRoleId()).isEqualTo("Fresh"));
     }
 
     @Test

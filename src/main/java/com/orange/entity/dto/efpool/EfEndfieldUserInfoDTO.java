@@ -21,6 +21,35 @@ public class EfEndfieldUserInfoDTO {
     /** 终末地游戏内角色 UID */
     private String roleId;
 
+    /** 通行证绑定返回的服务器标识与可选展示信息 */
+    private String serverId;
+    private String serverType;
+    private String serverName;
+
+    public String getServerId() {
+        return serverId;
+    }
+
+    public void setServerId(String serverId) {
+        this.serverId = serverId;
+    }
+
+    public String getServerType() {
+        return serverType;
+    }
+
+    public void setServerType(String serverType) {
+        this.serverType = serverType;
+    }
+
+    public String getServerName() {
+        return serverName;
+    }
+
+    public void setServerName(String serverName) {
+        this.serverName = serverName;
+    }
+
     public String getU8Token() {
         return u8Token;
     }

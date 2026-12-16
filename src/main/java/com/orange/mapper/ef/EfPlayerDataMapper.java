@@ -59,7 +59,7 @@ public interface EfPlayerDataMapper extends BaseMapper<EfPlayerData> {
      */
     @Select("SELECT d.* FROM ef_player_data d "
             + "INNER JOIN ef_account_binding b ON b.role_id = d.role_id AND b.server_id = d.server_id "
-            + "WHERE b.owner_uid = #{ownerUid} AND b.owner_uid > 0 "
+            + "WHERE b.owner_uid = #{ownerUid} AND b.owner_uid > 0 AND b.player_data_imported = 1 "
             + "ORDER BY d.update_time DESC, d.role_id ASC, d.server_id ASC LIMIT 1")
     EfPlayerData selectLatestByOwner(@Param("ownerUid") Long ownerUid);
 }

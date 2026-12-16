@@ -88,7 +88,7 @@ GET /oauth2/ef-accounts
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。返回当前令牌用户已绑定的全部终末地角色，不含玩家数据正文，按最近导入时间倒序，调用方取首条即可默认展示最新数据。
+需要 `endfield-data.read`。返回当前令牌用户已绑定的全部终末地角色，不含玩家数据正文，按最近导入时间倒序。如需最新玩家数据，可直接不带参数读取玩家数据。
 
 成功响应 HTTP `200`：
 
@@ -101,18 +101,18 @@ Authorization: Bearer <access_token>
       "roleId": "123456789",
       "serverId": "1",
       "source": "skland",
-      "serverType": "official",
-      "serverName": "官服",
+      "serverType": "domestic",
+      "serverName": "China",
       "nickName": "玩家昵称",
       "createTime": "2026-10-30T19:00:00",
       "updateTime": "2026-10-30T20:00:00"
     },
     {
-      "roleId": "123456789",
-      "serverId": "",
+      "roleId": "987654321",
+      "serverId": "1",
       "source": "skland",
-      "serverType": "",
-      "serverName": "",
+      "serverType": "domestic",
+      "serverName": "China",
       "nickName": "管理员",
       "createTime": "2026-10-29T09:00:00",
       "updateTime": "2026-10-29T09:00:00"
@@ -124,15 +124,15 @@ Authorization: Bearer <access_token>
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `roleId` | string | 终末地游戏内角色 UID |
-| `serverId` | string | 服务器 ID，未传时为 `""`；寻访记录导入的绑定行固定为 `""` |
+| `serverId` | string | 服务器 ID。寻访绑定使用 `"1"`，未传服号的玩家数据绑定使用 `""` |
 | `source` | string | 角色绑定来源，当前固定为 `skland` |
-| `serverType` | string | 服务器类型（调用方保存玩家数据时上报），取值由写入方定义、服务端不校验；未上报时为空串 |
-| `serverName` | string | 服务器名称（调用方保存玩家数据时上报），未上报时为空串 |
+| `serverType` | string | 服务器类型，由玩家数据上传或寻访记录导入写入，未知时为空串 |
+| `serverName` | string | 服务器名称，由玩家数据上传或寻访记录导入写入，未知时为空串 |
 | `nickName` | string | 玩家昵称，由玩家数据上传或寻访记录导入写入，未知时为空串 |
 | `createTime` | string / null | 绑定创建时间：首次导入该角色数据时写入 |
 | `updateTime` | string | 最近一次导入该角色数据的时间 |
 
-> 展示字段按绑定行存放。同一角色若既有玩家数据绑定（`serverId` 非空）又有寻访记录绑定（`serverId` 为空串），会有两条独立记录，各自保留昵称。展示字段为空串时，调用方可以回退显示 `roleId`。
+> 同一用户、同一角色、同一服务器共用一条绑定。两类数据分别校验导入标记，仅导入寻访记录不能读取玩家数据，反之亦然。
 
 没有绑定任何角色时 `data` 为 `[]`。
 
@@ -162,7 +162,7 @@ GET /oauth2/ef-accounts/player-data?roleId={roleId}&serverId={serverId}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。角色由 `roleId` + `serverId` 定位，**该角色必须已绑定到当前令牌用户**，否则返回 `code=80008`，不能读取他人角色数据。
+需要 `endfield-data.read`。角色由 `roleId` + `serverId` 定位。当前用户必须已导入该角色在此服的玩家数据，否则返回 `code=80008`。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -204,7 +204,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read`，或该角色未绑定到当前令牌用户 |
+| `200` | `80008` | 缺少 `endfield-data.read`，或令牌用户未导入该角色在此服的玩家数据 |
 | `200` | `10002` | 无可用默认玩家数据、角色标识格式非法，或未指定 `roleId` 却单独指定 `serverId` |
 | `200` | `40001` | 服务端内部错误或存储数据损坏 |
 查询他人角色与查询不存在的角色返回同一个 `80008`，服务端不区分、不暴露角色是否存在。
@@ -238,8 +238,8 @@ Authorization: Bearer <access_token>
 {
   "roleId": "123456789",
   "serverId": "1",
-  "serverType": "official",
-  "serverName": "官服",
+  "serverType": "domestic",
+  "serverName": "China",
   "nickName": "玩家昵称",
   "playerData": {
     "base": {
@@ -322,6 +322,8 @@ Authorization: Bearer <access_token>
 
 需要 `endfield-data.write`（本接口会写入任务与角色绑定关系）。任务归属取令牌中的 `uid`，导入完成后服务端把角色档案与「用户-角色」关系写入绑定表，该角色才会出现在账户列表中。
 
+寻访仅支持服务器 `1`。鹰角返回其他服号时停止导入，不写入明细和绑定。未返回服号时沿用寻访请求的服号 `1`。成功后按用户、`roleId` 和 `serverId` 更新绑定，写入鹰角 UID 和寻访导入标记。服务器类型和名称优先使用上游有效值，缺失时沿用已有值，仍为空时分别补为 `domestic` 和 `China`。未返回昵称时保留原昵称。新绑定来源默认为 `skland`，已有备注、来源和玩家数据导入标记保持不变。
+
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `hgToken` | query | 是 | 鹰角通行证 token |
@@ -386,7 +388,9 @@ Authorization: Bearer <access_token>
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `endfield-data.read`，或任务不属于当前令牌用户 |
 | `200` | `10001` | `taskId` 未携带，或任务不存在 / 已过期 |
-| `200` | `10003` | 任务尚未完成（仍在处理中或执行失败），可继续轮询 |
+| `200` | `10003` | 任务处理中，可继续轮询 |
+| `200` | `10001` | 默认角色不在服务器 `1`，停止轮询并切换默认角色 |
+| `200` | `40005` | 导入失败，停止轮询，可稍后重试 |
 
 ### 3.3 查询导入过的账户
 
@@ -395,7 +399,7 @@ GET /oauth2/ef-pool-records/accounts
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。返回当前令牌用户导入过寻访记录的终末地账户，按最近导入时间倒序，同角色只保留最新一条。
+需要 `endfield-data.read`。返回当前令牌用户导入过寻访记录的终末地账户，按最近导入时间倒序，仅返回服务器 `1` 的寻访绑定。
 
 成功响应 HTTP `200`：
 
@@ -418,7 +422,7 @@ Authorization: Bearer <access_token>
 | --- | --- | --- |
 | `roleId` | string | 终末地游戏内角色 UID，读取寻访记录时回传 |
 | `nickName` | string | 玩家昵称 |
-| `updateTime` | string | 最近一次导入时间 |
+| `updateTime` | string | 该绑定最近一次导入时间，导入玩家数据也会刷新 |
 | `playerDataImported` | boolean | 该角色是否已导入过玩家数据，可据此提示补传角色详情 |
 
 从未导入过时 `data` 为 `[]`。失败响应：
@@ -436,7 +440,7 @@ GET /oauth2/ef-pool-records/record?roleId={roleId}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。角色必须已归属当前令牌用户，否则返回 `code=80008`。
+需要 `endfield-data.read`。令牌用户须已导入该角色的寻访记录（服 `1`），否则返回 `code=80008`。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -542,7 +546,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read`，或该角色未归属当前令牌用户 |
+| `200` | `80008` | 缺少 `endfield-data.read`，或令牌用户未导入该角色的寻访记录 |
 | `200` | `10001` | `roleId` 未携带或为空 |
 
 ## 4. 常见错误总览

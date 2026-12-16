@@ -1,0 +1,102 @@
+package com.orange.service;
+
+import com.orange.common.exception.BusinessException;
+import com.orange.common.util.HttpClientUtil;
+import com.orange.entity.po.EfAccountBinding;
+import com.orange.entity.po.EfPlayerPoolRecordTask;
+import com.orange.mapper.ef.EfAccountBindingMapper;
+import com.orange.mapper.ef.EfPoolRecordTaskMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.Date;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class EfPoolRecordTaskServiceTest {
+    private final EfPoolRecordTaskMapper tasks = mock(EfPoolRecordTaskMapper.class);
+    private final EfAccountBindingMapper bindings = mock(EfAccountBindingMapper.class);
+    private final EfCharacterPoolRecordService characters = mock(EfCharacterPoolRecordService.class);
+    private final EfWeaponPoolRecordService weapons = mock(EfWeaponPoolRecordService.class);
+    private final EfPoolRecordTaskService service =
+            new EfPoolRecordTaskService(tasks, bindings, characters, weapons, null);
+
+    private EfPlayerPoolRecordTask runTask(String roles) {
+        EfPlayerPoolRecordTask task = new EfPlayerPoolRecordTask();
+        task.setTaskId("task");
+        task.setOwnerUid(9L);
+        task.setToken("secret");
+        task.setCreateTime(new Date());
+        when(tasks.selectFirstByStartFlagFalseOrderByCreateTimeAsc()).thenReturn(task);
+        when(tasks.selectById("task")).thenReturn(task);
+        try (var http = mockStatic(HttpClientUtil.class)) {
+            http.when(() -> HttpClientUtil.postJson(anyString(), anyMap(), anyString()))
+                    .thenReturn("{\"data\":{\"token\":\"test\"}}");
+            http.when(() -> HttpClientUtil.get(anyString(), anyMap())).thenReturn("""
+                    {"data":{"list":[{"appCode":"endfield","bindingList":[{"uid":"hg","roles":%s}]}]}}
+                    """.formatted(roles));
+            service.loadingPoolRecord();
+        }
+        assertThat(task.getToken()).isNotEqualTo("secret");
+        return task;
+    }
+
+    @Test
+    void importsSelectedRoleWithServerAndNicknameAndChecksExactOwner() {
+        var task = runTask("""
+                [{"roleId":"other","serverId":2},{"roleId":"Role","isDefault":true,"serverId":1,
+                  "serverType":"official","serverName":"官服","nickName":" ","nickname":"玩家"}]
+                """);
+        assertThat(task.getCompleteFlag()).isTrue();
+        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "hg", "official", "官服", "玩家");
+        var binding = new EfAccountBinding();
+        binding.setHgUid("hg");
+        when(bindings.selectPoolBinding("Role", "1", 9L)).thenReturn(binding);
+        assertThat(service.checkTask("task", 9L).getUid()).isEqualTo("hg");
+        assertThatThrownBy(() -> service.checkTask("task", 10L)).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 80008);
+    }
+
+    @Test
+    void missingServerUsesRequestServerAndBlankMetadataIsOmitted() {
+        runTask("""
+                [{"roleId":"Role","nickName":"昵称","serverType":" ","serverName":"%s"}]
+                """.formatted("x".repeat(65)));
+        verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "hg", null, null, "昵称");
+    }
+
+    @Test
+    void unsupportedServerStopsBeforeAnyRecordOrBindingWriteAndEndsPolling() {
+        var task = runTask("""
+                [{"roleId":"Role","serverId":"2"}]
+                """);
+        assertThat(task.getCompleteFlag()).isFalse();
+        verifyNoInteractions(characters, weapons, bindings);
+        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 10001).hasMessageContaining("服务器 1");
+    }
+
+    @Test
+    void missingRoleIdFailsWithoutAuthorizingARead() {
+        runTask("""
+                [{"serverId":"1"}]
+                """);
+        verifyNoInteractions(characters, weapons, bindings);
+        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 40005);
+    }
+
+    @Test
+    void playerBindingAloneDoesNotAuthorizePoolReads() {
+        assertThatThrownBy(() -> service.getPoolRecordData(9L, "Role")).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 80008);
+        verifyNoInteractions(characters, weapons);
+    }
+}

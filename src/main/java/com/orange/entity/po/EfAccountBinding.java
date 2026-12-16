@@ -11,11 +11,10 @@ import java.time.LocalDateTime;
  *
  * <p>多对多关系：一个用户可绑定多个角色，一个角色也可被多个用户绑定；
  * 玩家数据与寻访记录按角色只存一份，本表记录授权归属，并冗余角色维度档案
- * （鹰角通行证 UID、玩家昵称、是否已导入寻访记录），以及客户端保存玩家数据时
- * 上报的服务器展示信息（类型、名称）。</p>
+ * （鹰角通行证 UID、玩家昵称、导入标记）和服务器展示信息（类型、名称）。</p>
  *
  * <p>保存玩家数据时，{@code serverType / serverName / nickName} 均为可选项，缺省时沿用旧值。
- * 寻访记录导入也会写入对应绑定行的 {@code nickName}。这些字段只用于列表展示。</p>
+ * 寻访导入也可更新这三个展示字段，缺失和空白值不会清空原有信息。</p>
  *
  * @author UserCenter
  */
@@ -32,10 +31,10 @@ public class EfAccountBinding {
     /** 服务器 ID */
     private String serverId;
 
-    /** 服务器类型（客户端上报，可选），未上报时为空串 */
+    /** 服务器类型，未知时为空串 */
     private String serverType;
 
-    /** 服务器名称（客户端上报，可选），未上报时为空串 */
+    /** 服务器名称，未知时为空串 */
     private String serverName;
 
     /** 绑定该角色的用户中心 UID */
