@@ -17,6 +17,12 @@ public final class UserSessionResolver {
     }
 
     public SessionInfo resolve(String token) {
+        SessionInfo session = resolveForOAuth(token);
+        return session != null && !session.isOauthTemporary() ? session : null;
+    }
+
+    /** 只有换票和授权确认接受受限会话。 */
+    public SessionInfo resolveForOAuth(String token) {
         if (token == null || token.isBlank()) {
             return null;
         }

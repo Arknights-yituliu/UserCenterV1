@@ -12,6 +12,13 @@ public class LoginTicketVO {
     /** 一次性登录票据 */
     private String ticket;
 
+    @JsonProperty("requires_consent")
+    private boolean requiresConsent;
+
+    public void setRequiresConsent(boolean requiresConsent) {
+        this.requiresConsent = requiresConsent;
+    }
+
     /** 票据有效期（秒），对外输出为 expires_in（与 OAuth 令牌响应风格统一） */
     @JsonProperty("expires_in")
     private long expiresIn;

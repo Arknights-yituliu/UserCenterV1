@@ -15,6 +15,17 @@ import jakarta.validation.constraints.Size;
  */
 public class RegisterRequest {
 
+    /** 仅用于 OAuth 换票和确认授权。旧会话和普通登录默认关闭。 */
+    private boolean oauthTemporary;
+
+    public boolean isOauthTemporary() {
+        return oauthTemporary;
+    }
+
+    public void setOauthTemporary(boolean oauthTemporary) {
+        this.oauthTemporary = oauthTemporary;
+    }
+
     /** 邮箱（必填，登录账号；需通过邮箱验证码验证） */
     @NotBlank(message = "邮箱不能为空")
     private String email;

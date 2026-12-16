@@ -1,5 +1,6 @@
 package com.orange.service;
 
+import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.entity.vo.oauth.ConsentInfoVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
 import com.orange.entity.vo.oauth.OAuthTokenVO;
@@ -41,7 +42,7 @@ public interface OAuthTokenService {
      * @param request HTTP 请求（须携带本系统会话 token：Authorization / TCL-Token（兼容 UC-Token））
      * @return 一次性登录票据
      */
-    LoginTicketVO createLoginTicket(HttpServletRequest request);
+    LoginTicketVO createLoginTicket(LoginTicketRequest authorization, HttpServletRequest request);
 
     /**
      * 生成授权确认单并返回确认页跳转地址：requireAuthConsent=1 的客户端授权时，

@@ -11,6 +11,17 @@ import jakarta.validation.constraints.NotBlank;
  */
 public class LoginRequest {
 
+    /** 仅用于 OAuth 换票和确认授权。旧会话和普通登录默认关闭。 */
+    private boolean oauthTemporary;
+
+    public boolean isOauthTemporary() {
+        return oauthTemporary;
+    }
+
+    public void setOauthTemporary(boolean oauthTemporary) {
+        this.oauthTemporary = oauthTemporary;
+    }
+
     /** 登录方式：password=密码 email=邮箱验证码 wechat=微信 qq=QQ */
     @NotBlank(message = "登录方式不能为空")
     private String accountType;

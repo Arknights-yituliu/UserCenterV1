@@ -4,6 +4,8 @@ import com.orange.common.config.CorsConfig;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.GlobalExceptionHandler;
+import com.orange.entity.dto.oauth.LoginTicketRequest;
+import com.orange.entity.vo.oauth.LoginTicketVO;
 import com.orange.entity.vo.oauth.OAuthTokenVO;
 import com.orange.service.OAuthClientOriginCache;
 import com.orange.service.OAuthTokenService;
@@ -65,6 +67,30 @@ class OAuthControllerMvcTest {
     @AfterEach
     void tearDown() {
         context.close();
+    }
+
+    @Test
+    void loginTicketReceivesAuthorizationParametersInJson() throws Exception {
+        MockMvc mvc = createMockMvc();
+        var expected = new LoginTicketRequest("code", "client-1", "https://spa.example.com/callback",
+                "user.read", "state-1", "challenge", "S256");
+        LoginTicketVO ticket = new LoginTicketVO();
+        ticket.setTicket("one-time");
+        when(oauthTokenService.createLoginTicket(eq(expected), any())).thenReturn(ticket);
+        mvc.perform(post("/oauth2/ticket").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"response_type":"code","client_id":"client-1","redirect_uri":"https://spa.example.com/callback",
+                         "scope":"user.read","state":"state-1","code_challenge":"challenge","code_challenge_method":"S256"}
+                        """))
+                .andExpect(jsonPath("$.data.ticket").value("one-time"));
+        verify(oauthTokenService).createLoginTicket(eq(expected), any());
+    }
+
+    @Test
+    void loginTicketRequiresAnAuthorizationTarget() throws Exception {
+        MockMvc mvc = createMockMvc();
+        mvc.perform(post("/oauth2/ticket").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()));
+        verifyNoInteractions(oauthTokenService);
     }
 
     @Test

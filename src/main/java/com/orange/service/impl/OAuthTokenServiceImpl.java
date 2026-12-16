@@ -10,6 +10,7 @@ import com.orange.common.util.LogUtil;
 import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.SignUtil;
+import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.OAuthGrant;
 import com.orange.entity.po.UserInfo;
@@ -92,8 +93,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     }
 
     @Override
-    public LoginTicketVO createLoginTicket(HttpServletRequest request) {
-        return authorization.createLoginTicket(request);
+    public LoginTicketVO createLoginTicket(LoginTicketRequest params, HttpServletRequest request) {
+        return authorization.createLoginTicket(params, request);
     }
 
     @Override

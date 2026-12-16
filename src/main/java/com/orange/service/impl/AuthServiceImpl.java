@@ -137,7 +137,7 @@ public class AuthServiceImpl implements AuthService {
         limits.register("register", ip, request.getEmail());
         // 校验 + 创建用户（含邮箱验证码校验、唯一性校验、密码加密）
         UserInfo user = createRegisteredUser(request, ip);
-        return buildLoginVO(user, createSession(user.getUid(), sessionClientId));
+        return buildLoginVO(user, createSession(user.getUid(), sessionClientId, request.isOauthTemporary()));
     }
 
     /**
@@ -216,7 +216,7 @@ public class AuthServiceImpl implements AuthService {
         user.setLastLoginTime(LocalDateTime.now());
         userMapper.updateById(user);
 
-        String token = createSession(user.getUid(), sessionClientId);
+        String token = createSession(user.getUid(), sessionClientId, request.isOauthTemporary());
         writeLoginLog(user.getUid(), sessionClientId, loginType, ip, ua, 1);
         return buildLoginVO(user, token);
     }
@@ -575,13 +575,19 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public String createSession(Long uid, String clientId) {
+        return createSession(uid, clientId, false);
+    }
+
+    private String createSession(Long uid, String clientId, boolean oauthTemporary) {
         String token = SignUtil.generateToken();
         SessionInfo session = new SessionInfo(uid, clientId == null ? "" : clientId.trim(), LocalDateTime.now());
+        session.setOauthTemporary(oauthTemporary);
+        long ttl = oauthTemporary ? TimeUnit.MINUTES.toSeconds(10) : userAccentProperties.getSessionTtlSeconds();
         try {
             stringRedisTemplate.opsForValue().set(
                     RedisKeyUtil.token(token),
                     objectMapper.writeValueAsString(session),
-                    userAccentProperties.getSessionTtlSeconds(), TimeUnit.SECONDS);
+                    ttl, TimeUnit.SECONDS);
             stringRedisTemplate.opsForSet().add(RedisKeyUtil.uidSession(uid), token);
         } catch (JsonProcessingException e) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "会话创建失败");

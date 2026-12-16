@@ -22,6 +22,8 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -292,7 +294,26 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void clientIdIsTrimmedBeforeBeingStoredInSession() throws Exception {
+    void oauthRegistrationAlsoIssuesOnlyATemporarySession() throws Exception {
+        when(redisTemplate.opsForSet()).thenReturn(setOperations);
+        when(valueOperations.increment(RedisKeyUtil.rate("register-ip", IP))).thenReturn(1L);
+        when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(1L);
+        RegisterRequest request = new RegisterRequest();
+        request.setEmail(ACCOUNT);
+        request.setUserName("test-user");
+        request.setPassword("test-password");
+        request.setVerificationCode("123456");
+        request.setOauthTemporary(true);
+        service.register(request, IP, "client-1");
+        ArgumentCaptor<String> sessionJson = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(anyString(), sessionJson.capture(), eq(600L), eq(TimeUnit.SECONDS));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                new ObjectMapper().readTree(sessionJson.getValue()).get("oauthTemporary").asBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void loginStoresTrimmedClientIdAndSessionLifetime(boolean temporary) throws Exception {
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
         UserInfo user = new UserInfo();
         user.setUid(9L);
@@ -303,13 +324,15 @@ class AuthServiceImplTest {
         request.setEmail(ACCOUNT);
         request.setVerificationCode("123456");
 
+        request.setOauthTemporary(temporary);
         service.login(request, IP, "test", "  client-1  ");
 
         ArgumentCaptor<String> sessionJson = ArgumentCaptor.forClass(String.class);
-        verify(valueOperations).set(anyString(), sessionJson.capture(), eq(7776000L), eq(TimeUnit.SECONDS));
+        verify(valueOperations).set(anyString(), sessionJson.capture(), eq(temporary ? 600L : 7776000L), eq(TimeUnit.SECONDS));
         SessionInfo session = new ObjectMapper().findAndRegisterModules()
                 .readValue(sessionJson.getValue(), SessionInfo.class);
         assertEquals("client-1", session.getClientId());
+        assertEquals(temporary, session.isOauthTemporary());
     }
 
     private LoginRequest passwordRequest() {

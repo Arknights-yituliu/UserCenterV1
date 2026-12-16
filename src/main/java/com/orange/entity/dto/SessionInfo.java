@@ -11,6 +11,17 @@ import java.time.LocalDateTime;
  */
 public class SessionInfo {
 
+    /** 仅用于 OAuth 换票和确认授权。旧会话和普通登录默认关闭。 */
+    private boolean oauthTemporary;
+
+    public boolean isOauthTemporary() {
+        return oauthTemporary;
+    }
+
+    public void setOauthTemporary(boolean oauthTemporary) {
+        this.oauthTemporary = oauthTemporary;
+    }
+
     /** 用户 uid */
     private Long uid;
 

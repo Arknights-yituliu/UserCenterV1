@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.config.OAuthProperties;
 import com.orange.common.context.UserContext;
+import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.OAuthUtil;
@@ -306,49 +307,103 @@ class OAuthTokenServiceImplTest {
                 """.formatted(REDIRECT_URI, requestedScope, OAuthUtil.pkceS256(VERIFIER));
     }
 
-    @Test
-    void loginTicketUsesExpiryFromProperties() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void temporarySessionEndsWhenAuthorizationFinishes(boolean consent) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer temporary");
+        String key = RedisKeyUtil.token("temporary");
+        when(valueOperations.get(key)).thenReturn("{\"uid\":9,\"oauthTemporary\":true}");
+        OAuthClient client = client("none", "authorization_code", null, 1);
+        client.setRequireAuthConsent(consent ? 1 : 0);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        assertTrue(authorize(ticketParams(), request).startsWith("https://auth.example.com/login?redirect="));
+        LoginTicketVO ticket = service.createLoginTicket(ticketParams(), request);
+        assertEquals(consent, objectMapper.valueToTree(ticket).get("requires_consent").asBoolean());
+        if (consent) {
+            verify(redisTemplate, never()).delete(key);
+            String record = consentRecord("user.read");
+            when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(record);
+            when(oauthTokenStore.consumeConsent("pending-1", record, 300L)).thenReturn(true);
+            assertTrue(service.confirmAuthorization("pending-1", false, null, request).contains("access_denied"));
+        }
+        verify(redisTemplate).delete(key);
+        verify(setOperations).remove(RedisKeyUtil.uidSession(9L), "temporary");
+    }
+
+    private LoginTicketRequest ticketParams() {
+        return new LoginTicketRequest("code", "client-1", REDIRECT_URI, "user.read", "state-1",
+                OAuthUtil.pkceS256(VERIFIER), "S256");
+    }
+
+    private String issueTicket() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer session-1");
         when(valueOperations.get(RedisKeyUtil.token("session-1"))).thenReturn("{\"uid\":9}");
-
-        LoginTicketVO ticket = service.createLoginTicket(request);
-
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        LoginTicketVO ticket = service.createLoginTicket(ticketParams(), request);
         assertEquals(300L, ticket.getExpiresIn());
-        verify(valueOperations).set(eq(RedisKeyUtil.oauthTicket(ticket.getTicket())),
-                anyString(), eq(300L), eq(java.util.concurrent.TimeUnit.SECONDS));
+        verify(redisTemplate, never()).delete(RedisKeyUtil.token("session-1"));
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        String key = RedisKeyUtil.oauthTicket(ticket.getTicket());
+        verify(valueOperations).set(eq(key), json.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        when(valueOperations.get(key)).thenReturn(json.getValue());
+        return ticket.getTicket();
+    }
+
+    private String authorize(LoginTicketRequest p, MockHttpServletRequest request) {
+        return service.buildAuthorizeRedirectUrl(p.responseType(), p.clientId(), p.redirectUri(), p.scope(),
+                p.state(), p.codeChallenge(), p.codeChallengeMethod(), request);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"tcl_ticket", "uc_ticket"})
-    void eitherTicketParameterConsumesNewNamespaceExactlyOnce(String parameter) {
+    void eitherTicketParameterConsumesBoundTicketOnce(String parameter) {
+        String ticket = issueTicket();
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addParameter(parameter, "incoming-ticket");
-        when(valueOperations.setIfAbsent("tcl:oauth:ticket:used:incoming-ticket", "1", 300L,
-                java.util.concurrent.TimeUnit.SECONDS)).thenReturn(true);
-        when(valueOperations.get("tcl:oauth:ticket:incoming-ticket")).thenReturn("{\"uid\":9}");
+        request.addParameter(parameter, ticket);
+        when(valueOperations.setIfAbsent(RedisKeyUtil.oauthTicketUsed(ticket), "1", 300L, TimeUnit.SECONDS))
+                .thenReturn(true, false);
+        assertTrue(authorize(ticketParams(), request).startsWith(REDIRECT_URI + "?code="));
+        BusinessException repeat = assertThrows(BusinessException.class, () -> authorize(ticketParams(), request));
+        assertEquals(ResultCode.OAUTH_TICKET_INVALID.getCode(), repeat.getCode());
+        verify(redisTemplate, times(1)).delete(RedisKeyUtil.oauthTicket(ticket));
+    }
 
-        LoginTicketVO issued = service.createLoginTicket(request);
-
-        verify(valueOperations, times(1)).setIfAbsent("tcl:oauth:ticket:used:incoming-ticket", "1", 300L,
-                java.util.concurrent.TimeUnit.SECONDS);
-        verify(redisTemplate, times(1)).delete("tcl:oauth:ticket:incoming-ticket");
-        verify(valueOperations).set(eq("tcl:oauth:ticket:" + issued.getTicket()),
-                eq("{\"uid\":9}"), eq(300L), eq(java.util.concurrent.TimeUnit.SECONDS));
-        verify(valueOperations, never()).get("uc:oauth:ticket:incoming-ticket");
+    @ParameterizedTest
+    @ValueSource(strings = {"client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"})
+    void ticketRequiresOriginalAuthorization(String field) throws Exception {
+        String ticket = issueTicket();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addParameter("tcl_ticket", ticket);
+        request.addHeader("Authorization", "Bearer session-1");
+        com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.valueToTree(ticketParams());
+        assertTrue(params.has(field));
+        params.put(field, "other");
+        if (field.equals("client_id") || field.equals("redirect_uri")) {
+            OAuthClient valid = client("none", "authorization_code", null, 1);
+            valid.setRedirectUris(REDIRECT_URI + ",other");
+            when(oauthClientMapper.selectById(params.get("client_id").asText())).thenReturn(valid);
+        }
+        LoginTicketRequest changed = objectMapper.treeToValue(params, LoginTicketRequest.class);
+        BusinessException error = assertThrows(BusinessException.class, () -> authorize(changed, request));
+        assertEquals(ResultCode.OAUTH_TICKET_INVALID.getCode(), error.getCode());
+        verify(redisTemplate, never()).delete(RedisKeyUtil.oauthTicket(ticket));
     }
 
     @Test
-    void missingNewTicketDoesNotFallBackToOldRedisNamespace() {
+    void ticketCannotIssueAnotherTicketOrUseUnboundRecords() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addParameter("tcl_ticket", "old-ticket");
-        when(valueOperations.setIfAbsent("tcl:oauth:ticket:used:old-ticket", "1", 300L,
-                java.util.concurrent.TimeUnit.SECONDS)).thenReturn(true);
-
-        BusinessException error = assertThrows(BusinessException.class, () -> service.createLoginTicket(request));
-
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.createLoginTicket(ticketParams(), request));
         assertEquals(ResultCode.NOT_LOGIN.getCode(), error.getCode());
-        verify(valueOperations).get("tcl:oauth:ticket:old-ticket");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        when(valueOperations.get("tcl:oauth:ticket:old-ticket")).thenReturn("{\"uid\":9}", null);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            BusinessException invalid = assertThrows(BusinessException.class, () -> authorize(ticketParams(), request));
+            assertEquals(ResultCode.OAUTH_TICKET_INVALID.getCode(), invalid.getCode());
+        }
         verify(valueOperations, never()).get("uc:oauth:ticket:old-ticket");
     }
 

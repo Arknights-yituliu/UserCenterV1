@@ -48,6 +48,21 @@ class UserAuthInterceptorTest {
     }
 
     @Test
+    void temporaryOAuthSessionCannotReadOrModifyUserData() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.get("tcl:token:temporary")).thenReturn("{\"uid\":9,\"oauthTemporary\":true}");
+        UserAuthInterceptor interceptor = new UserAuthInterceptor(redis, new ObjectMapper());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer temporary");
+        assertThrows(BusinessException.class,
+                () -> interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
+        assertNull(UserContext.getUid());
+    }
+
+    @Test
     void conflictingHeadersFailBeforeReadingRedis() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         UserAuthInterceptor interceptor = new UserAuthInterceptor(redis, new ObjectMapper());

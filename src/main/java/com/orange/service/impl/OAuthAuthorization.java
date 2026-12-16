@@ -7,7 +7,9 @@ import com.orange.common.exception.BusinessException;
 import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.RequestUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.SessionInfo;
+import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.entity.po.OAuthClient;
 import com.orange.entity.vo.oauth.ConsentInfoVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
@@ -46,49 +48,61 @@ final class OAuthAuthorization {
         this.oauthProperties = oauthProperties;
     }
 
-    private Long resolveLoginUid(HttpServletRequest request) {
-        // 1. 优先解析跨站登录票据（短时一次性，随 authorize 的 query/form 参数携带）
-        Long uid = resolveUidByTicket(RequestUtil.resolveLoginTicket(request));
-        if (uid != null) {
-            return uid;
-        }
+    private Long sessionUid(HttpServletRequest request) {
         SessionInfo session = sessions.resolve(RequestUtil.resolveToken(request));
         return session == null ? null : session.getUid();
     }
 
-    private Long resolveUidByTicket(String ticket) {
-        if (!StringUtils.hasText(ticket)) {
-            return null;
+    private String ticketBinding(LoginTicketRequest params) {
+        return SignUtil.sha256(records.encode(params));
+    }
+
+    private Long consumeTicket(String ticket, LoginTicketRequest params) {
+        Map<String, Object> record = records.get(RedisKeyUtil.oauthTicket(ticket));
+        if (record == null || !ticketBinding(params).equals(record.get("binding"))
+                || !(record.get("uid") instanceof Number uid)) {
+            throw new BusinessException(ResultCode.OAUTH_TICKET_INVALID);
         }
         // 一次性占用标记：只有第一个请求能拿到 true，后续重放直接拒绝
         Boolean first = redis.opsForValue().setIfAbsent(
                 RedisKeyUtil.oauthTicketUsed(ticket), "1", oauthProperties.getLoginTicketTtlSeconds(), TimeUnit.SECONDS);
         if (!Boolean.TRUE.equals(first)) {
-            return null;
-        }
-        Map<String, Object> record = records.get(RedisKeyUtil.oauthTicket(ticket));
-        if (record == null) {
-            return null;
+            throw new BusinessException(ResultCode.OAUTH_TICKET_INVALID);
         }
         // 消费后删除票据数据，配合 used 标记实现双保险
         redis.delete(RedisKeyUtil.oauthTicket(ticket));
-        Object uid = record.get("uid");
-        return (uid instanceof Number) ? ((Number) uid).longValue() : null;
+        return uid.longValue();
     }
 
-    LoginTicketVO createLoginTicket(HttpServletRequest request) {
-        Long uid = resolveLoginUid(request);
-        if (uid == null) {
+    LoginTicketVO createLoginTicket(LoginTicketRequest params, HttpServletRequest request) {
+        SessionInfo session = sessions.resolveForOAuth(RequestUtil.resolveToken(request));
+        if (session == null) {
             throw new BusinessException(ResultCode.NOT_LOGIN);
         }
+        Long uid = session.getUid();
+        if (!"code".equals(params.responseType())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "response_type 仅支持 code");
+        }
+        OAuthClient client = clients.requireAuthorizationCodeClient(params.clientId(), params.redirectUri());
+        clients.validatePkce(client, params.codeChallenge(), params.codeChallengeMethod());
         String ticket = OAuthUtil.generateToken();
-        Map<String, Object> record = new HashMap<>();
-        record.put("uid", uid);
+        Map<String, Object> record = Map.of("uid", uid, "binding", ticketBinding(params));
         records.put(RedisKeyUtil.oauthTicket(ticket), record, oauthProperties.getLoginTicketTtlSeconds());
         LoginTicketVO vo = new LoginTicketVO();
         vo.setTicket(ticket);
         vo.setExpiresIn(oauthProperties.getLoginTicketTtlSeconds());
+        boolean requiresConsent = Integer.valueOf(1).equals(client.getRequireAuthConsent());
+        vo.setRequiresConsent(requiresConsent);
+        if (!requiresConsent && session.isOauthTemporary()) {
+            endTemporarySession(request, uid);
+        }
         return vo;
+    }
+
+    private void endTemporarySession(HttpServletRequest request, Long uid) {
+        String token = RequestUtil.resolveToken(request);
+        redis.delete(RedisKeyUtil.token(token));
+        redis.opsForSet().remove(RedisKeyUtil.uidSession(uid), token);
     }
 
     String buildAuthorizeRedirectUrl(String responseType, String clientId, String redirectUri, String scope,
@@ -100,8 +114,12 @@ final class OAuthAuthorization {
         }
         // 2. 在跳转登录页前先验证客户端及授权能力，避免无效/未授权客户端也能进入登录流程。
         OAuthClient client = clients.requireAuthorizationCodeClient(clientId, redirectUri);
-        // 3. 解析当前登录用户（复用本系统会话 token，未登录走登录页）
-        Long uid = resolveLoginUid(request);
+        // 仅 authorize 消费跨站票据。携带无效票据时不回退到其他会话。
+        String ticket = RequestUtil.resolveLoginTicket(request);
+        Long uid = StringUtils.hasText(ticket)
+                ? consumeTicket(ticket, new LoginTicketRequest(responseType, clientId, redirectUri, scope,
+                    state, codeChallenge, codeChallengeMethod))
+                : sessionUid(request);
         if (uid == null) {
             return loginRedirect(request);
         }
@@ -191,7 +209,7 @@ final class OAuthAuthorization {
         return consentPageUrl + (consentPageUrl.contains("?") ? "&" : "?") + "pending_id=" + pendingId;
     }
 
-    private record PendingConsent(String raw, Map<String, Object> record, Long uid) {}
+    private record PendingConsent(String raw, Map<String, Object> record, Long uid, boolean temporary) {}
 
     private PendingConsent loadConsent(String pendingId, HttpServletRequest request) {
         String rawRecord = redis.opsForValue().get(RedisKeyUtil.oauthConsent(pendingId));
@@ -199,11 +217,11 @@ final class OAuthAuthorization {
             throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
         }
         Map<String, Object> record = records.decode(rawRecord);
-        Long uid = resolveLoginUid(request);
-        if (uid == null || !uid.equals(((Number) record.get("uid")).longValue())) {
+        SessionInfo session = sessions.resolveForOAuth(RequestUtil.resolveToken(request));
+        if (session == null || !session.getUid().equals(((Number) record.get("uid")).longValue())) {
             throw new BusinessException(ResultCode.NOT_LOGIN, "请以发起授权的账号确认");
         }
-        return new PendingConsent(rawRecord, record, uid);
+        return new PendingConsent(rawRecord, record, session.getUid(), session.isOauthTemporary());
     }
 
     ConsentInfoVO getConsentInfo(String pendingId, HttpServletRequest request) {
@@ -238,6 +256,9 @@ final class OAuthAuthorization {
         // 校验失败允许重试；只有原子消费成功的请求能修改授权或取得授权码。
         if (!oauthTokenStore.consumeConsent(pendingId, pending.raw(), oauthProperties.getConsentTtlSeconds())) {
             throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
+        }
+        if (pending.temporary()) {
+            endTemporarySession(request, uid);
         }
         String state = (String) record.get("state");
         if (grant == null) {

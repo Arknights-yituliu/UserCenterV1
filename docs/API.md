@@ -149,7 +149,7 @@
 |---|---|---|---|---|
 | `/oauth2/authorize` | GET | 是 | 用户会话或 tcl_ticket | 授权码签发：第三方网站引导浏览器跳转至此，校验登录会话或跨站登录票据后 302 跳回回调地址，支持 PKCE。 |
 | `/oauth2/authorize` | POST | 是 | 用户会话或 tcl_ticket | 授权码签发 POST 变体：跨站登录页可用表单 POST 携带 tcl_ticket，避免票据出现在 URL/日志中，参数与 GET 一致。 |
-| `/oauth2/ticket` | POST | 是 | 用户会话 | 签发跨站登录票据：携带本系统会话 token 调用，换取短时一次性凭证，供 authorize 跳转时使用（替代跨站 Cookie）。 |
+| `/oauth2/ticket` | POST | 是 | 用户会话 | 登录页提交 JSON，必填 `response_type=code`、`client_id`、`redirect_uri`，按原请求传入 `scope`、`state`、`code_challenge`、`code_challenge_method`。校验已登记回调和 PKCE 后签发短时票据，仅供同一组参数的 `/oauth2/authorize` 使用一次。 |
 | `/oauth2/consent/info` | GET | 是 | 用户会话 | 返回客户端名称、初始勾选权限、系统可选权限及回调地址。初始勾选优先沿用用户自定义授权，首次使用应用登记范围。 |
 | `/oauth2/consent` | POST | 是 | 用户会话 | 同意后按最终勾选签发授权码。省略 `scopes` 时沿用初始勾选。拒绝后回跳 `error=access_denied`。权限选择校验失败时可改选重试。确认单失效返回 `90011`。 |
 | `/oauth2/token` | POST | 是 | client_id+client_secret / 授权码 / refresh_token / PKCE | OAuth 令牌交换与刷新：支持 authorization_code 和 refresh_token 两种 grant_type，机密客户端需校验 secret。 |

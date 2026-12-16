@@ -8,6 +8,7 @@ import com.orange.common.util.LogUtil;
 import com.orange.common.util.RequestUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.oauth.DeleteAccountRequest;
+import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.entity.dto.oauth.SendAccountDeletionCodeRequest;
 import com.orange.entity.vo.oauth.ConsentInfoVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
@@ -137,8 +138,9 @@ public class OAuthController {
      */
     @Operation(summary = "签发跨站登录票据")
     @PostMapping("/ticket")
-    public Result<LoginTicketVO> ticket(HttpServletRequest request) {
-        LoginTicketVO vo = oauthTokenService.createLoginTicket(request);
+    public Result<LoginTicketVO> ticket(@Valid @RequestBody LoginTicketRequest authorization,
+                                        HttpServletRequest request) {
+        LoginTicketVO vo = oauthTokenService.createLoginTicket(authorization, request);
         LogUtil.debug(OAuthController.class, "[OAuth] 签发跨站登录票据成功: expiresIn={}s", vo.getExpiresIn());
         return Result.success(vo);
     }
