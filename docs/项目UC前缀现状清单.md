@@ -84,7 +84,7 @@
 
 | 名称 | 原文截取 | 文件位置 |
 | --- | --- | --- |
-| `tcl:code:{email}` | `private static final String PREFIX_CODE = "tcl:code:";` | [RedisKeyUtil.java:16](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L16) |
+| `tcl:code:{usage}:{email}` | `private static final String PREFIX_CODE = "tcl:code:";` | [RedisKeyUtil.java:16](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L16) |
 | `tcl:login:fail:{account}` | `private static final String PREFIX_LOGIN_FAIL = "tcl:login:fail:";` | [RedisKeyUtil.java:19](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L19) |
 | `tcl:lock:{account}` | `private static final String PREFIX_LOGIN_LOCK = "tcl:lock:";` | [RedisKeyUtil.java:22](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L22) |
 | `tcl:rate:{biz}:{target}` | `private static final String PREFIX_RATE = "tcl:rate:";` | [RedisKeyUtil.java:25](../src/main/java/com/orange/common/util/RedisKeyUtil.java#L25) |

@@ -169,7 +169,7 @@ public class AuthServiceImpl implements AuthService {
         user.setRegisterTime(LocalDateTime.now());
 
         // 邮箱必须先通过验证码验证：确保邮箱真实可用且属于注册者本人
-        emailCodeService.verifyCode(email, request.getVerificationCode());
+        emailCodeService.verifyCode(email, "register", request.getVerificationCode());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
 
         // 邮箱唯一性校验
@@ -247,7 +247,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public void resetPassword(ResetPasswordRequest request) {
         UserInfo user = requireResetAccount(request.getAccount());
-        emailCodeService.verifyCode(user.getEmail(), request.getCode());
+        emailCodeService.verifyCode(user.getEmail(), "reset", request.getCode());
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userMapper.updateById(user);
         // 安全考虑：重置密码后踢出该用户全部会话，需重新登录
@@ -639,7 +639,7 @@ public class AuthServiceImpl implements AuthService {
         if (email == null || email.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "邮箱不能为空");
         }
-        emailCodeService.verifyCode(email, code);
+        emailCodeService.verifyCode(email, "login", code);
 
         UserInfo user = userMapper.selectOne(Wrappers.<UserInfo>lambdaQuery().eq(UserInfo::getEmail, email));
         if (user == null) {

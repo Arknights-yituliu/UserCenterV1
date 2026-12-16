@@ -138,7 +138,7 @@ class AuthServiceImplTest {
     void fifthEmailCodeFailureUsesTheSameThreeMinuteAccountLock() {
         when(valueOperations.increment(RedisKeyUtil.rate("login-ip", IP))).thenReturn(1L);
         when(valueOperations.increment(RedisKeyUtil.loginFail(ACCOUNT))).thenReturn(5L);
-        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(ACCOUNT, "wrong");
+        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(ACCOUNT, "login", "wrong");
         LoginRequest request = new LoginRequest();
         request.setAccountType("email");
         request.setEmail(ACCOUNT);
@@ -180,7 +180,7 @@ class AuthServiceImplTest {
 
         assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
         org.mockito.InOrder checks = org.mockito.Mockito.inOrder(emailCodeService, userInfoMapper);
-        checks.verify(emailCodeService).verifyCode(ACCOUNT, "123456");
+        checks.verify(emailCodeService).verifyCode(ACCOUNT, "login", "123456");
         checks.verify(userInfoMapper).selectOne(any());
         verify(userInfoMapper, never()).insert(any(UserInfo.class));
         verify(userInfoMapper, never()).updateById(any(UserInfo.class));
@@ -239,7 +239,7 @@ class AuthServiceImplTest {
     void thirtiethRegistrationAttemptStillChecksEmailCode() {
         when(valueOperations.increment(RedisKeyUtil.rate("register-ip", IP))).thenReturn(30L);
         when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(1L);
-        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(ACCOUNT, "wrong");
+        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(ACCOUNT, "register", "wrong");
         RegisterRequest request = new RegisterRequest();
         request.setEmail(ACCOUNT);
         request.setVerificationCode("wrong");

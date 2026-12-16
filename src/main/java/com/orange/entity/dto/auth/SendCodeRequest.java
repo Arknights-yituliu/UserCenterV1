@@ -16,9 +16,9 @@ public class SendCodeRequest {
     @Email(message = "邮箱格式不正确")
     private String email;
 
-    /** 验证码用途：register=注册 login=登录 reset=重置密码（白名单校验，其余值一律拒绝） */
+    /** 验证码用途：注册、登录、重置密码、邮箱管理。 */
     @NotBlank(message = "验证码用途不能为空")
-    @Pattern(regexp = "^(register|login|reset)$", message = "不支持的验证码用途")
+    @Pattern(regexp = "^(register|login|reset|email)$", message = "不支持的验证码用途")
     private String usage;
 
     public String getEmail() {

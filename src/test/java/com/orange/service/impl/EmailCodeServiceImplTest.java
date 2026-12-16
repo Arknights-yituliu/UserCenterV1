@@ -66,8 +66,26 @@ class EmailCodeServiceImplTest {
         verify(redisTemplate).expire(RedisKeyUtil.rate("send-code", IP), 60L, TimeUnit.SECONDS);
         verify(redisTemplate).expire(RedisKeyUtil.rate("send-code-hour", IP), 3600L, TimeUnit.SECONDS);
         verify(redisTemplate).expire(RedisKeyUtil.rate("send-code-email", "user@example.com"), 60L, TimeUnit.SECONDS);
-        verify(valueOperations).set(eq(RedisKeyUtil.code("user@example.com")), anyString(),
+        verify(valueOperations).set(eq(RedisKeyUtil.code("user@example.com", "login")), anyString(),
                 eq(300L), eq(TimeUnit.SECONDS));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"login", "register", "reset", "email"})
+    @SuppressWarnings("unchecked")
+    void codesUseTheSamePurposeForIssueAndAtomicConsumption(String usage) {
+        String email = "player@example.com";
+        String key = "tcl:code:" + usage + ":" + email;
+        service.sendCode(email, usage, IP);
+        ArgumentCaptor<String> stored = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(key), stored.capture(), eq(300L), eq(TimeUnit.SECONDS));
+        assertTrue(stored.getValue().matches("0:[0-9]{6}"));
+        String code = stored.getValue().substring(2);
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of(key)), eq(code), eq("5"))).thenReturn(1L, 0L);
+        service.verifyCode(email, usage, code);
+        BusinessException reused = assertThrows(BusinessException.class, () -> service.verifyCode(email, usage, code));
+        assertEquals(ResultCode.CODE_EXPIRED.getCode(), reused.getCode());
+        verify(valueOperations, never()).get(anyString());
     }
 
     @Test
@@ -135,7 +153,7 @@ class EmailCodeServiceImplTest {
         String code = stored.getValue().substring(stored.getValue().length() - 6);
         verify(mailService).sendText(eq("user@example.com"), eq("【TCL】账户注销验证码"),
                 org.mockito.ArgumentMatchers.contains("注销验证码为 " + code), any());
-        verify(valueOperations, never()).set(eq(RedisKeyUtil.code("user@example.com")), anyString(), any(Long.class), any());
+        verify(valueOperations, never()).set(eq(RedisKeyUtil.code("user@example.com", "email")), anyString(), any(Long.class), any());
     }
 
     @Test

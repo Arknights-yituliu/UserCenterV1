@@ -25,7 +25,7 @@ public interface EmailCodeService {
      * @param email 邮箱
      * @param code  验证码
      */
-    void verifyCode(String email, String code);
+    void verifyCode(String email, String usage, String code);
 
     /** 发送注销专用验证码，绑定用户、当前邮箱和来源客户端，与普通验证码隔离。 */
     void sendAccountDeletionCode(Long uid, String email, String clientId, String ip);

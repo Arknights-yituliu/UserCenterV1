@@ -109,8 +109,8 @@ public final class RedisKeyUtil {
      * @param email 邮箱
      * @return Redis key
      */
-    public static String code(String email) {
-        return PREFIX_CODE + email;
+    public static String code(String email, String usage) {
+        return PREFIX_CODE + usage + ":" + email;
     }
 
     /** 注销专用验证码，不与按邮箱保存的登录、注册等验证码共用。 */

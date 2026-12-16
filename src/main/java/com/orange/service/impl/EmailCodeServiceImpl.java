@@ -39,14 +39,14 @@ public class EmailCodeServiceImpl implements EmailCodeService {
     /** 注册用途标识：仅此用途需要在发信前校验邮箱未被占用 */
     private static final String USAGE_REGISTER = "register";
 
-    private static final long DELETION_CODE_FAIL_LIMIT = 5;
+    private static final long CODE_FAIL_LIMIT = 5;
 
     /** 单 key 同时保存错误次数和验证码绑定值，校验、计数、消费都在 Redis 内原子完成。 */
-    private static final DefaultRedisScript<Long> VERIFY_DELETION_CODE = new DefaultRedisScript<>();
+    private static final DefaultRedisScript<Long> VERIFY_CODE = new DefaultRedisScript<>();
 
     static {
-        VERIFY_DELETION_CODE.setLocation(new ClassPathResource("scripts/account-deletion-code-verify.lua"));
-        VERIFY_DELETION_CODE.setResultType(Long.class);
+        VERIFY_CODE.setLocation(new ClassPathResource("scripts/account-deletion-code-verify.lua"));
+        VERIFY_CODE.setResultType(Long.class);
     }
 
     private final StringRedisTemplate stringRedisTemplate;
@@ -105,7 +105,7 @@ public class EmailCodeServiceImpl implements EmailCodeService {
         enforceEmailSendInterval(email);
 
         String code = generateCode();
-        stringRedisTemplate.opsForValue().set(RedisKeyUtil.code(email), code, codeTtlSeconds, TimeUnit.SECONDS);
+        stringRedisTemplate.opsForValue().set(RedisKeyUtil.code(email, usage), "0:" + code, codeTtlSeconds, TimeUnit.SECONDS);
         Long templateId = switch (usage) {
             case USAGE_REGISTER -> registerTemplateId;
             case "login" -> loginTemplateId;
@@ -162,9 +162,11 @@ public class EmailCodeServiceImpl implements EmailCodeService {
         if (code == null || !code.matches("[0-9]{6}")) {
             throw new BusinessException(ResultCode.CODE_ERROR);
         }
-        Long result = stringRedisTemplate.execute(VERIFY_DELETION_CODE,
-                List.of(RedisKeyUtil.accountDeletionCode(uid)),
-                deletionCodeValue(email, clientId, code), String.valueOf(DELETION_CODE_FAIL_LIMIT));
+        verifyAndConsume(RedisKeyUtil.accountDeletionCode(uid), deletionCodeValue(email, clientId, code));
+    }
+
+    private void verifyAndConsume(String key, String expected) {
+        Long result = stringRedisTemplate.execute(VERIFY_CODE, List.of(key), expected, String.valueOf(CODE_FAIL_LIMIT));
         if (result == null) {
             throw new BusinessException(ResultCode.RATE_LIMITER_UNAVAILABLE);
         }
@@ -193,16 +195,11 @@ public class EmailCodeServiceImpl implements EmailCodeService {
      * @param code  验证码
      */
     @Override
-    public void verifyCode(String email, String code) {
-        String key = RedisKeyUtil.code(email);
-        String stored = stringRedisTemplate.opsForValue().get(key);
-        if (stored == null) {
-            throw new BusinessException(ResultCode.CODE_EXPIRED);
-        }
-        if (!stored.equals(code)) {
+    public void verifyCode(String email, String usage, String code) {
+        if (code == null || !code.matches("[0-9]{6}")) {
             throw new BusinessException(ResultCode.CODE_ERROR);
         }
-        stringRedisTemplate.delete(key);
+        verifyAndConsume(RedisKeyUtil.code(email, usage), code);
     }
 
     /**

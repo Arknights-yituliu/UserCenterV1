@@ -226,7 +226,7 @@ class OAuthLegacyLoginSecurityTest {
                 .thenReturn("{\"clientId\":\"client-1\"}");
         when(oauthClientMapper.selectById("client-1")).thenReturn(encryptedClient(true));
         when(valueOperations.increment(RedisKeyUtil.loginFail(account))).thenReturn(5L);
-        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(account, "wrong");
+        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(account, "login", "wrong");
 
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.directLogin("channel", "email", account, null, "wrong", ip));
@@ -301,7 +301,7 @@ class OAuthLegacyLoginSecurityTest {
                 () -> service.directLogin("channel", "email", account, null, "123456", "127.0.0.1"));
 
         assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
-        verify(emailCodeService).verifyCode(account, "123456");
+        verify(emailCodeService).verifyCode(account, "login", "123456");
         verify(userInfoMapper, never()).insert(any(UserInfo.class));
         verify(redisTemplate, never()).delete(RedisKeyUtil.directChannel("channel"));
         verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));

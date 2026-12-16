@@ -135,7 +135,7 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ResultCode.ILLEGAL_OPERATION, "该账号已绑定邮箱，如需更换请使用换绑功能");
         }
         checkEmailAvailable(request.getEmail());
-        emailCodeService.verifyCode(request.getEmail(), request.getCode());
+        emailCodeService.verifyCode(request.getEmail(), "email", request.getCode());
         user.setEmail(request.getEmail());
         userMapper.updateById(user);
     }
@@ -156,7 +156,7 @@ public class UserServiceImpl implements UserService {
         if (currentEmail == null || currentEmail.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "该账号未绑定邮箱，请先绑定邮箱");
         }
-        emailCodeService.sendCode(currentEmail, "change_email", ip);
+        emailCodeService.sendCode(currentEmail, "email", ip);
     }
 
     /**
@@ -177,9 +177,9 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ResultCode.PARAM_ERROR, "新邮箱与当前邮箱相同");
         }
         // 先验证旧邮箱所有权，再校验新邮箱未被占用，最后验证新邮箱所有权
-        emailCodeService.verifyCode(currentEmail, request.getOldCode());
+        emailCodeService.verifyCode(currentEmail, "email", request.getOldCode());
         checkEmailAvailable(request.getNewEmail());
-        emailCodeService.verifyCode(request.getNewEmail(), request.getNewCode());
+        emailCodeService.verifyCode(request.getNewEmail(), "email", request.getNewCode());
         user.setEmail(request.getNewEmail());
         userMapper.updateById(user);
     }
