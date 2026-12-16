@@ -1,17 +1,28 @@
-如果遇到需要修改.yml后缀的配置文件时，仅可读取我的application-test.yml，不要读取src/main/resources下其他的yml
+# 项目开发规范
 
-git提交格式要求:
-类型:功能描述，例如：feat:origin自动配置
+## 配置安全
 
-数据库字符集与排序规则约定:
-- 字符集统一使用 utf8mb4
-- 排序规则默认 utf8mb4_general_ci，用于普通业务表（用户、日志、OAuth、配置等）
-- 以下场景必须使用 utf8mb4_bin：
-  1. 游戏账号/角色 UID 相关表（ak_*、ef_*），避免大小写或重音不敏感导致不同账号被误合并
-  2. 存放哈希摘要、令牌摘要等需精确比较的列（如 SHA-256 的 CHAR(64) 列），即使所在表为 general_ci，列级也要显式指定 COLLATE utf8mb4_bin
-- 每张表必须显式声明 DEFAULT CHARSET 与 COLLATE，不依赖服务端默认继承
-- 库级需显式对齐排序规则（CREATE DATABASE 与 ALTER DATABASE 两者都要写），避免已有库沿用历史排序规则导致字符串比较报 1267 非法混用
+- 读取 YML 配置前须先征得用户确认，且仅允许读取 `application-test.yml`。
 
-如果没有明确说明需要迁移，不需要出迁移脚本和sql
+## Git 提交
 
-之后新增的业务简称统一使用 TCL / tcl；14 个短期 Redis 前缀和 9 个会话/令牌关联 Redis 前缀均使用 tcl:（含 refresh:next）；现有 tlc 命名及浏览器存储键保持不变。
+- 提交信息使用 `类型:功能描述` 格式，例如 `feat:origin自动配置`。
+
+## 命名规范
+
+- 新增业务简称统一使用 `TCL` / `tcl`，新增 Redis 键使用 `tcl:` 前缀。
+- 未经确认，不修改已有的 `tlc` 命名及浏览器存储键。
+
+## 数据库规范
+
+- 统一使用 `utf8mb4`，默认排序规则为 `utf8mb4_general_ci`。
+- 游戏账号及角色相关表（`ak_*`、`ef_*`）使用 `utf8mb4_bin`。
+- 哈希、令牌摘要等需精确比较的列显式指定 `COLLATE utf8mb4_bin`。
+- 每张表显式声明 `DEFAULT CHARSET` 和 `COLLATE`。建库脚本同时使用 `CREATE DATABASE` 和 `ALTER DATABASE` 对齐新旧库的字符集与排序规则。
+- 未明确要求数据迁移时，不生成迁移脚本或独立 SQL。
+
+## 改动记录
+
+- 每次完成改动后，按本地日期追加到项目根目录的 `.memory/YYYY-MM-DD.md`。目录或文件不存在时创建，已有记录不得覆盖。
+- 简要记录改动原因、主要内容、影响范围、验证结果及待办事项。
+- 写入前必须脱敏，禁止记录凭证、密钥、真实用户信息及其他敏感数据。
