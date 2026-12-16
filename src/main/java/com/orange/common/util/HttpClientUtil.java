@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * <p>基于 JDK 17 内置的 {@link HttpClient}，不额外引入依赖。约定：</p>
  * <ul>
- *   <li>请求成功（无论状态码）返回响应体原文，由调用方解析业务状态字段；</li>
+ *   <li>默认返回响应体原文，由调用方解析业务状态字段；GET 可指定只接受 2xx；</li>
  *   <li>网络异常或超时返回 null，并记录日志；</li>
  *   <li>非 2xx 响应只记录状态码与地址，不打印响应体，避免上游回显的凭证进入日志。</li>
  * </ul>
@@ -53,7 +53,7 @@ public final class HttpClientUtil {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
         applyHeaders(builder, headers);
-        return execute(builder.build());
+        return execute(builder.build(), false);
     }
 
     /**
@@ -83,7 +83,7 @@ public final class HttpClientUtil {
                 .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
         applyHeaders(builder, headers);
-        return execute(builder.build());
+        return execute(builder.build(), false);
     }
 
     /**
@@ -94,12 +94,17 @@ public final class HttpClientUtil {
      * @return 响应体原文；网络异常时返回 null
      */
     public static String get(String url, Map<String, String> headers) {
+        return get(url, headers, false);
+    }
+
+    /** requireSuccess 为 true 时，非 2xx 响应与网络异常均返回 null。 */
+    public static String get(String url, Map<String, String> headers, boolean requireSuccess) {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(REQUEST_TIMEOUT)
                 .GET();
         applyHeaders(builder, headers);
-        return execute(builder.build());
+        return execute(builder.build(), requireSuccess);
     }
 
     /**
@@ -121,20 +126,24 @@ public final class HttpClientUtil {
      * @param request 请求
      * @return 响应体原文；网络异常或线程中断时返回 null
      */
-    private static String execute(HttpRequest request) {
+    private static String execute(HttpRequest request, boolean requireSuccess) {
+        String endpoint = request.uri().getHost() + request.uri().getPath();
         try {
             HttpResponse<String> response = HTTP_CLIENT.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             int status = response.statusCode();
             if (status < 200 || status >= 300) {
-                LogUtil.warn(HttpClientUtil.class, "第三方请求返回非 2xx，url={}，status={}", request.uri(), status);
+                LogUtil.warn(HttpClientUtil.class, "第三方请求返回非 2xx，url={}，status={}", endpoint, status);
+                if (requireSuccess) {
+                    return null;
+                }
             }
             return response.body();
         } catch (IOException e) {
-            LogUtil.error(HttpClientUtil.class, "第三方请求失败，url=" + request.uri(), e);
+            LogUtil.error(HttpClientUtil.class, "第三方请求失败，url=" + endpoint, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LogUtil.error(HttpClientUtil.class, "第三方请求被中断，url=" + request.uri(), e);
+            LogUtil.error(HttpClientUtil.class, "第三方请求被中断，url=" + endpoint, e);
         }
         return null;
     }

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 干员寻访记录导入服务
@@ -55,6 +56,7 @@ public class EfCharacterPoolRecordService {
     private final EfCharacterPoolRecordMapper characterPoolRecordMapper;
     private final TaskExecutor taskExecutor;
     private final ObjectMapper objectMapper;
+    private final EfPoolRecordBatchWriter batchWriter;
     private final IdGenerator idGenerator = IdGenerator.getInstance();
 
     /**
@@ -63,13 +65,16 @@ public class EfCharacterPoolRecordService {
      * @param characterPoolRecordMapper 干员寻访记录 Mapper
      * @param taskExecutor              后台任务执行器，用于并发请求不同卡池分页
      * @param objectMapper              JSON 序列化器
+     * @param batchWriter               寻访记录事务写入服务
      */
     public EfCharacterPoolRecordService(EfCharacterPoolRecordMapper characterPoolRecordMapper,
                                         TaskExecutor taskExecutor,
-                                        ObjectMapper objectMapper) {
+                                        ObjectMapper objectMapper,
+                                        EfPoolRecordBatchWriter batchWriter) {
         this.characterPoolRecordMapper = characterPoolRecordMapper;
         this.taskExecutor = taskExecutor;
         this.objectMapper = objectMapper;
+        this.batchWriter = batchWriter;
     }
 
     /**
@@ -87,29 +92,25 @@ public class EfCharacterPoolRecordService {
         CharacterRecords records = new CharacterRecords(roleId);
         LogUtil.info(EfCharacterPoolRecordService.class, "roleId：{} 开始处理干员寻访记录导入任务", roleId);
 
-        try {
-            var pages = new EfPoolRecordImport<EfCharacterPoolRecordResponseDTO>(taskExecutor);
-            List<String> poolTypes = activePoolTypes(roleId);
-            for (String poolType : poolTypes) {
-                EfCharacterPoolRecordResponseDTO firstPage = requestCharacterPoolRecordApi(u8Token, poolType, null);
-                if (!isUsable(firstPage)) {
-                    LogUtil.info(EfCharacterPoolRecordService.class,
-                            "roleId：{} 卡池类型 {} 暂无寻访记录，跳过", roleId, poolType);
-                    continue;
-                }
-
-                List<EfCharacterPoolRecordDTO> firstPageList = firstPage.getData().getList();
-                records.append(firstPage);
-                String lastSeqId = firstPageList.get(firstPageList.size() - 1).getSeqId();
-                Integer existing = characterPoolRecordMapper.getMaxSeqIdNumberByPoolType(roleId, poolType);
-                pages.submit(lastSeqId, existing, seqId -> requestCharacterPoolRecordApi(u8Token, poolType, seqId));
+        var pages = new EfPoolRecordImport<EfCharacterPoolRecordResponseDTO>(taskExecutor);
+        List<String> poolTypes = activePoolTypes(roleId);
+        for (String poolType : poolTypes) {
+            EfCharacterPoolRecordResponseDTO firstPage = requestCharacterPoolRecordApi(u8Token, poolType, null);
+            if (firstPage.getData().getList().isEmpty()) {
+                LogUtil.info(EfCharacterPoolRecordService.class,
+                        "roleId：{} 卡池类型 {} 暂无寻访记录，跳过", roleId, poolType);
+                continue;
             }
-            pages.forEachPage(records::append);
-        } catch (Exception e) {
-            LogUtil.error(EfCharacterPoolRecordService.class, "roleId：" + roleId + " 干员寻访记录导入失败", e);
-        }
 
-        int affected = EfPoolRecordImport.writeBatches(records.rows, "干员", characterPoolRecordMapper::batchUpsert);
+            List<EfCharacterPoolRecordDTO> firstPageList = firstPage.getData().getList();
+            records.append(firstPage);
+            String lastSeqId = firstPageList.get(firstPageList.size() - 1).getSeqId();
+            Integer existing = characterPoolRecordMapper.getMaxSeqIdNumberByPoolType(roleId, poolType);
+            pages.submit(lastSeqId, existing, seqId -> requestCharacterPoolRecordApi(u8Token, poolType, seqId));
+        }
+        pages.forEachPage(records::append);
+
+        int affected = batchWriter.writeBatches(records.rows, "干员", characterPoolRecordMapper::batchUpsert);
         LogUtil.info(EfCharacterPoolRecordService.class,
                 "roleId：{} 干员寻访记录导入结束，待写入 {} 条，影响 {} 行，赠礼 {} 条，跳过 {} 条，耗时 {} ms",
                 roleId, records.rows.size(), affected, records.gifts, records.skipped, System.currentTimeMillis() - startTime);
@@ -140,9 +141,6 @@ public class EfCharacterPoolRecordService {
         }
 
         void append(EfCharacterPoolRecordResponseDTO page) {
-            if (!isUsable(page)) {
-                return;
-            }
             for (EfCharacterPoolRecordDTO dto : page.getData().getList()) {
                 if (EfPoolRecordUtil.isUnusableRecord(dto)) {
                     skipped++;
@@ -175,29 +173,13 @@ public class EfCharacterPoolRecordService {
      * @param u8Token  用于鉴权的 u8Token
      * @param poolType 卡池类型
      * @param seqId    分页序列 ID，为 null 时取最新一页
-     * @return 接口响应，未取得有效响应时返回 null
+     * @return 已校验的寻访记录响应，列表可以为空
      */
     private EfCharacterPoolRecordResponseDTO requestCharacterPoolRecordApi(String u8Token, String poolType, String seqId) {
         EfCharacterPoolRecordResponseDTO page = EfPoolRecordImport.request(CHARACTER_RECORD_API, u8Token,
                 poolType, seqId, objectMapper, EfCharacterPoolRecordResponseDTO.class);
-        if (page != null) {
-            page.setPoolType(poolType);
-        }
+        page.setPoolType(poolType);
         return page;
-    }
-
-    /**
-     * 判断响应是否包含可用的寻访记录
-     *
-     * @param response 接口响应
-     * @return true=成功且有记录
-     */
-    private boolean isUsable(EfCharacterPoolRecordResponseDTO response) {
-        return response != null
-                && response.getCode() != null && response.getCode() == 0
-                && response.getData() != null
-                && response.getData().getList() != null
-                && !response.getData().getList().isEmpty();
     }
 
     /**
@@ -231,10 +213,10 @@ public class EfCharacterPoolRecordService {
                 dto.getPoolId(),
                 dto.getPoolName(),
                 EfPoolRecordUtil.resolveCharId(dto),
-                EfPoolRecordUtil.resolveCharName(dto),
-                dto.getRarity(),
-                dto.getIsFree(),
-                dto.getIsNew(),
+                Objects.requireNonNullElse(EfPoolRecordUtil.resolveCharName(dto), ""),
+                Objects.requireNonNullElse(dto.getRarity(), 0),
+                Boolean.TRUE.equals(dto.getIsFree()),
+                Boolean.TRUE.equals(dto.getIsNew()),
                 dto.getGachaTs(),
                 dto.getSeqId(),
                 EfPoolRecordImport.LANG,

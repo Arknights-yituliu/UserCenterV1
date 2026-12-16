@@ -154,7 +154,7 @@ public class EfPoolRecordTaskService {
                         "寻访记录仅支持服务器 " + EfPoolRecordImport.SERVER_ID + "，请切换默认角色后重试");
             }
             if (ERROR_TASK.equals(task.getRoleId())) {
-                throw new BusinessException(ResultCode.OUTER_API_INVOKE_ERROR, "寻访记录导入失败，请稍后重试");
+                throw new BusinessException(ResultCode.OUTER_API_INVOKE_ERROR, "寻访记录导入失败，请重新导入");
             }
             throw new BusinessException(ResultCode.ILLEGAL_OPERATION, "任务尚未完成");
         }

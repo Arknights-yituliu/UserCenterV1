@@ -13,10 +13,12 @@ import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.endsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -102,6 +104,30 @@ class EfPoolRecordTaskServiceTest {
         verifyNoInteractions(characters, weapons, bindings);
         assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 40005);
+    }
+
+    @Test
+    void failedCharacterBatchStopsBeforeWeaponsAndBinding() {
+        doThrow(new IllegalStateException("干员写入失败")).when(characters).saveCharacterPoolRecordAsync(any());
+        assertFailedImport();
+        verifyNoInteractions(weapons);
+    }
+
+    @Test
+    void failedWeaponBatchDoesNotCompleteTaskOrBindRole() {
+        doThrow(new IllegalStateException("武器写入失败")).when(weapons).saveWeaponPoolRecordAsync(any());
+        assertFailedImport();
+        verify(characters).saveCharacterPoolRecordAsync(any());
+    }
+
+    private void assertFailedImport() {
+        var task = runTask("""
+                [{"roleId":"Role","serverId":"1"}]
+                """);
+        assertThat(task.getCompleteFlag()).isFalse();
+        verifyNoInteractions(bindings);
+        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 40005).hasMessageContaining("请重新导入");
     }
 
     @Test

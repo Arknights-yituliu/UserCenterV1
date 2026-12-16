@@ -23,7 +23,7 @@ public interface EfCharacterPoolRecordMapper extends BaseMapper<EfCharacterPoolR
     /**
      * 批量写入干员寻访记录，唯一键冲突时按「只补不毁」更新已有行
      *
-     * <p>新值为 null 或空串时保留旧值，因此历史遗留的空 char_id 行会被后续导入
+     * <p>新值为空或稀有度为占位值 0 时保留旧值，因此历史遗留的空 char_id 行会被后续导入
      * 补成 gift_ 伪编码；主键与 role_id、seq_id 等定位字段不参与更新。</p>
      *
      * @param items 待写入记录，调用方保证非空且已生成主键
@@ -38,10 +38,10 @@ public interface EfCharacterPoolRecordMapper extends BaseMapper<EfCharacterPoolR
             + "#{it.poolType}, #{it.serverId})"
             + "</foreach>"
             + " ON DUPLICATE KEY UPDATE "
-            + "char_id = IF(VALUES(char_id) IS NULL OR VALUES(char_id) = '', char_id, VALUES(char_id)), "
-            + "char_name = IF(VALUES(char_name) IS NULL OR VALUES(char_name) = '', char_name, VALUES(char_name)), "
-            + "rarity = IFNULL(VALUES(rarity), rarity), "
-            + "gacha_ts = IF(VALUES(gacha_ts) IS NULL OR VALUES(gacha_ts) = '', gacha_ts, VALUES(gacha_ts))"
+            + "char_id = COALESCE(NULLIF(VALUES(char_id), ''), char_id), "
+            + "char_name = COALESCE(NULLIF(VALUES(char_name), ''), char_name), "
+            + "rarity = COALESCE(NULLIF(VALUES(rarity), 0), rarity), "
+            + "gacha_ts = COALESCE(NULLIF(VALUES(gacha_ts), ''), gacha_ts)"
             + "</script>")
     int batchUpsert(@Param("items") List<EfCharacterPoolRecord> items);
 

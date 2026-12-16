@@ -5,15 +5,26 @@ import com.orange.common.util.EfPoolRecordUtil;
 import com.orange.common.util.HttpClientUtil;
 import com.orange.entity.dto.efpool.EfCharacterPoolRecordResponseDTO;
 import com.orange.entity.dto.efpool.EfWeaponPoolRecordResponseDTO;
+import com.orange.entity.dto.efpool.EfEndfieldUserInfoDTO;
+import com.orange.mapper.ef.EfCharacterPoolRecordMapper;
+import com.orange.mapper.ef.EfWeaponPoolRecordMapper;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.stream.IntStream;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mockStatic;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class EfPoolRecordImportTest {
     @Test
@@ -31,31 +42,85 @@ class EfPoolRecordImportTest {
     }
 
     @Test
-    void firstAndSubsequentPagesRetainTheirOriginalRequestParameters() {
+    void retriesOnlyFailedPagesOnceWithUnchangedParameters() {
         ObjectMapper mapper = new ObjectMapper();
+        String empty = """
+                {"code":0,"data":{"list":[]}}
+                """;
+        String charUrl = "char?lang=zh-cn&pool_type=pool&token=a%2Bb&server_id=1&seq_id=15";
+        String weaponUrl = "weapon?lang=zh-cn&token=a%2Bb&server_id=1";
+        var headers = EfPoolRecordUtil.buildHeaders();
         try (var http = mockStatic(HttpClientUtil.class)) {
-            http.when(() -> HttpClientUtil.get("char?lang=zh-cn&pool_type=pool&token=a%2Bb&server_id=1&seq_id=15",
-                    EfPoolRecordUtil.buildHeaders())).thenReturn("{\"code\":0}");
-            http.when(() -> HttpClientUtil.get("weapon?lang=zh-cn&token=a%2Bb&server_id=1",
-                    EfPoolRecordUtil.buildHeaders())).thenReturn("{\"code\":0}");
+            http.when(() -> HttpClientUtil.get(charUrl, headers, true)).thenReturn(null, empty);
+            http.when(() -> HttpClientUtil.get(weaponUrl, headers, true)).thenReturn(empty);
             assertThat(EfPoolRecordImport.request("char", "a+b", "pool", "15", mapper,
-                    EfCharacterPoolRecordResponseDTO.class).getCode()).isZero();
+                    EfCharacterPoolRecordResponseDTO.class).getData().getList()).isEmpty();
             assertThat(EfPoolRecordImport.request("weapon", "a+b", null, null, mapper,
-                    EfWeaponPoolRecordResponseDTO.class).getCode()).isZero();
+                    EfWeaponPoolRecordResponseDTO.class).getData().getList()).isEmpty();
+            http.verify(() -> HttpClientUtil.get(charUrl, headers, true), times(2));
+            http.verify(() -> HttpClientUtil.get(weaponUrl, headers, true), times(1));
         }
     }
 
     @Test
-    void failedBatchDoesNotPreventWritingRemainingRows() {
-        List<Integer> starts = new ArrayList<>();
-        int submitted = EfPoolRecordImport.writeBatches(IntStream.range(0, 405).boxed().toList(), "测试", batch -> {
-            starts.add(batch.get(0));
-            if (batch.get(0) == 200) {
-                throw new IllegalStateException("模拟第二批失败");
+    void retriesHttpErrorEvenIfItsBodyLooksSuccessful() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new AtomicInteger();
+        server.createContext("/weapon", exchange -> {
+            try (exchange) {
+                byte[] body = """
+                        {"code":0,"data":{"list":[]}}
+                        """.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(calls.incrementAndGet() == 1 ? 503 : 200, body.length);
+                exchange.getResponseBody().write(body);
             }
-            return batch.size();
         });
-        assertThat(starts).containsExactly(0, 200, 400);
-        assertThat(submitted).isEqualTo(205);
+        server.start();
+        try {
+            String api = "http://127.0.0.1:" + server.getAddress().getPort() + "/weapon";
+            EfPoolRecordImport.request(api, "test", null, null, new ObjectMapper(), EfWeaponPoolRecordResponseDTO.class);
+            assertThat(calls.get()).isEqualTo(2);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"bad json", "null", "{\"code\":1,\"data\":{\"list\":[]}}", "{\"code\":0,\"data\":{}}"})
+    void invalidResponsesFailBothKindsOfImport(String response) {
+        var user = new EfEndfieldUserInfoDTO();
+        user.setRoleId("role");
+        var writer = mock(EfPoolRecordBatchWriter.class);
+        var characters = new EfCharacterPoolRecordService(mock(EfCharacterPoolRecordMapper.class),
+                Runnable::run, new ObjectMapper(), writer);
+        var weapons = new EfWeaponPoolRecordService(mock(EfWeaponPoolRecordMapper.class),
+                Runnable::run, new ObjectMapper(), writer);
+        try (var http = mockStatic(HttpClientUtil.class)) {
+            http.when(() -> HttpClientUtil.get(anyString(), anyMap(), eq(true))).thenReturn(response);
+            assertThatThrownBy(() -> characters.saveCharacterPoolRecordAsync(user))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> weapons.saveWeaponPoolRecordAsync(user))
+                    .isInstanceOf(IllegalStateException.class);
+            http.verify(() -> HttpClientUtil.get(contains("/record/char?"), anyMap(), eq(true)), times(2));
+            http.verify(() -> HttpClientUtil.get(contains("/record/weapon?"), anyMap(), eq(true)), times(2));
+        }
+        verifyNoInteractions(writer);
+    }
+
+    @Test
+    void failedHistoryPagePreventsWritingFirstPage() {
+        var writer = mock(EfPoolRecordBatchWriter.class);
+        var service = new EfWeaponPoolRecordService(mock(EfWeaponPoolRecordMapper.class),
+                Runnable::run, new ObjectMapper(), writer);
+        try (var http = mockStatic(HttpClientUtil.class)) {
+            http.when(() -> HttpClientUtil.get(anyString(), anyMap(), eq(true))).thenReturn("""
+                    {"code":0,"data":{"list":[{"weaponId":"w","seqId":"3"}]}}
+                    """, "{\"code\":1}");
+            assertThatThrownBy(() -> service.saveWeaponPoolRecordAsync(new EfEndfieldUserInfoDTO()))
+                    .hasRootCauseInstanceOf(IllegalStateException.class);
+            http.verify(() -> HttpClientUtil.get(contains("&seq_id=3"), anyMap(), eq(true)), times(2));
+        }
+        verifyNoInteractions(writer);
     }
 }
