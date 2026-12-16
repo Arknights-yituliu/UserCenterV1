@@ -2,7 +2,7 @@
 
 > 生成日期：2026-11-18
 > 本文记录 PAT 的数据模型、鉴权链路、旧令牌迁移及未完成工作。接口调用文档见 §11。
-> 口径：与当前代码一致——**全链路明文、无轮换接口、一次性 PAT 迁移端点已下线**。
+> 支持用户原子重置本人有效 PAT。一次性 PAT 迁移端点已下线。
 
 ## 1. PAT 是什么，不是什么
 
@@ -110,7 +110,7 @@
 
 ```
 controller/
-  user/UserPatController            用户自助：签发 / 列表 / 撤销 / 全撤销（会话）
+  user/UserPatController            用户自助：签发 / 列表 / 重置 / 撤销 / 全撤销（会话）
   oauth/OAuthPatController          直连应用：签发（refresh_token）/ 列表 / 单条撤销 / 全部撤销（access_token）
   pat/PatAkAccountController        消费面：明日方舟账号列表与干员数据（PAT）
   pat/PatEfPlayerDataController     消费面：终末地角色列表与玩家数据（PAT）
@@ -214,8 +214,11 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | --- | --- | --- |
 | POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 至少包含一个权限。`client_id` 和 `payload` 可选。`client_id` 只接受 `this_land_cloud` |
 | GET | `/user/pat/list` | 我的全部令牌（含明文、含已过期，`expiresInSeconds` 体现剩余时间） |
+| POST | `/user/pat/reset` | 按本人有效 PAT 的 ID 原子替换，沿用原签发时长和配置 |
 | POST | `/user/pat/revoke` | 按 `id` 删行，幂等 |
 | POST | `/user/pat/revoke-all` | 按 uid 删全部 |
+
+游戏预设按用户、应用、档案和单项权限判重。两种签发入口都先锁定所属用户，再以 READ_COMMITTED 隔离级别查询有效令牌并比较目标，重复返回 `90018`。重置依次锁定用户和原令牌，事务内删除旧记录并插入新记录。失败回滚，重置成功后再次使用旧 ID 返回 `90019`。
 
 ### 6.2 应用视角（access_token）
 
@@ -304,7 +307,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | --- | --- | --- | --- |
 | PAT 的定位 | 独立表、独立命名空间、独立拦截器 | 不污染 OAuth 链路，存量 access_token 零影响 | 多一套代码与文档 |
 | 存储形态 | 全链路明文 | 可回看、旧令牌无感迁移、吊销口径统一 | 库/备份/日志都成敏感面 |
-| 轮换接口 | **删除** | 明文可回看后，「撤销 + 重签」等价；新旧并存会制造混淆；对 legacy 行有实质缺陷 | 换令牌需要两步操作 |
+| 原子重置 | `POST /user/pat/reset` | 一次事务替换原令牌，保留权限和原签发时长 | 使用方需更新保存的令牌和 ID |
 | payload | 固定实体 `PatPayload`，DB 用 TEXT | 类型安全、加字段不迁移数据、旧行容错 | 不再回显任意 KV |
 | payload 列类型 | `TEXT` 而非 MySQL `JSON` | MyBatis 按 String 映射，`JSON` 列取值存在格式差异 | 无法用 DB 侧 JSON 函数查询 |
 | 消费端形态 | 独立 `/pat/**`，按明文查库 | `OAuthTokenResolver` 一行不改；PAT 调用量低，无需缓存 | 每次消费一次库查询 |
@@ -370,7 +373,6 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | 项 | 为什么不做 |
 | --- | --- |
 | PAT 联动改密 / 删应用 | 产品口径：PAT 只由用户自助撤销；改密打断用户全部自动化脚本不可接受 |
-| PAT 轮换接口 | 明文可回看后「撤销 + 重签」等价；新旧并存会制造混淆，且对 legacy 行有实质缺陷 |
 | Redis 校验缓存 | PAT 调用量低，一次库查询足够；缓存会新增一处明文副本与失效一致性问题 |
 | PAT 调用 `/oauth2/**` | 需要改认证分派顺序，且会给每次 OAuth 调用增加一次 miss 成本；当前无需求 |
 | 软删 / 墓碑 | 没有缓存回写，删行即生效，不需要墓碑 |

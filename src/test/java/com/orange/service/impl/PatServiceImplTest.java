@@ -150,6 +150,7 @@ class PatServiceImplTest {
 
     @Test
     void issueStoresEmptyPayloadAsNull() {
+        when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
         when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(new PatPayload());
@@ -161,6 +162,7 @@ class PatServiceImplTest {
 
     @Test
     void issueStoresPayloadAsJsonTextAndReturnsEntity() {
+        when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
         when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(payload("123456789"));
@@ -401,6 +403,7 @@ class PatServiceImplTest {
 
     @Test
     void issueByRefreshTokenCanSelectUserSideScopesBeyondCredentialScope() {
+        when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
         when(oauthTokenService.resolveRefreshToken("refresh-raw"))
                 .thenReturn(refreshPrincipal("app-alpha", "user.read"));
         when(oauthTokenService.resolveSelfIssuedScope("endfield-data.write"))

@@ -3,6 +3,8 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.enums.AkAccountSource;
+import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
@@ -18,6 +20,7 @@ import com.orange.service.OAuthTokenService;
 import com.orange.service.PatPrincipal;
 import com.orange.service.PatService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -81,14 +84,14 @@ public class PatServiceImpl implements PatService {
      * @return 含明文令牌的签发结果
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public PatIssueVO issue(Long uid, PatIssueRequest request) {
         Long userId = requireUid(uid);
         String name = validateName(request == null ? null : request.getName());
         long expiresIn = validateExpiresIn(request == null ? null : request.getExpiresIn());
-        resolveClientId(request == null ? null : request.getClientId());
+        String clientId = resolveClientId(request == null ? null : request.getClientId());
         String scope = oauthTokenService.resolveSelfIssuedScope(request == null ? null : request.getScope());
-        PatIssueVO vo = insertToken(userId, name, expiresIn, scope,
+        PatIssueVO vo = issueToken(userId, clientId, name, expiresIn, scope,
                 request == null ? null : request.getPayload());
         LogUtil.debug(PatServiceImpl.class, "[PAT] 签发: uid={}, name={}, expiresIn={}s", userId, name, expiresIn);
         return vo;
@@ -106,7 +109,7 @@ public class PatServiceImpl implements PatService {
      * @return 含明文令牌的签发结果
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public PatIssueVO issueByRefreshToken(PatIssueByRefreshRequest request) {
         if (request == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "请求参数不能为空");
@@ -117,12 +120,32 @@ public class PatServiceImpl implements PatService {
         String name = validateName(request.getName());
         long expiresIn = validateExpiresIn(request.getExpiresIn());
         String scope = oauthTokenService.resolveSelfIssuedScope(request.getScope());
-        PatIssueVO vo = insertToken(principal.getUid(), principal.getClientId(),
+        PatIssueVO vo = issueToken(principal.getUid(), principal.getClientId(),
                 name, expiresIn, scope, request.getPayload());
         LogUtil.debug(PatServiceImpl.class,
                 "[PAT] 应用侧签发: uid={}, clientId={}, name={}, expiresIn={}s",
                 principal.getUid(), principal.getClientId(), name, expiresIn);
         return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PatIssueVO reset(Long uid, Long id) {
+        Long userId = requireUid(uid);
+        if (id == null || id <= 0) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请提供有效的 PAT id");
+        }
+        lockOwner(userId);
+        TlcPat original = tlcPatMapper.lockForReset(userId, id);
+        if (original == null || !original.getExpireTime().isAfter(LocalDateTime.now())) {
+            throw new BusinessException(ResultCode.PAT_RESET_INVALID);
+        }
+        if (tlcPatMapper.deleteById(id) != 1) {
+            throw new BusinessException(ResultCode.PAT_RESET_INVALID);
+        }
+        // 一对一替换不增加名额，保留历史 payload 中当前 DTO 未定义的字段。
+        original.setId(null);
+        return insertToken(original, parsePayload(original.getPayload()));
     }
 
     /**
@@ -251,47 +274,66 @@ public class PatServiceImpl implements PatService {
                 parseStoredPayload(row.getPayload()), prefixed);
     }
 
-    /**
-     * 用户自助签发入口：client_id 固定为个人令牌标识，其余落库逻辑与应用侧签发共用
-     *
-     * @param uid       用户 uid
-     * @param name      名称（已校验）
-     * @param expiresIn 有效期（秒，已校验）
-     * @param scope     权限范围（已收敛）
-     * @param payload   自定义 payload 对象（可空，允许全空或部分为空）
-     * @return 含明文令牌的签发结果
-     */
-    private PatIssueVO insertToken(Long uid, String name, long expiresIn, String scope,
-                                   PatPayload payload) {
-        return insertToken(uid, PERSONAL_CLIENT_ID, name, expiresIn, scope, payload);
+    private void lockOwner(Long uid) {
+        if (tlcPatMapper.lockOwner(uid) == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        }
     }
 
-    /**
-     * 落库一枚新令牌并组装签发响应（明文原样入库，后续列表也可回看）
-     *
-     * @param uid       用户 uid
-     * @param clientId  归属应用（用户自助签发为 this_land_cloud，应用侧签发为 refresh_token 所属应用）
-     * @param name      名称（已校验）
-     * @param expiresIn 有效期（秒，已校验）
-     * @param scope     权限范围（已收敛）
-     * @param payload   自定义 payload 对象（可空，允许全空或部分为空）；落库时序列化为 JSON 文本
-     * @return 含明文令牌的签发结果
-     */
-    private PatIssueVO insertToken(Long uid, String clientId, String name, long expiresIn,
-                                   String scope, PatPayload payload) {
-        String token = PatUtil.generate();
-        String payloadJson = normalizePayload(payload);
+    /** 使用与读取接口一致的档案身份。个人存档的完整 UID 已唯一，非 skland 来源均读个人存档。 */
+    private record GameTarget(String gameUid, String qualifier) {
+        static GameTarget from(String scope, PatPayload payload) {
+            if (payload == null || !StringUtils.hasText(payload.getGameUid())) {
+                return null;
+            }
+            String gameUid = payload.getGameUid().trim();
+            if (OAuthScope.AK_DATA_READ.getCode().equals(scope) || OAuthScope.AK_DATA_WRITE.getCode().equals(scope)) {
+                return new GameTarget(gameUid, AkAccountSource.SKLAND.matches(payload.getSource())
+                        ? AkAccountSource.SKLAND.getValue() : AkAccountSource.CUSTOM.getValue());
+            }
+            if (OAuthScope.EF_DATA_READ.getCode().equals(scope) || OAuthScope.EF_DATA_WRITE.getCode().equals(scope)) {
+                return new GameTarget(gameUid, payload.getServerId() == null ? "" : payload.getServerId().trim());
+            }
+            return null;
+        }
+    }
+
+    private PatIssueVO issueToken(Long uid, String clientId, String name, long expiresIn,
+                                  String scope, PatPayload payload) {
         TlcPat pat = new TlcPat();
         pat.setUid(uid);
         pat.setClientId(clientId);
         pat.setName(name);
-        pat.setToken(token);
-        pat.setTokenPrefix(PatUtil.displayPrefix(token));
         pat.setScope(scope);
         pat.setExpiresIn(expiresIn);
-        pat.setExpireTime(LocalDateTime.now().plusSeconds(expiresIn));
-        pat.setPayload(payloadJson);
-        tlcPatMapper.insert(pat);
+        pat.setPayload(normalizePayload(payload));
+        GameTarget target = GameTarget.from(scope, payload);
+        if (target != null) {
+            // 直连应用准入可能已查库。READ_COMMITTED 保证等到用户锁后能看到前一事务刚签发的记录。
+            lockOwner(uid);
+            List<TlcPat> candidates = tlcPatMapper.selectList(Wrappers.<TlcPat>lambdaQuery()
+                    .select(TlcPat::getPayload)
+                    .eq(TlcPat::getUid, uid).eq(TlcPat::getClientId, clientId).eq(TlcPat::getScope, scope)
+                    .gt(TlcPat::getExpireTime, LocalDateTime.now()).isNotNull(TlcPat::getPayload));
+            for (TlcPat candidate : candidates) {
+                if (target.equals(GameTarget.from(scope, parsePayload(candidate.getPayload())))) {
+                    throw new BusinessException(ResultCode.PAT_GAME_DUPLICATE);
+                }
+            }
+        }
+        return insertToken(pat, payload);
+    }
+
+    private PatIssueVO insertToken(TlcPat pat, PatPayload payload) {
+        String token = PatUtil.generate();
+        pat.setToken(token);
+        pat.setTokenPrefix(PatUtil.displayPrefix(token));
+        LocalDateTime issuedAt = LocalDateTime.now();
+        pat.setCreateTime(issuedAt);
+        pat.setExpireTime(issuedAt.plusSeconds(pat.getExpiresIn()));
+        if (tlcPatMapper.insert(pat) != 1) {
+            throw new BusinessException(ResultCode.SYSTEM_ERROR);
+        }
 
         PatIssueVO vo = new PatIssueVO();
         vo.setId(pat.getId());
@@ -302,7 +344,7 @@ public class PatServiceImpl implements PatService {
         vo.setScope(pat.getScope());
         vo.setExpiresIn(pat.getExpiresIn());
         vo.setExpireTime(pat.getExpireTime());
-        vo.setPayload(payloadJson == null ? null : payload);
+        vo.setPayload(pat.getPayload() == null ? null : payload);
         vo.setCreatedAt(pat.getCreateTime());
         return vo;
     }

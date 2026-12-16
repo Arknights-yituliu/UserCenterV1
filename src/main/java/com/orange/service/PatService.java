@@ -43,6 +43,9 @@ public interface PatService {
      */
     PatIssueVO issue(Long uid, PatIssueRequest request);
 
+    /** 在同一事务内替换本人有效 PAT，保留签发配置，从重置时起重新计算原有效期。 */
+    PatIssueVO reset(Long uid, Long id);
+
     /**
      * 应用侧凭 OAuth refresh_token 签发一枚 PAT
      *

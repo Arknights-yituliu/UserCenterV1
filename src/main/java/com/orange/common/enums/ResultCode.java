@@ -112,7 +112,10 @@ public enum ResultCode {
     /** 迁移请求签名校验失败 */
     OAUTH_MIGRATE_SIGN_INVALID(90016, "迁移请求签名校验失败"),
     /** 迁移请求已过期或已被使用 */
-    OAUTH_MIGRATE_REPLAY(90017, "迁移请求已过期或已被使用");
+    OAUTH_MIGRATE_REPLAY(90017, "迁移请求已过期或已被使用"),
+
+    PAT_GAME_DUPLICATE(90018, "该档案已有相同权限的有效令牌，请查看或重置已有令牌"),
+    PAT_RESET_INVALID(90019, "令牌不存在、已失效或已重置，请刷新列表");
 
     /** 状态码 */
     private final int code;

@@ -10,10 +10,8 @@ import jakarta.validation.constraints.Size;
 /**
  * 签发个人访问令牌（PAT）的请求参数
  *
- * <p>{@code payload} 是结构固定的 {@link PatPayload}，服务端只校验「序列化后 ≤ 4KB」，
- * 不解读键含义、不据其分支；所有字段均可为空（可传 {@code {}} 或只填部分）。<strong>唯一
- * 例外是消费端约定的 {@code game_uid}</strong>——带 {@code tlc_pat_} 前缀的新令牌在读取
- * 干员数据时必须提供它（缺失或空白返回 10002），详见《PAT消费端接口设计.md》§3.2。</p>
+ * <p>{@code payload} 可选，序列化后不超过 4KB。单项游戏读写权限按其中的目标档案判重。
+ * 读取时可显式选择本人其他档案，省略查询参数时才使用 payload 中的目标。</p>
  *
  * @author UserCenter
  */

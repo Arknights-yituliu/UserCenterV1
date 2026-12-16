@@ -3,6 +3,7 @@ package com.orange.controller.user;
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.pat.PatIssueRequest;
+import com.orange.entity.dto.pat.PatResetRequest;
 import com.orange.entity.dto.pat.PatRevokeRequest;
 import com.orange.entity.vo.pat.PatIssueVO;
 import com.orange.entity.vo.pat.PatVO;
@@ -53,6 +54,12 @@ public class UserPatController {
     @PostMapping
     public Result<PatIssueVO> issue(@Valid @RequestBody PatIssueRequest request) {
         return Result.success(patService.issue(UserContext.requireUid(), request));
+    }
+
+    @Operation(summary = "原子重置本人的有效 PAT，沿用原签发时长")
+    @PostMapping("/reset")
+    public Result<PatIssueVO> reset(@Valid @RequestBody PatResetRequest request) {
+        return Result.success(patService.reset(UserContext.requireUid(), request.id()));
     }
 
     /**

@@ -11,7 +11,7 @@
 > - **签名认证**：Ed25519 验签 + 时间窗 + nonce 防重放（仅 `/oauth2/internal/migrate-token`；PAT 迁移端点无鉴权，靠内网隔离）。
 > - **访问密钥**：请求参数 `key` 携带明文密钥，服务端只保存其 SHA-256 摘要并做常量时间比对，与后台控制台的校验方式一致；缺失或不匹配返回 `80008 无权限操作`。
 >
-> **URL 一级前缀即认证域**：`/user/**` 会话、`/oauth2/**` 资源接口使用 access_token、`/pat/**` PAT、`/open/**` 完全公开、`/internal/**` 不对外。PAT 的管理面（签发/列表/撤销）在 `/user/pat/**` 与 `/oauth2/pat/**`，用的是会话或 access_token；`POST /oauth2/pat`、`POST /oauth2/account/send-delete-code` 和 `POST /oauth2/account/delete` 使用请求体的 refresh_token 做协议级认证，不要求 access_token，注销提交额外要求邮箱验证码。只有消费面 `/pat/**` 才把 PAT 当请求凭证。详见 `docs/pat/PAT接口文档.md` 与 [账户注销接口文档](user/账户注销接口文档.md)。
+> **URL 一级前缀即认证域**：`/user/**` 会话、`/oauth2/**` 资源接口使用 access_token、`/pat/**` PAT、`/open/**` 完全公开、`/internal/**` 不对外。PAT 的管理面（签发/列表/重置/撤销）在 `/user/pat/**` 与 `/oauth2/pat/**`，用的是会话或 access_token；`POST /oauth2/pat`、`POST /oauth2/account/send-delete-code` 和 `POST /oauth2/account/delete` 使用请求体的 refresh_token 做协议级认证，不要求 access_token，注销提交额外要求邮箱验证码。只有消费面 `/pat/**` 才把 PAT 当请求凭证。详见 `docs/pat/PAT接口文档.md` 与 [账户注销接口文档](user/账户注销接口文档.md)。
 
 ## 一、公开接口（无需鉴权）
 
@@ -117,12 +117,13 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_uid` 和游戏对应的来源字段决定读取目标。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_uid` 和游戏对应的来源字段指定默认读取目标。重复签发同档案单项游戏权限返回 `90018`。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
+| `/user/pat/reset` | POST | 是 | 用户会话 | 提交 `{"id":123}` 原子重置本人有效 PAT，保留应用、名称、权限、payload 和原签发时长，返回新 ID 和新令牌。原记录失效或不属于本人返回 `90019`。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
 | `/user/pat/revoke-all` | POST | 是 | 用户会话 | 作废本人名下全部 PAT。改密、删除应用等账号侧安全事件**不联动** PAT，需用户自助调用。 |
 
-> 换令牌走「撤销 + 重新签发」，没有轮换接口；需要继承名称/有效期/payload 时由前端用列表项预填签发表单。
+> 重置请直接调用 `/user/pat/reset`。先签发再撤销会触发重复签发限制。详见 [PAT 接口文档](pat/PAT接口文档.md)。
 
 > **payload 是固定结构实体 `PatPayload`**，DB 仍存 JSON 文本、读取时才反序列化成对象。**所有字段均可为空**（可传 `{}`、只填部分，或完全不传），未知键静默忽略、缺失字段为 `null`，序列化后 ≤ 4KB。当前字段：`game_uid`（string，消费端据此定位游戏账号；接受 `gameUid` 别名）、`game_name`（string，游戏名称，可空、不参与鉴权；接受 `gameName` 别名）与 `source`（string，可空。读取明日方舟干员时，精确等于 `skland` 代表森空岛账号，其他值或省略代表个人存档）。列表与签发响应只回传已定义字段，不再原样返回任意 KV；新增字段无需迁移存量数据。
 
@@ -209,7 +210,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，`payload` 可选。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。 |
+| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，`payload` 可选。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。同一应用内的重复游戏预设返回 `90018`。 |
 | `/oauth2/pat/list` | GET | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 查询当前用户的全部 PAT（含完整令牌明文及已过期记录），按 uid 隔离，包含用户自助及其它应用签发的令牌；clientId 仅用于准入校验，未开通直连认证返回 `90014`。 |
 | `/oauth2/pat/revoke` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 按 `id` 撤销当前用户的一条 PAT（与 user 侧一致），也支持按 `token` 明文撤销；两者必须且只能提供一个。按 uid + id/token 精确匹配，跨应用、幂等，不能撤销其它用户的令牌。 |
 | `/oauth2/pat/revoke-all` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 与 user 侧一致，撤销当前用户跨应用的全部 PAT，仅按 access_token 的 uid 删除，幂等。 |
