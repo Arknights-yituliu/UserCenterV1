@@ -1,0 +1,205 @@
+package com.orange.service.impl;
+
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.context.UserContext;
+import com.orange.common.exception.AkAccountExceptionHandler;
+import com.orange.controller.oauth.OAuthEfPlayerDataController;
+import com.orange.controller.pat.PatEfPlayerDataController;
+import com.orange.controller.user.EfPlayerDataController;
+import com.orange.mapper.ef.EfAccountBindingMapper;
+import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.service.EfPlayerDataService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+
+import javax.sql.DataSource;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringJUnitConfig(EfAccountNoteDatabaseTest.Config.class)
+class EfAccountNoteDatabaseTest {
+    private static final String LIST = "/user/ef-accounts";
+    @Autowired private DataSource source;
+    @Autowired private EfAccountBindingMapper bindings;
+    @Autowired private EfPlayerDataService service;
+    private MockMvc mvc;
+    private JdbcTemplate db;
+
+    @BeforeEach
+    void prepare() throws Exception {
+        db = new JdbcTemplate(source);
+        db.execute("SET MODE MySQL");
+        db.execute("DROP TABLE IF EXISTS ef_account_binding");
+        String schema = Files.readString(Path.of("src/main/resources/db/schema-ef.sql"));
+        int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `ef_account_binding`");
+        int end = schema.indexOf(") ENGINE", start);
+        db.execute(schema.substring(start, end + 1).replaceAll(" COMMENT '[^']*'", ""));
+        db.execute("CREATE TABLE IF NOT EXISTS user_info (uid BIGINT PRIMARY KEY)");
+        db.execute("MERGE INTO user_info KEY(uid) VALUES (1), (2)");
+        db.update("""
+                INSERT INTO ef_account_binding (owner_uid, role_id, server_id, note, update_time) VALUES
+                (1, 'Role', '1', NULL, '2025-01-01 00:00:00'),
+                (1, 'Role', '', '寻访', '2025-02-01 00:00:00'),
+                (2, 'Role', '1', '他人备注', '2025-03-01 00:00:00'),
+                (2, 'Role', '2', NULL, '2025-04-01 00:00:00')
+                """);
+        mvc = MockMvcBuilders.standaloneSetup(new EfPlayerDataController(service),
+                        new OAuthEfPlayerDataController(service), new PatEfPlayerDataController(service))
+                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+        UserContext.set(1L, null, "endfield-data.read");
+    }
+
+    @AfterEach
+    void clear() {
+        UserContext.clear();
+    }
+
+    private ResultActions update(String body) throws Exception {
+        return mvc.perform(post(LIST + "/note/update").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void updatesOnlyOwnExactBindingWithoutReorderingAndClearsToNull() throws Exception {
+        var before = bindings.selectByOwnerOrderByUpdateTime(1L).get(1);
+        for (int i = 0; i < 2; i++) {
+            update("""
+                    {"roleId":"Role","serverId":"1","note":"主号","ownerUid":2}
+                    """).andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.roleId").value("Role"))
+                    .andExpect(jsonPath("$.data.serverId").value("1"))
+                    .andExpect(jsonPath("$.data.note").value("主号"));
+        }
+        mvc.perform(get(LIST)).andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].note").value("寻访"))
+                .andExpect(jsonPath("$.data[1].roleId").value("Role"))
+                .andExpect(jsonPath("$.data[1].serverId").value("1"))
+                .andExpect(jsonPath("$.data[1].source").value("skland"))
+                .andExpect(jsonPath("$.data[1].note").value("主号"));
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(1L).get(1).getUpdateTime()).isEqualTo(before.getUpdateTime());
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(2L).get(1).getNote()).isEqualTo("他人备注");
+        for (String path : List.of("/oauth2/ef-accounts", "/pat/ef-accounts")) {
+            mvc.perform(get(path)).andExpect(jsonPath("$.data.length()").value(2))
+                    .andExpect(jsonPath("$.data[1].note").doesNotHaveJsonPath());
+        }
+        update("""
+                {"roleId":"Role","serverId":"1","note":""}
+                """).andExpect(jsonPath("$.data.note").value(nullValue()));
+        mvc.perform(get(LIST)).andExpect(jsonPath("$.data[1].note").hasJsonPath())
+                .andExpect(jsonPath("$.data[1].note").value(nullValue()));
+    }
+
+    @Test
+    void importsPreserveNotesOnPlayerAndPoolBindings() throws Exception {
+        String note = "备".repeat(255);
+        update("""
+                {"roleId":"Role","serverId":"","note":"寻访备注"}
+                """).andExpect(jsonPath("$.code").value(200));
+        update("""
+                {"roleId":"Role","serverId":"1","note":"%s"}
+                """.formatted(note)).andExpect(jsonPath("$.code").value(200));
+        bindings.upsertPoolRecordBinding("Role", 1L, "hg", "寻访昵称");
+        bindings.upsertBinding("Role", "1", 1L, "official", "官服", "玩家昵称");
+        var accounts = service.listUserAccounts(1L);
+        assertThat(accounts).hasSize(2).anySatisfy(item -> {
+            assertThat(item.playerDataImported()).isTrue();
+            assertThat(item.account().getServerId()).isEqualTo("1");
+            assertThat(item.account().getServerName()).isEqualTo("官服");
+            assertThat(item.account().getNickName()).isEqualTo("玩家昵称");
+            assertThat(item.note()).isEqualTo(note);
+        }).anySatisfy(item -> {
+            assertThat(item.account().getServerId()).isEmpty();
+            assertThat(item.playerDataImported()).isFalse();
+            assertThat(item.note()).isEqualTo("寻访备注");
+        });
+    }
+
+    @Test
+    void rejectsInvalidAndUnboundTargetsWithoutCreatingBindings() throws Exception {
+        for (String body : List.of("""
+                {"roleId":"Role","note":"x"}
+                """, """
+                {"roleId":"Role","serverId":"1"}
+                """, """
+                {"roleId":"","serverId":"1","note":"x"}
+                """, """
+                {"roleId":"Role","serverId":" ","note":"x"}
+                """, """
+                {"roleId":"Role","serverId":"1","note":null}
+                """, """
+                {"roleId":"Role","serverId":"1","note":"%s"}
+                """.formatted("备".repeat(256)))) {
+            update(body).andExpect(jsonPath("$.code").value(10002));
+        }
+        for (String body : List.of("""
+                {"roleId":"Role","serverId":"2","note":"x","uid":2}
+                """, """
+                {"roleId":"role","serverId":"1","note":"x"}
+                """)) {
+            update(body).andExpect(jsonPath("$.code").value(80008));
+        }
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ef_account_binding", Integer.class)).isEqualTo(4);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ef_account_binding WHERE note='x'", Integer.class)).isZero();
+    }
+
+    @TestConfiguration
+    @EnableTransactionManagement
+    static class Config {
+        @Bean DataSource source() {
+            return new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
+        }
+
+        @Bean PlatformTransactionManager transactions(DataSource source) {
+            return new DataSourceTransactionManager(source);
+        }
+
+        @Bean SqlSessionTemplate session(DataSource source) throws Exception {
+            var factory = new MybatisSqlSessionFactoryBean();
+            factory.setDataSource(source);
+            var session = new SqlSessionTemplate(factory.getObject());
+            session.getConfiguration().addMapper(EfAccountBindingMapper.class);
+            session.getConfiguration().addMapper(EfPlayerDataMapper.class);
+            return session;
+        }
+
+        @Bean EfAccountBindingMapper bindings(SqlSessionTemplate session) {
+            return session.getMapper(EfAccountBindingMapper.class);
+        }
+
+        @Bean EfPlayerDataMapper players(SqlSessionTemplate session) {
+            return session.getMapper(EfPlayerDataMapper.class);
+        }
+
+        @Bean EfPlayerDataService service(EfAccountBindingMapper bindings, EfPlayerDataMapper players) {
+            return new EfPlayerDataServiceImpl(bindings, players,
+                    new ObjectMapper(), mock(StringRedisTemplate.class));
+        }
+    }
+}

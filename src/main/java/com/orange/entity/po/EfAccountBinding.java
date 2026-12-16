@@ -50,6 +50,9 @@ public class EfAccountBinding {
     /** 玩家昵称（原 endministrator_info.nick_name） */
     private String nickName;
 
+    /** 当前绑定用户的档案备注，独立于共享的角色数据。 */
+    private String note;
+
     /** 该角色是否已导入过玩家数据（角色详情）：0 否，1 是 */
     private Integer playerDataImported;
 
@@ -132,6 +135,14 @@ public class EfAccountBinding {
 
     public void setNickName(String nickName) {
         this.nickName = nickName;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note;
     }
 
     public Integer getPlayerDataImported() {

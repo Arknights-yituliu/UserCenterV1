@@ -7,7 +7,7 @@
 | 玩家数据 | `/oauth2/ef-accounts` | 已绑定角色列表、角色详情（玩家数据）读取与上传 |
 | 寻访记录 | `/oauth2/ef-pool-records` | 导入任务创建与轮询、已导入账户列表、寻访记录读取 |
 
-用户侧同名接口为 `/user/ef-accounts/**`、`/user/ef-pool-records/**`，请求与响应结构完全一致，仅鉴权方式不同。
+用户侧同名接口为 `/user/ef-accounts/**`、`/user/ef-pool-records/**`。档案备注 `note` 仅在用户自助列表返回，OAuth 和 PAT 不提供备注查询或修改。
 
 长期脚本也可通过 `GET /pat/ef-accounts/player-data` 读取玩家数据，凭证为 PAT，角色由令牌的 `payload.game_uid` + `server_id` 决定；响应结构与本文 2.2 一致，详见 [PAT 接口文档第 7.4 节](../pat/PAT接口文档.md#74-get-patef-accountsplayer-data终末地玩家数据)。
 

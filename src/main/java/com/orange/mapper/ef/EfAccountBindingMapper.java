@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -92,6 +93,16 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
     @Select("SELECT * FROM ef_account_binding WHERE owner_uid = #{ownerUid} AND owner_uid > 0 "
             + "ORDER BY update_time DESC, role_id ASC, server_id ASC")
     List<EfAccountBinding> selectByOwnerOrderByUpdateTime(@Param("ownerUid") Long ownerUid);
+
+    /** 只锁定本人已有的绑定，重复保存相同备注也能区分未绑定与未发生变化。 */
+    @Select("SELECT id FROM ef_account_binding WHERE role_id = #{roleId} AND server_id = #{serverId} "
+            + "AND owner_uid = #{ownerUid} AND owner_uid > 0 FOR UPDATE")
+    Long lockBindingId(@Param("roleId") String roleId, @Param("serverId") String serverId,
+                       @Param("ownerUid") Long ownerUid);
+
+    /** 显式保留最近导入时间，避免触发 MySQL 的 ON UPDATE CURRENT_TIMESTAMP。 */
+    @Update("UPDATE ef_account_binding SET note = #{note,jdbcType=VARCHAR}, update_time = update_time WHERE id = #{id}")
+    void updateNote(@Param("id") Long id, @Param("note") String note);
 
     /**
      * 统计当前用户对某个角色的绑定关系

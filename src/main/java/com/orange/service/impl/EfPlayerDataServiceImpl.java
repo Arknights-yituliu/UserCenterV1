@@ -12,9 +12,11 @@ import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
 import com.orange.entity.po.EfAccountBinding;
 import com.orange.entity.po.EfPlayerData;
+import com.orange.entity.vo.efplayer.EfAccountNoteVO;
 import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
+import com.orange.entity.vo.efplayer.EfUserAccountVO;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
 import com.orange.service.EfPlayerDataService;
@@ -93,6 +95,30 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
             accounts.add(toAccountVO(binding));
         }
         return accounts;
+    }
+
+    @Override
+    public List<EfUserAccountVO> listUserAccounts(Long uid) {
+        return bindingMapper.selectByOwnerOrderByUpdateTime(uid).stream()
+                .map(binding -> new EfUserAccountVO(toAccountVO(binding), binding.getNote(),
+                        Integer.valueOf(1).equals(binding.getPlayerDataImported())))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public EfAccountNoteVO updateAccountNote(Long uid, String roleId, String serverId, String note) {
+        validateIdentity(roleId, serverId);
+        if (note.codePointCount(0, note.length()) > 255) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "note 最多 255 个字符");
+        }
+        Long bindingId = bindingMapper.lockBindingId(roleId, serverId, uid);
+        if (bindingId == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "当前用户未绑定该角色和服务器");
+        }
+        String savedNote = note.isEmpty() ? null : note;
+        bindingMapper.updateNote(bindingId, savedNote);
+        return new EfAccountNoteVO(roleId, serverId, savedNote);
     }
 
     /**

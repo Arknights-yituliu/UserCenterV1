@@ -3,10 +3,12 @@ package com.orange.controller.user;
 import com.orange.common.context.UserContext;
 import com.orange.common.util.Result;
 import com.orange.controller.GameDataResponse;
+import com.orange.entity.dto.efplayer.EfAccountNoteUpdateRequest;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
-import com.orange.entity.vo.efplayer.EfAccountVO;
+import com.orange.entity.vo.efplayer.EfAccountNoteVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
+import com.orange.entity.vo.efplayer.EfUserAccountVO;
 import com.orange.service.EfPlayerDataService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,8 +54,15 @@ public class EfPlayerDataController {
      */
     @Operation(summary = "查询已绑定的终末地角色列表")
     @GetMapping
-    public Result<List<EfAccountVO>> listAccounts() {
-        return Result.success(efPlayerDataService.listBoundAccounts(UserContext.requireUid()));
+    public Result<List<EfUserAccountVO>> listAccounts() {
+        return Result.success(efPlayerDataService.listUserAccounts(UserContext.requireUid()));
+    }
+
+    @Operation(summary = "更新当前用户的终末地档案备注")
+    @PostMapping("/note/update")
+    public Result<EfAccountNoteVO> updateAccountNote(@Valid @RequestBody EfAccountNoteUpdateRequest request) {
+        return Result.success(efPlayerDataService.updateAccountNote(
+                UserContext.requireUid(), request.roleId(), request.serverId(), request.note()));
     }
 
     /**

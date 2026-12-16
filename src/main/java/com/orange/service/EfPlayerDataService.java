@@ -1,9 +1,11 @@
 package com.orange.service;
 
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
+import com.orange.entity.vo.efplayer.EfAccountNoteVO;
 import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
+import com.orange.entity.vo.efplayer.EfUserAccountVO;
 
 import java.util.List;
 
@@ -24,6 +26,12 @@ public interface EfPlayerDataService {
      * @return 已绑定角色列表（不含玩家数据正文），无绑定关系时返回空列表
      */
     List<EfAccountVO> listBoundAccounts(Long uid);
+
+    /** 用户自助角色列表，包含本人在每条绑定上保存的备注。 */
+    List<EfUserAccountVO> listUserAccounts(Long uid);
+
+    /** 更新本人既有绑定的备注。空字符串清空。 */
+    EfAccountNoteVO updateAccountNote(Long uid, String roleId, String serverId, String note);
 
     /**
      * 读取玩家数据：指定角色时校验绑定归属，未指定时读取已绑定角色中最近保存的数据
