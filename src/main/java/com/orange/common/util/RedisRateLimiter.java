@@ -1,5 +1,8 @@
 package com.orange.common.util;
 
+import com.orange.common.enums.ResultCode;
+import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.RateLimitedException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.concurrent.TimeUnit;
@@ -31,5 +34,22 @@ public final class RedisRateLimiter {
             redis.expire(key, ttlSeconds, TimeUnit.SECONDS);
         }
         return count == null || count <= limit;
+    }
+
+    /** 只在超限时查询当前窗口的剩余时间，不续期或重置计数器。 */
+    public static void acquireOrThrow(StringRedisTemplate redis, String key, long limit, long seconds,
+                                      ResultCode error) {
+        if (!tryAcquire(redis, key, limit, seconds)) {
+            throw rejection(redis, key, error);
+        }
+    }
+
+    public static BusinessException rejection(StringRedisTemplate redis, String key, ResultCode error) {
+        Long millis = redis.getExpire(key, TimeUnit.MILLISECONDS);
+        if (millis == null || millis < 0) {
+            // 计数键可能在两次操作之间过期，此时不编造完整的等待窗口。
+            return new BusinessException(error);
+        }
+        return new RateLimitedException(error, Math.max(1L, (millis + 999L) / 1000L));
     }
 }

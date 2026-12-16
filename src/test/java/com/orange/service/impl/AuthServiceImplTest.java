@@ -6,6 +6,7 @@ import com.orange.common.config.UserAccentProperties;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.GlobalExceptionHandler;
+import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.Result;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.entity.dto.SessionInfo;
@@ -152,11 +153,13 @@ class AuthServiceImplTest {
     @Test
     void oneHundredTwentyFirstLoginAttemptIsRejectedBeforeCheckingCredentials() {
         when(valueOperations.increment(RedisKeyUtil.rate("login-ip", IP))).thenReturn(121L);
+        when(redisTemplate.getExpire(RedisKeyUtil.rate("login-ip", IP), TimeUnit.MILLISECONDS)).thenReturn(12001L);
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.login(passwordRequest(), IP, "test", "client-1"));
 
         assertEquals(ResultCode.IP_RATE_LIMITED.getCode(), exception.getCode());
+        assertEquals(13L, exception.getRetryAfterSeconds());
         verifyNoInteractions(userInfoMapper, emailCodeService);
     }
 
@@ -189,10 +192,11 @@ class AuthServiceImplTest {
         when(valueOperations.increment(RedisKeyUtil.rate("login-ip", IP))).thenReturn(2L);
         when(valueOperations.increment(RedisKeyUtil.loginFail(ACCOUNT))).thenReturn(5L);
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.login(passwordRequest(), IP, "test", "client-1"));
 
         assertEquals(ResultCode.LOGIN_LOCKED.getCode(), exception.getCode());
+        assertEquals(180L, exception.getRetryAfterSeconds());
         verify(valueOperations).set(RedisKeyUtil.loginLock(ACCOUNT), "1", 180L, TimeUnit.SECONDS);
         verify(redisTemplate).delete(RedisKeyUtil.loginFail(ACCOUNT));
     }
@@ -218,13 +222,15 @@ class AuthServiceImplTest {
     @Test
     void lockedAccountIsRejectedWithoutCheckingCredentialsOrExtendingLock() {
         when(redisTemplate.hasKey(RedisKeyUtil.loginLock(ACCOUNT))).thenReturn(true);
+        when(redisTemplate.getExpire(RedisKeyUtil.loginLock(ACCOUNT), TimeUnit.MILLISECONDS)).thenReturn(17000L);
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.login(passwordRequest(), IP, "test", "client-1"));
 
         assertEquals(ResultCode.LOGIN_LOCKED.getCode(), exception.getCode());
-        Result<Void> response = new GlobalExceptionHandler().handleBusinessException(exception);
+        var response = new GlobalExceptionHandler().handleRateLimited(exception);
         assertEquals(30004, response.getCode());
+        assertEquals(17L, response.getData().getRetryAfterSeconds());
         assertEquals("登录失败次数过多，账号已临时锁定", response.getMsg());
         verifyNoInteractions(userInfoMapper, emailCodeService);
         verify(valueOperations, never()).increment(RedisKeyUtil.loginFail(ACCOUNT));
@@ -287,13 +293,16 @@ class AuthServiceImplTest {
     void sixthRegistrationAttemptForEmailIsRejectedWithinHourlyWindow() {
         when(valueOperations.increment(RedisKeyUtil.rate("register-ip", IP))).thenReturn(1L);
         when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(6L);
+        when(redisTemplate.getExpire(RedisKeyUtil.rate("register-email", ACCOUNT), TimeUnit.MILLISECONDS))
+                .thenReturn(2729450L);
         RegisterRequest request = new RegisterRequest();
         request.setEmail(ACCOUNT);
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.register(request, IP, "client-1"));
 
         assertEquals(ResultCode.IP_RATE_LIMITED.getCode(), exception.getCode());
+        assertEquals(2730L, exception.getRetryAfterSeconds());
         verify(redisTemplate).expire(RedisKeyUtil.rate("register-ip", IP), 600L, TimeUnit.SECONDS);
         verifyNoInteractions(userInfoMapper, emailCodeService);
     }

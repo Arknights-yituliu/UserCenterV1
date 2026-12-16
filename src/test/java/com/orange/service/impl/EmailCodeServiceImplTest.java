@@ -3,6 +3,7 @@ package com.orange.service.impl;
 import com.orange.common.config.UserAccentProperties;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.mapper.user.UserInfoMapper;
 import com.orange.service.MailService;
@@ -125,12 +126,15 @@ class EmailCodeServiceImplTest {
     @Test
     void fiftyFirstHourlyRequestIsLimitedEvenWithNewMinuteQuota() {
         counters.put(RedisKeyUtil.rate("send-code-hour", IP), 49L);
+        when(redisTemplate.getExpire(RedisKeyUtil.rate("send-code-hour", IP), TimeUnit.MILLISECONDS))
+                .thenReturn(1367000L);
         service.sendCode("fiftieth@example.com", "login", IP);
         counters.remove(RedisKeyUtil.rate("send-code", IP));
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.sendCode("fifty-first@example.com", "login", IP));
 
+        assertEquals(1367L, exception.getRetryAfterSeconds());
         assertEquals(ResultCode.CODE_SEND_TOO_FREQUENT.getCode(), exception.getCode());
         verify(mailService, times(1)).sendText(anyString(), anyString(), anyString(), any());
     }
@@ -138,12 +142,29 @@ class EmailCodeServiceImplTest {
     @Test
     void sameEmailCannotResendFromAnotherIpWithinOneMinute() {
         service.sendCode("user@example.com", "login", IP);
+        when(redisTemplate.getExpire(RedisKeyUtil.rate("send-code-email", "user@example.com"), TimeUnit.MILLISECONDS))
+                .thenReturn(650L);
 
-        BusinessException exception = assertThrows(BusinessException.class,
+        RateLimitedException exception = assertThrows(RateLimitedException.class,
                 () -> service.sendCode("user@example.com", "reset", "192.0.2.2"));
 
+        assertEquals(1L, exception.getRetryAfterSeconds());
         assertEquals(ResultCode.CODE_SEND_TOO_FREQUENT.getCode(), exception.getCode());
         verify(mailService, times(1)).sendText(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void missingWindowDoesNotInventARetryTime() {
+        String key = RedisKeyUtil.rate("send-code", IP);
+        counters.put(key, 10L);
+        when(redisTemplate.getExpire(key, TimeUnit.MILLISECONDS)).thenReturn(-2L);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.sendCode("user@example.com", "login", IP));
+
+        assertEquals(BusinessException.class, error.getClass());
+        assertEquals(30003, error.getCode());
+        verifyNoInteractions(mailService);
     }
 
     @Test

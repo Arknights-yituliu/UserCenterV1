@@ -5,6 +5,7 @@ import com.orange.common.util.LogUtil;
 import com.orange.common.util.Result;
 import com.orange.entity.dto.akoperator.AkUploadListDeserializer;
 import com.orange.entity.vo.UserConfigConflictVO;
+import com.orange.entity.vo.akoperator.RetryAfterVO;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -48,6 +49,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Result<Void>> handleBadRequest(BadRequestException e) {
         return ResponseEntity.badRequest().body(
                 Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), e.getMessage()));
+    }
+
+    @ExceptionHandler(RateLimitedException.class)
+    public Result<RetryAfterVO> handleRateLimited(RateLimitedException e) {
+        return Result.error(e.getCode(), e.getMessage(), new RetryAfterVO(e.getRetryAfterSeconds()));
     }
 
     /**

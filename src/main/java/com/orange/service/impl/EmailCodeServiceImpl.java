@@ -119,29 +119,17 @@ public class EmailCodeServiceImpl implements EmailCodeService {
 
     private void enforceIpSendLimits(String ip) {
         // IP 采用分钟与小时两个窗口，兼顾共享出口用户和发送总量。
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate,
+        RedisRateLimiter.acquireOrThrow(stringRedisTemplate,
                 RedisKeyUtil.rate("send-code", ip), userAccentProperties.getCodeSendIpLimit(),
-                userAccentProperties.getCodeSendIpWindowSeconds())) {
-            throw new BusinessException(ResultCode.CODE_SEND_TOO_FREQUENT,
-                    "同 IP 验证码请求过于频繁，请稍后再试");
-        }
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate,
+                userAccentProperties.getCodeSendIpWindowSeconds(), ResultCode.CODE_SEND_TOO_FREQUENT);
+        RedisRateLimiter.acquireOrThrow(stringRedisTemplate,
                 RedisKeyUtil.rate("send-code-hour", ip), userAccentProperties.getCodeSendIpHourlyLimit(),
-                userAccentProperties.getCodeSendIpHourlyWindowSeconds())) {
-            throw new BusinessException(ResultCode.CODE_SEND_TOO_FREQUENT,
-                    "同 IP 验证码请求已达到小时上限，请稍后再试");
-        }
+                userAccentProperties.getCodeSendIpHourlyWindowSeconds(), ResultCode.CODE_SEND_TOO_FREQUENT);
     }
 
     private void enforceEmailSendInterval(String email) {
-        long emailIntervalSeconds = userAccentProperties.getEmailSendIntervalSeconds();
-        // 同邮箱限流：间隔内只能发送一次
-        if (!RedisRateLimiter.tryAcquire(stringRedisTemplate,
-                RedisKeyUtil.rate("send-code-email", email), 1, emailIntervalSeconds)) {
-            throw new BusinessException(ResultCode.CODE_SEND_TOO_FREQUENT,
-                    "发送过于频繁，请 " + (emailIntervalSeconds / 60) + " 分钟后再试");
-        }
-
+        RedisRateLimiter.acquireOrThrow(stringRedisTemplate, RedisKeyUtil.rate("send-code-email", email),
+                1, userAccentProperties.getEmailSendIntervalSeconds(), ResultCode.CODE_SEND_TOO_FREQUENT);
     }
 
     @Override

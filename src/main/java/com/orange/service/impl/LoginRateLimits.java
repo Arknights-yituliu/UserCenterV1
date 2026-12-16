@@ -4,6 +4,7 @@ import com.orange.common.config.OAuthDirectProperties;
 import com.orange.common.config.UserAccentProperties;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
+import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.RedisRateLimiter;
 import com.orange.entity.po.UserInfo;
@@ -52,9 +53,8 @@ final class LoginRateLimits {
     }
 
     private void acquire(String biz, String target, long limit, long seconds) {
-        if (!RedisRateLimiter.tryAcquire(redis, RedisKeyUtil.rate(biz, target), limit, seconds)) {
-            throw new BusinessException(ResultCode.IP_RATE_LIMITED);
-        }
+        RedisRateLimiter.acquireOrThrow(redis, RedisKeyUtil.rate(biz, target), limit, seconds,
+                ResultCode.IP_RATE_LIMITED);
     }
 
     UserInfo verify(String account, Supplier<UserInfo> authenticate) {
@@ -75,8 +75,10 @@ final class LoginRateLimits {
     }
 
     private void checkLoginLock(String account) {
-        if (!account.isEmpty() && Boolean.TRUE.equals(redis.hasKey(RedisKeyUtil.loginLock(account)))) {
-            throw new BusinessException(ResultCode.LOGIN_LOCKED);
+        if (account.isEmpty()) return;
+        String key = RedisKeyUtil.loginLock(account);
+        if (Boolean.TRUE.equals(redis.hasKey(key))) {
+            throw RedisRateLimiter.rejection(redis, key, ResultCode.LOGIN_LOCKED);
         }
     }
 
@@ -89,7 +91,7 @@ final class LoginRateLimits {
         if (count != null && count >= users.getLoginFailLimit()) {
             redis.opsForValue().set(RedisKeyUtil.loginLock(account), "1", users.getLoginLockSeconds(), TimeUnit.SECONDS);
             redis.delete(failKey);
-            throw new BusinessException(ResultCode.LOGIN_LOCKED);
+            throw new RateLimitedException(ResultCode.LOGIN_LOCKED, users.getLoginLockSeconds());
         }
     }
 
