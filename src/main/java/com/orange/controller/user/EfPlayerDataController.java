@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -56,6 +57,14 @@ public class EfPlayerDataController {
     @GetMapping
     public Result<List<EfUserAccountVO>> listAccounts() {
         return Result.success(efPlayerDataService.listUserAccounts(UserContext.requireUid()));
+    }
+
+    @Operation(summary = "删除本人终末地档案，最后一个绑定用户同时清除共享数据")
+    @DeleteMapping("/profiles")
+    public Result<Void> deleteProfile(@RequestParam("roleId") String roleId,
+                                      @RequestParam("serverId") String serverId) {
+        efPlayerDataService.deleteProfile(UserContext.requireUid(), roleId, serverId);
+        return Result.success();
     }
 
     @Operation(summary = "更新当前用户的终末地档案备注")

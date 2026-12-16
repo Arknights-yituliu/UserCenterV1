@@ -81,6 +81,9 @@ public interface PatService {
      */
     void revoke(Long uid, Long id);
 
+    /** 删除档案时撤销本人所有应用中精确匹配该服角色的终末地单权限 PAT。 */
+    void revokeEfProfile(Long uid, String roleId, String serverId);
+
     /**
      * 作废本人名下全部 PAT（用户自助）
      *

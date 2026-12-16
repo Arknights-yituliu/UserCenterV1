@@ -9,6 +9,8 @@ import com.orange.controller.pat.PatEfPlayerDataController;
 import com.orange.controller.user.EfPlayerDataController;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.mapper.ef.EfProfileDeletionMapper;
+import com.orange.mapper.pat.TlcPatMapper;
 import com.orange.service.EfPlayerDataService;
 import com.orange.service.EfPoolRecordTaskService;
 import org.junit.jupiter.api.AfterEach;
@@ -251,6 +253,8 @@ class EfAccountNoteDatabaseTest {
             var session = new SqlSessionTemplate(factory.getObject());
             session.getConfiguration().addMapper(EfAccountBindingMapper.class);
             session.getConfiguration().addMapper(EfPlayerDataMapper.class);
+            session.getConfiguration().addMapper(EfProfileDeletionMapper.class);
+            session.getConfiguration().addMapper(TlcPatMapper.class);
             return session;
         }
 
@@ -262,9 +266,11 @@ class EfAccountNoteDatabaseTest {
             return session.getMapper(EfPlayerDataMapper.class);
         }
 
-        @Bean EfPlayerDataService service(EfAccountBindingMapper bindings, EfPlayerDataMapper players) {
+        @Bean EfPlayerDataService service(EfAccountBindingMapper bindings, EfPlayerDataMapper players,
+                                          SqlSessionTemplate session) {
             return new EfPlayerDataServiceImpl(bindings, players,
-                    new ObjectMapper(), mock(StringRedisTemplate.class));
+                    new ObjectMapper(), mock(StringRedisTemplate.class), session.getMapper(EfProfileDeletionMapper.class),
+                    new PatServiceImpl(session.getMapper(TlcPatMapper.class), null, new ObjectMapper()));
         }
     }
 }

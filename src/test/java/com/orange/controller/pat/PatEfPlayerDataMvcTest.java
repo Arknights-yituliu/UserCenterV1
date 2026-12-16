@@ -15,6 +15,7 @@ import com.orange.interceptor.UserAuthInterceptor;
 import com.orange.interceptor.WebConfig;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.mapper.ef.EfProfileDeletionMapper;
 import com.orange.service.EfPlayerDataService;
 import com.orange.service.PatPrincipal;
 import com.orange.service.PatService;
@@ -451,7 +452,8 @@ class PatEfPlayerDataMvcTest {
         @Bean
         EfPlayerDataService efPlayerDataService(EfAccountBindingMapper bindings, EfPlayerDataMapper data,
                                                StringRedisTemplate redis) {
-            return new EfPlayerDataServiceImpl(bindings, data, new ObjectMapper(), redis);
+            return new EfPlayerDataServiceImpl(bindings, data, new ObjectMapper(), redis,
+                    mock(EfProfileDeletionMapper.class), patService());
         }
 
         @Bean

@@ -280,6 +280,24 @@ public class PatServiceImpl implements PatService {
         }
     }
 
+    @Override
+    @Transactional
+    public void revokeEfProfile(Long uid, String roleId, String serverId) {
+        Long owner = requireUid(uid);
+        lockOwner(owner);
+        GameTarget target = new GameTarget(roleId, serverId);
+        var candidates = tlcPatMapper.selectList(Wrappers.<TlcPat>lambdaQuery()
+                .select(TlcPat::getId, TlcPat::getScope, TlcPat::getPayload)
+                .eq(TlcPat::getUid, owner)
+                .in(TlcPat::getScope, OAuthScope.EF_DATA_READ.getCode(), OAuthScope.EF_DATA_WRITE.getCode())
+                .isNotNull(TlcPat::getPayload));
+        for (TlcPat candidate : candidates) {
+            if (target.equals(GameTarget.from(candidate.getScope(), parsePayload(candidate.getPayload())))) {
+                revoke(owner, candidate.getId());
+            }
+        }
+    }
+
     /** 使用与读取接口一致的档案身份。个人存档的完整 UID 已唯一，非 skland 来源均读个人存档。 */
     private record GameTarget(String gameUid, String qualifier) {
         static GameTarget from(String scope, PatPayload payload) {

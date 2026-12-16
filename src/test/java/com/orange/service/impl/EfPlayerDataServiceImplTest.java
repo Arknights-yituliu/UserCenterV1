@@ -9,6 +9,8 @@ import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.mapper.ef.EfProfileDeletionMapper;
+import com.orange.service.PatService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -313,6 +315,7 @@ class EfPlayerDataServiceImplTest {
      * @return 服务实例
      */
     private EfPlayerDataServiceImpl service() {
-        return new EfPlayerDataServiceImpl(bindingMapper, playerDataMapper, new ObjectMapper(), stringRedisTemplate);
+        return new EfPlayerDataServiceImpl(bindingMapper, playerDataMapper, new ObjectMapper(), stringRedisTemplate,
+                mock(EfProfileDeletionMapper.class), mock(PatService.class));
     }
 }

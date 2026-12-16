@@ -89,6 +89,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/user/ef-accounts` | GET | 是 | 用户会话 | 按最近导入时间倒序列出本人绑定的终末地角色，含 `nickName`、`serverName`、`serverType`、`playerDataImported`、`source` 和本人备注 `note`，不含玩家数据正文。 |
+| `/user/ef-accounts/profiles` | DELETE | 是 | 用户会话 | 必传 `roleId` 和 `serverId`，解除本人绑定、清除本人对应的已完成寻访任务并撤销匹配的单权限 PAT。最后一名绑定用户删除时清除玩家快照和对应寻访明细。详见[删除游戏档案](user/终末地玩家数据接口文档.md#24-删除游戏档案)。 |
 | `/user/ef-accounts/note/update` | POST | 是 | 用户会话 | 提交列表中的 `roleId`、`serverId` 和 `note`，更新本人绑定的备注，最多 255 字符。传空字符串清空，返回 `note: null`。未绑定返回 `80008`。详见[终末地玩家数据接口](user/终末地玩家数据接口文档.md#23-更新档案备注)。 |
 | `/user/ef-accounts/player-data` | GET | 是 | 用户会话 | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由当前用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
 | `/user/ef-accounts/player-data/save` | POST | 是 | 用户会话 | 保存终末地玩家数据：整份 JSON 文本直接落库，已有则覆盖，首次上传同时建立角色绑定。 |

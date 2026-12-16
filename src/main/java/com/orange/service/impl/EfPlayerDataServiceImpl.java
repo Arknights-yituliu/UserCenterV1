@@ -19,9 +19,12 @@ import com.orange.entity.vo.efplayer.EfPlayerDataVO;
 import com.orange.entity.vo.efplayer.EfUserAccountVO;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.mapper.ef.EfPlayerDataMapper;
+import com.orange.mapper.ef.EfProfileDeletionMapper;
 import com.orange.service.EfPlayerDataService;
+import com.orange.service.PatService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
@@ -62,6 +65,8 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
     private final EfPlayerDataMapper playerDataMapper;
     private final ObjectMapper objectMapper;
     private final StringRedisTemplate stringRedisTemplate;
+    private final EfProfileDeletionMapper deletionMapper;
+    private final PatService patService;
 
     /**
      * 构造器注入依赖
@@ -70,15 +75,21 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
      * @param playerDataMapper    玩家数据 Mapper
      * @param objectMapper        JSON 序列化器
      * @param stringRedisTemplate Redis 客户端，用于跨实例的原子限流
+     * @param deletionMapper      删除同服角色档案及共享数据
+     * @param patService          撤销档案专属令牌
      */
     public EfPlayerDataServiceImpl(EfAccountBindingMapper bindingMapper,
                                    EfPlayerDataMapper playerDataMapper,
                                    ObjectMapper objectMapper,
-                                   StringRedisTemplate stringRedisTemplate) {
+                                   StringRedisTemplate stringRedisTemplate,
+                                   EfProfileDeletionMapper deletionMapper,
+                                   PatService patService) {
         this.bindingMapper = bindingMapper;
         this.playerDataMapper = playerDataMapper;
         this.objectMapper = objectMapper;
         this.stringRedisTemplate = stringRedisTemplate;
+        this.deletionMapper = deletionMapper;
+        this.patService = patService;
     }
 
     /**
@@ -103,6 +114,30 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
                 .map(binding -> new EfUserAccountVO(toAccountVO(binding), binding.getNote(),
                         Integer.valueOf(1).equals(binding.getPlayerDataImported())))
                 .toList();
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public void deleteProfile(Long uid, String roleId, String serverId) {
+        validateIdentity(roleId, serverId);
+        // 同服角色只有一份共享数据，锁定绑定后再判断是否为最后一名用户。
+        List<Long> owners = deletionMapper.lockOwners(roleId, serverId);
+        if (!owners.contains(uid) || deletionMapper.deleteBinding(uid, roleId, serverId) != 1) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "当前用户未绑定该角色和服务器");
+        }
+        patService.revokeEfProfile(uid, roleId, serverId);
+        // 寻访任务没有服务器字段，目前仅服 1 支持寻访。
+        boolean poolServer = "1".equals(serverId);
+        if (poolServer) {
+            deletionMapper.deleteCompletedTasks(uid, roleId);
+        }
+        if (owners.size() == 1) {
+            deletionMapper.deletePlayerData(roleId, serverId);
+            if (poolServer) {
+                deletionMapper.deleteCharacters(roleId, serverId);
+                deletionMapper.deleteWeapons(roleId, serverId);
+            }
+        }
     }
 
     @Override
@@ -256,7 +291,7 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
         if (roleId == null || !ROLE_ID_PATTERN.matcher(roleId).matches()) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "roleId必须为不超过32位的可见ASCII字符");
         }
-        if (!SERVER_ID_PATTERN.matcher(serverId).matches()) {
+        if (serverId == null || !SERVER_ID_PATTERN.matcher(serverId).matches()) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "serverId必须为不超过16位的可见ASCII字符");
         }
     }

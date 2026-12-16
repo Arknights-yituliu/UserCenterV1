@@ -30,6 +30,9 @@ public interface EfPlayerDataService {
     /** 用户自助角色列表，包含本人在每条绑定上保存的备注。 */
     List<EfUserAccountVO> listUserAccounts(Long uid);
 
+    /** 删除本人的档案和专属 PAT，最后一个用户解绑时移除该服角色的共享数据。 */
+    void deleteProfile(Long uid, String roleId, String serverId);
+
     /** 更新本人既有绑定的备注。空字符串清空。 */
     EfAccountNoteVO updateAccountNote(Long uid, String roleId, String serverId, String note);
 
