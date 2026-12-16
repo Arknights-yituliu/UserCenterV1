@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.AkAccountExceptionHandler;
+import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.controller.oauth.OAuthEfPlayerDataController;
 import com.orange.controller.pat.PatEfPlayerDataController;
 import com.orange.controller.user.EfPlayerDataController;
@@ -77,7 +78,7 @@ class EfAccountNoteDatabaseTest {
                 """);
         mvc = MockMvcBuilders.standaloneSetup(new EfPlayerDataController(service),
                         new OAuthEfPlayerDataController(service), new PatEfPlayerDataController(service))
-                .setControllerAdvice(new AkAccountExceptionHandler()).build();
+                .setControllerAdvice(new AkAccountExceptionHandler(), new GlobalExceptionHandler()).build();
         UserContext.set(1L, null, "endfield-data.read");
     }
 
@@ -119,6 +120,41 @@ class EfAccountNoteDatabaseTest {
                 """).andExpect(jsonPath("$.data.note").value(nullValue()));
         mvc.perform(get(LIST)).andExpect(jsonPath("$.data[1].note").hasJsonPath())
                 .andExpect(jsonPath("$.data[1].note").value(nullValue()));
+    }
+
+    @Test
+    void oauthUpdatesAndClearsOnlyTheTokenOwnersExistingBinding() throws Exception {
+        String path = "/oauth2/ef-accounts/note/update";
+        UserContext.set(1L, null, "endfield-data.write");
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleId":"Role","serverId":"1","note":"主号","ownerUid":2}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.roleId").value("Role"))
+                .andExpect(jsonPath("$.data.serverId").value("1"))
+                .andExpect(jsonPath("$.data.note").value("主号"));
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(1L).get(1).getNote()).isEqualTo("主号");
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(2L).get(1).getNote()).isEqualTo("他人备注");
+
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleId":"Role","serverId":"2","note":"未绑定"}
+                                """))
+                .andExpect(jsonPath("$.code").value(80008));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleId":"Role","serverId":"1"}
+                                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10002));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleId":"Role","serverId":"1","note":""}
+                                """))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.note").hasJsonPath())
+                .andExpect(jsonPath("$.data.note").value(nullValue()));
+        assertThat(bindings.selectByOwnerOrderByUpdateTime(1L).get(1).getNote()).isNull();
     }
 
     @Test

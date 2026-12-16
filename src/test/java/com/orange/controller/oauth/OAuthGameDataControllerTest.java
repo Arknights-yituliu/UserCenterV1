@@ -3,6 +3,7 @@ package com.orange.controller.oauth;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.AkAccountExceptionHandler;
+import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.controller.user.AkAccountController;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.vo.akoperator.AkAccountVO;
@@ -10,6 +11,7 @@ import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.service.AkAccountService;
 import com.orange.service.AkOperatorStateCustomService;
+import com.orange.service.EfPlayerDataService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +40,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** OAuth 游戏数据控制器权限边界测试。 */
@@ -79,6 +82,30 @@ class OAuthGameDataControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].source").value("third_party"))
                 .andExpect(jsonPath("$.data[0].origin").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void accountNotesRequireTheMatchingGameWriteScope() throws Exception {
+        var accounts = mock(AkAccountService.class);
+        var players = mock(EfPlayerDataService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(
+                        new OAuthAkAccountController(accounts, mock(AkOperatorStateCustomService.class)),
+                        new OAuthEfPlayerDataController(players))
+                .setControllerAdvice(new AkAccountExceptionHandler(), new GlobalExceptionHandler()).build();
+
+        UserContext.set(7L, null, "arknights-data.read,endfield-data.write");
+        mvc.perform(post("/oauth2/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"akUid":"7_1","source":"custom","note":"主号"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(80008));
+        UserContext.set(7L, null, "endfield-data.read,arknights-data.write");
+        mvc.perform(post("/oauth2/ef-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleId":"Role","serverId":"1","note":"主号"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(80008));
+        verifyNoInteractions(accounts, players);
     }
 
     @Test

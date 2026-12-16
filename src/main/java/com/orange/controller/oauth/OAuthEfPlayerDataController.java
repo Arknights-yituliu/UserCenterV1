@@ -4,7 +4,9 @@ import com.orange.common.context.UserContext;
 import com.orange.common.enums.OAuthScope;
 import com.orange.common.util.Result;
 import com.orange.controller.GameDataResponse;
+import com.orange.entity.dto.efplayer.EfAccountNoteUpdateRequest;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
+import com.orange.entity.vo.efplayer.EfAccountNoteVO;
 import com.orange.entity.vo.efplayer.EfAccountVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataSaveResultVO;
 import com.orange.entity.vo.efplayer.EfPlayerDataVO;
@@ -25,7 +27,7 @@ import java.util.List;
 /**
  * OAuth 授权访问的终末地玩家数据接口
  *
- * <p>查询绑定角色与读取玩家数据需要 {@code endfield-data.read}，保存玩家数据需要
+ * <p>查询绑定角色与读取玩家数据需要 {@code endfield-data.read}，保存玩家数据和更新档案备注需要
  * {@code endfield-data.write}；上级范围 {@code gama-data.read} / {@code gama-data.write} 同样放行。
  * 用户身份取自 access_token，请求参数不能指定或覆盖；
  * 角色归属校验与用户侧接口一致，玩家数据按 {@code roleId} + {@code serverId} 由全部绑定用户共享。</p>
@@ -58,6 +60,14 @@ public class OAuthEfPlayerDataController {
     public Result<List<EfAccountVO>> listAccounts() {
         UserContext.requireScope(OAuthScope.EF_DATA_READ);
         return Result.success(efPlayerDataService.listBoundAccounts(UserContext.requireUid()));
+    }
+
+    @Operation(summary = "更新当前用户的终末地档案备注（OAuth）")
+    @PostMapping("/note/update")
+    public Result<EfAccountNoteVO> updateAccountNote(@Valid @RequestBody EfAccountNoteUpdateRequest request) {
+        UserContext.requireScope(OAuthScope.EF_DATA_WRITE);
+        return Result.success(efPlayerDataService.updateAccountNote(
+                UserContext.requireUid(), request.roleId(), request.serverId(), request.note()));
     }
 
     /**

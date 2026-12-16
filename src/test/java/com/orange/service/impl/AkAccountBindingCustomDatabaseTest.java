@@ -105,23 +105,24 @@ class AkAccountBindingCustomDatabaseTest {
         context.close();
     }
 
-    @Test
-    void updatesAndClearsNotesForBothSourcesWithoutChangingAccountOrder() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts/note/update", "/oauth2/ak-accounts/note/update"})
+    void updatesAndClearsNotesForBothSourcesWithoutChangingAccountOrder(String path) throws Exception {
         jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid, note, update_time) VALUES "
                 + "('game', ?, NULL, '2025-01-01 00:00:00'), ('game', ?, '其他用户备注', '2025-01-01 00:00:00')",
                 OWNER, OWNER + 1);
         service.createProfile(OWNER, MAIN, "third_party", null);
         var originalProfileTime = customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getUpdateTime();
         var mvc = accountMvc();
-        UserContext.set(OWNER, null, null);
+        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "arknights-data.write" : null);
 
-        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"game","source":"skland","note":"森空岛主号"}
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.note").value("森空岛主号"));
-        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"12345_1","source":"third_party","note":"第三方存档"}
                                 """))
@@ -137,8 +138,9 @@ class AkAccountBindingCustomDatabaseTest {
                 """, """
                 {"akUid":"12345_1","source":"third_party","note":""}
                 """)) {
-            mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON).content(body))
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.note").hasJsonPath())
                     .andExpect(jsonPath("$.data.note").value(nullValue()));
         }
         mvc.perform(get("/user/ak-accounts"))
@@ -179,24 +181,25 @@ class AkAccountBindingCustomDatabaseTest {
                 .andExpect(jsonPath("$.data[0].akUid").value(MAIN));
     }
 
-    @Test
-    void rejectsWrongSourceUnownedAccountAndMissingNote() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/user/ak-accounts/note/update", "/oauth2/ak-accounts/note/update"})
+    void rejectsWrongSourceUnownedAccountAndMissingNote(String path) throws Exception {
         service.createProfile(OWNER, MAIN, "third_party", "原备注");
         jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid) VALUES ('game', ?)", OWNER + 1);
         var mvc = accountMvc();
-        UserContext.set(OWNER, null, null);
+        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "arknights-data.write" : null);
 
-        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"12345_1","source":"custom","note":"新备注"}
                                 """))
                 .andExpect(jsonPath("$.code").value(10002));
-        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"game","source":"skland","note":"新备注"}
                                 """))
                 .andExpect(jsonPath("$.code").value(80008));
-        mvc.perform(post("/user/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"12345_1","source":"third_party"}
                                 """))
@@ -205,7 +208,9 @@ class AkAccountBindingCustomDatabaseTest {
     }
 
     private MockMvc accountMvc() {
-        return MockMvcBuilders.standaloneSetup(new AkAccountController(context.getBean(AkAccountService.class), service))
+        var accounts = context.getBean(AkAccountService.class);
+        return MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, service),
+                        new OAuthAkAccountController(accounts, service))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
     }
 

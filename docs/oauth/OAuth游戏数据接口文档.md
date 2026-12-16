@@ -21,7 +21,7 @@ Authorization: Bearer <access_token>
 | scope | 可访问接口 |
 | --- | --- |
 | `arknights-data.read` | 读取已绑定游戏账号、干员数据和仓库物品存量 |
-| `arknights-data.write` | 保存游戏账号角色信息、干员数据与个人存档干员数据，设置默认来源，解除绑定 |
+| `arknights-data.write` | 保存游戏账号角色信息、干员数据与个人存档干员数据，更新档案备注，设置默认来源，解除绑定 |
 | `gama-data.read` | 上级范围：覆盖全部游戏的读取能力，等价于持有一切 `*-data.read` |
 | `gama-data.write` | 上级范围：覆盖全部游戏的写入能力，等价于持有一切 `*-data.write` |
 
@@ -91,6 +91,7 @@ HTTP `200`：
     {
       "akUid": "123456789",
       "source": "skland",
+      "note": null,
       "defaultFlag": true,
       "createTime": "2026-09-20T10:00:00",
       "updateTime": "2026-09-28T18:30:00",
@@ -101,6 +102,7 @@ HTTP `200`：
     {
       "akUid": "12345_1",
       "source": "third_party",
+      "note": "主号",
       "defaultFlag": false,
       "createTime": "2026-09-26T21:15:00",
       "updateTime": "2026-09-27T21:15:00",
@@ -211,6 +213,26 @@ Authorization: Bearer <access_token>
 | `200` | `80001` | access token 缺失、无效或已过期 |
 | `200` | `80008` | 缺少 `arknights-data.write`，或游戏账号不在当前令牌用户名下 |
 | `200` | `10002` | `akUid` 未携带或格式非法 |
+
+### 2.5 更新档案备注
+
+```http
+POST /oauth2/ak-accounts/note/update
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{"akUid":"12345_1","source":"third_party","note":"主号"}
+```
+
+需要 `arknights-data.write`。三个字段均必填。`akUid` 和 `source` 原样取自账号列表。`skland` 更新令牌用户的森空岛绑定备注，其他来源更新本人的已有个人存档，来源须与建档时一致。`note` 最多 255 个字符，传 `""` 清空，不能传 `null`。
+
+```json
+{"code":200,"msg":"操作成功","data":{"akUid":"12345_1","source":"third_party","note":"主号"}}
+```
+
+清空后 `data.note` 为 `null`。账号列表会显示新备注，档案的 `updateTime` 保持不变。
+
+缺少写权限或未绑定指定森空岛账号时返回 `80008`。参数校验失败、个人存档不存在或来源不一致时返回 `10002`。
 
 ## 3. 干员数据
 

@@ -4,10 +4,10 @@
 
 | 模块 | 前缀 | 说明 |
 | --- | --- | --- |
-| 玩家数据 | `/oauth2/ef-accounts` | 已绑定角色列表、角色详情（玩家数据）读取与上传 |
+| 玩家数据 | `/oauth2/ef-accounts` | 已绑定角色列表、档案备注更新、角色详情（玩家数据）读取与上传 |
 | 寻访记录 | `/oauth2/ef-pool-records` | 导入任务创建与轮询、已导入账户列表、寻访记录读取 |
 
-用户侧同名接口为 `/user/ef-accounts/**`、`/user/ef-pool-records/**`。档案备注 `note` 仅在用户自助列表返回，OAuth 和 PAT 不提供备注查询或修改。
+用户侧同名接口为 `/user/ef-accounts/**`、`/user/ef-pool-records/**`。OAuth 可[更新档案备注](#24-更新档案备注)，更新成功后返回本次保存的内容。OAuth 和 PAT 的角色列表均不返回备注，PAT 不提供备注修改接口。
 
 长期脚本也可通过 `GET /pat/ef-accounts/player-data` 读取玩家数据。角色优先取查询参数 `roleId` 和 `serverId`，其次取 PAT 的 payload，两者都省略时读取本人最近保存的数据。响应结构与本文 2.2 一致，详见 [PAT 接口文档第 7.4 节](../pat/PAT接口文档.md#74-get-patef-accountsplayer-data终末地玩家数据)。
 
@@ -30,7 +30,7 @@ Authorization: Bearer <access_token>
 | scope | 可访问接口 |
 | --- | --- |
 | `endfield-data.read` | 查询已绑定角色、读取玩家数据、查询任务状态、查询已导入账户、读取寻访记录 |
-| `endfield-data.write` | 保存玩家数据、创建寻访记录导入任务 |
+| `endfield-data.write` | 保存玩家数据、更新档案备注、创建寻访记录导入任务 |
 | `gama-data.read` | 上级范围：覆盖全部游戏的读取能力，等价于持有一切 `*-data.read` |
 | `gama-data.write` | 上级范围：覆盖全部游戏的写入能力，等价于持有一切 `*-data.write` |
 
@@ -294,6 +294,30 @@ Authorization: Bearer <access_token>
 | `200` | `30008` | 游戏数据上传繁忙，请稍后重试 |
 | `200` | `40003` | 限流服务不可用 |
 | `200` | `40001` | 服务端内部错误 |
+
+### 2.4 更新档案备注
+
+```http
+POST /oauth2/ef-accounts/note/update
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{"roleId":"123456789","serverId":"1","note":"主号"}
+```
+
+需要 `endfield-data.write`。三个字段均必填。`roleId` 和 `serverId` 原样取自角色列表，大小写须一致。空服务器传 `""`，仅匹配已有的空服务器绑定。`note` 最多 255 个 Unicode 码点，保留首尾空格，传 `""` 清空，不能传 `null`。
+
+```json
+{"code":200,"msg":"操作成功","data":{"roleId":"123456789","serverId":"1","note":"主号"}}
+```
+
+清空后 `data.note` 为 `null`。仅更新令牌用户在指定服务器上的既有绑定，不创建绑定，不影响其他用户、共享数据或最近导入时间。
+
+| HTTP 状态 | `code` | 含义 |
+| --- | --- | --- |
+| `200` | `80008` | 缺少写权限，或令牌用户未绑定该角色和服务器 |
+| `400` | `10002` | 缺少必填字段、字段为 `null` 或 `roleId` 为空白 |
+| `200` | `10002` | 角色或服务器格式非法，或备注超过长度限制 |
 
 ## 3. 寻访记录
 

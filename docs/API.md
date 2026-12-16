@@ -188,6 +188,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号和个人存档，含来源标识）。 |
+| `/oauth2/ak-accounts/note/update` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 传 `akUid`、`source` 和 `note` 更新本人的森空岛账号或个人存档备注，空字符串清空。详见[更新档案备注](oauth/OAuth游戏数据接口文档.md#25-更新档案备注)。 |
 | `/oauth2/ak-accounts/profiles` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 发送 `{}` 自动分配个人档案位，也可指定本人的 `subaccountUid` 创建或获取存档。 |
 | `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，两者均取自账号列表。缺失、空白或存档来源不一致返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
 | `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
@@ -197,6 +198,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/oauth2/ef-accounts` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询当前令牌用户已绑定的终末地角色列表（不含玩家数据正文），按最近导入时间倒序。 |
+| `/oauth2/ef-accounts/note/update` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 传 `roleId`、`serverId` 和 `note` 更新本人已绑定角色在指定服的备注，空字符串清空。详见[更新档案备注](oauth/OAuth终末地数据接口文档.md#24-更新档案备注)。 |
 | `/oauth2/ef-accounts/player-data` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由令牌用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
 | `/oauth2/ef-accounts/player-data/save` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
 
