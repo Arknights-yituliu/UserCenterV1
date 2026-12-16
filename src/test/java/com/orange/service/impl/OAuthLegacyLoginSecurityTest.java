@@ -152,7 +152,7 @@ class OAuthLegacyLoginSecurityTest {
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.directLogin("channel", "password", account, "password", null, ip));
 
-        assertEquals((lockSeconds > 0 ? ResultCode.LOGIN_LOCKED : ResultCode.USER_NOT_FOUND).getCode(),
+        assertEquals((lockSeconds > 0 ? ResultCode.LOGIN_LOCKED : ResultCode.PASSWORD_ERROR).getCode(),
                 exception.getCode());
         verify(valueOperations).increment(RedisKeyUtil.loginFail(account));
         verify(valueOperations, never()).increment(RedisKeyUtil.rate("direct-login-account-fail", account));
@@ -187,12 +187,13 @@ class OAuthLegacyLoginSecurityTest {
         for (int attempt = 0; attempt < 3; attempt++) {
             BusinessException exception = assertThrows(BusinessException.class,
                     () -> service.login(request, ip, "test", "client-1"));
-            assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
+            assertEquals(ResultCode.PASSWORD_ERROR.getCode(), exception.getCode());
         }
         BusinessException fourth = assertThrows(BusinessException.class,
                 () -> service.directLogin("channel", "password", account.toUpperCase(java.util.Locale.ROOT),
                         "wrong", null, ip));
-        assertEquals(ResultCode.USER_NOT_FOUND.getCode(), fourth.getCode());
+        assertEquals(ResultCode.PASSWORD_ERROR.getCode(), fourth.getCode());
+        assertEquals("账号或密码错误", fourth.getMessage());
         BusinessException fifth = assertThrows(BusinessException.class,
                 () -> service.directLogin("channel", "password", account, "wrong", null, ip));
 
@@ -253,7 +254,7 @@ class OAuthLegacyLoginSecurityTest {
             String account = "missing-user-" + index;
             BusinessException exception = assertThrows(BusinessException.class,
                     () -> service.directLogin("channel", "password", account, "wrong", null, ip));
-            assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
+            assertEquals(ResultCode.PASSWORD_ERROR.getCode(), exception.getCode());
         }
         UserInfo user = new UserInfo();
         user.setUid(9L);

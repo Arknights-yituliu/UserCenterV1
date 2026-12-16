@@ -59,6 +59,9 @@ public class AuthServiceImpl implements AuthService {
     /** 登录方式常量：密码 */
     private static final String TYPE_PASSWORD = "password";
 
+    /** 账号不存在或未设置密码时也执行一次 BCrypt 校验，避免直接跳过计算。 */
+    private static final String DUMMY_PASSWORD_HASH = new BCryptPasswordEncoder().encode("unused");
+
     /** 登录方式常量：邮箱验证码 */
     private static final String TYPE_EMAIL_CODE = "email";
 
@@ -224,7 +227,7 @@ public class AuthServiceImpl implements AuthService {
     /**
      * 发送重设密码验证码到账号绑定的邮箱
      *
-     * <p>账号为邮箱或用户名；账号不存在抛用户不存在，未绑定邮箱抛 EMAIL_NOT_BOUND</p>
+     * <p>找回密码时，账号不存在与未绑定邮箱使用相同的错误码和提示。</p>
      *
      * @param account 账号（邮箱或用户名）
      * @param ip      请求 IP（限流维度）
@@ -256,8 +259,8 @@ public class AuthServiceImpl implements AuthService {
 
     private UserInfo requireResetAccount(String account) {
         UserInfo user = findUserByAccount(account);
-        if (!StringUtils.hasText(user.getEmail())) {
-            throw new BusinessException(ResultCode.EMAIL_NOT_BOUND);
+        if (user == null || !StringUtils.hasText(user.getEmail())) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND, "账号不存在");
         }
         return user;
     }
@@ -266,18 +269,14 @@ public class AuthServiceImpl implements AuthService {
      * 按账号（邮箱或用户名）定位用户
      *
      * @param account 账号
-     * @return 用户实体
+     * @return 用户实体，未找到时返回 null，由调用方按业务场景提示
      */
     private UserInfo findUserByAccount(String account) {
         if (account == null || account.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "账号不能为空");
         }
-        UserInfo user = userMapper.selectOne(Wrappers.<UserInfo>lambdaQuery()
+        return userMapper.selectOne(Wrappers.<UserInfo>lambdaQuery()
                 .and(w -> w.eq(UserInfo::getEmail, account).or().eq(UserInfo::getUserName, account)));
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-        return user;
     }
 
     /**
@@ -622,7 +621,9 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ResultCode.PARAM_ERROR, "用户名/邮箱和密码不能为空");
         }
         UserInfo user = findUserByAccount(account);
-        if (!passwordEncoder.matches(password, user.getPassword())) {
+        boolean hasPassword = user != null && StringUtils.hasText(user.getPassword());
+        boolean matches = passwordEncoder.matches(password, hasPassword ? user.getPassword() : DUMMY_PASSWORD_HASH);
+        if (!hasPassword || !matches) {
             throw new BusinessException(ResultCode.PASSWORD_ERROR);
         }
         return user;

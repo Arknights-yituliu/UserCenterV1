@@ -27,8 +27,8 @@ public enum ResultCode {
     // ---------- 2xxxx 账号错误 ----------
     /** 用户不存在 */
     USER_NOT_FOUND(20001, "用户不存在"),
-    /** 密码错误 */
-    PASSWORD_ERROR(20002, "密码错误"),
+    /** 密码登录时不区分账号不存在和密码不匹配 */
+    PASSWORD_ERROR(20002, "账号或密码错误"),
     /** 邮箱已被注册 */
     EMAIL_ALREADY_EXISTS(20003, "该邮箱已被注册"),
     /** 账号被封禁 */

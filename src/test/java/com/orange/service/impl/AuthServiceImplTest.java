@@ -11,6 +11,7 @@ import com.orange.common.util.RedisKeyUtil;
 import com.orange.entity.dto.SessionInfo;
 import com.orange.entity.dto.auth.LoginRequest;
 import com.orange.entity.dto.auth.RegisterRequest;
+import com.orange.entity.dto.auth.ResetPasswordRequest;
 import com.orange.entity.po.UserInfo;
 import com.orange.mapper.log.LoginLogMapper;
 import com.orange.mapper.oauth.OAuthClientMapper;
@@ -30,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.concurrent.TimeUnit;
 
@@ -75,6 +77,46 @@ class AuthServiceImplTest {
                 new OAuthDirectProperties());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "unbound", "blank"})
+    void resetEndpointsReportTheSameUnavailableAccount(String scenario) {
+        UserInfo user = new UserInfo();
+        if ("blank".equals(scenario)) {
+            user.setEmail("   ");
+        }
+        when(userInfoMapper.selectOne(any())).thenReturn("missing".equals(scenario) ? null : user);
+        ResetPasswordRequest request = new ResetPasswordRequest();
+        request.setAccount(ACCOUNT);
+
+        BusinessException send = assertThrows(BusinessException.class, () -> service.sendResetCode(ACCOUNT, IP));
+        BusinessException reset = assertThrows(BusinessException.class, () -> service.resetPassword(request));
+
+        assertEquals(ResultCode.USER_NOT_FOUND.getCode(), send.getCode());
+        assertEquals("账号不存在", send.getMessage());
+        assertEquals(send.getCode(), reset.getCode());
+        assertEquals(send.getMessage(), reset.getMessage());
+        verifyNoInteractions(emailCodeService);
+        verify(userInfoMapper, never()).updateById(any(UserInfo.class));
+    }
+
+    @Test
+    void resetUsesBoundEmailAndResetPurpose() {
+        UserInfo user = new UserInfo();
+        user.setEmail(ACCOUNT);
+        when(userInfoMapper.selectOne(any())).thenReturn(user);
+        service.sendResetCode("example", IP);
+        verify(emailCodeService).sendCode(ACCOUNT, "reset", IP);
+
+        ResetPasswordRequest request = new ResetPasswordRequest();
+        request.setAccount("example");
+        request.setCode("wrong");
+        doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService)
+                .verifyCode(ACCOUNT, "reset", "wrong");
+        BusinessException error = assertThrows(BusinessException.class, () -> service.resetPassword(request));
+        assertEquals(ResultCode.CODE_ERROR.getCode(), error.getCode());
+        verify(userInfoMapper, never()).updateById(any(UserInfo.class));
+    }
+
     @Test
     void sessionExpiresAfterNinetyDays() {
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
@@ -84,6 +126,27 @@ class AuthServiceImplTest {
         verify(valueOperations).set(eq(RedisKeyUtil.token(token)), anyString(),
                 eq(7776000L), eq(TimeUnit.SECONDS));
         verify(setOperations).add(RedisKeyUtil.uidSession(9L), token);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "wrong", "unset"})
+    void passwordLoginDoesNotDiscloseAccountState(String scenario) {
+        if (!"missing".equals(scenario)) {
+            UserInfo user = new UserInfo();
+            if ("wrong".equals(scenario)) {
+                user.setPassword(new BCryptPasswordEncoder().encode("different"));
+            }
+            when(userInfoMapper.selectOne(any())).thenReturn(user);
+        }
+        LoginRequest request = passwordRequest();
+        request.setPassword("unused");
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.login(request, IP, "test", "client-1"));
+        Result<Void> response = new GlobalExceptionHandler().handleBusinessException(exception);
+        assertEquals(20002, response.getCode());
+        assertEquals("账号或密码错误", response.getMsg());
+        verify(valueOperations).increment(RedisKeyUtil.loginFail(ACCOUNT));
+        verifyNoInteractions(emailCodeService, setOperations);
     }
 
     @Test
@@ -104,7 +167,7 @@ class AuthServiceImplTest {
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.login(passwordRequest(), IP, "test", "client-1"));
 
-        assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
+        assertEquals(ResultCode.PASSWORD_ERROR.getCode(), exception.getCode());
         verify(userInfoMapper).selectOne(any());
     }
 
@@ -116,7 +179,7 @@ class AuthServiceImplTest {
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.login(passwordRequest(), IP, "test", "client-1"));
 
-        assertEquals(ResultCode.USER_NOT_FOUND.getCode(), exception.getCode());
+        assertEquals(ResultCode.PASSWORD_ERROR.getCode(), exception.getCode());
         verify(redisTemplate).expire(RedisKeyUtil.rate("login-ip", IP), 60L, TimeUnit.SECONDS);
         verify(redisTemplate).expire(RedisKeyUtil.loginFail(ACCOUNT), 900L, TimeUnit.SECONDS);
     }
