@@ -63,6 +63,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -149,6 +150,33 @@ class AkAccountBindingCustomDatabaseTest {
                 LocalDateTime.class, OWNER)).isEqualTo(LocalDateTime.of(2025, 1, 1, 0, 0));
         assertThat(jdbc.queryForObject("SELECT note FROM ak_account_binding WHERE owner_uid = ?",
                 String.class, OWNER + 1)).isEqualTo("其他用户备注");
+    }
+
+    @Test
+    void reloadingAfterDeleteKeepsTheOtherSourceAndOtherOwners() throws Exception {
+        jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid) VALUES (?, ?), (?, ?)",
+                MAIN, OWNER, MAIN, OWNER + 1);
+        service.createProfile(OWNER, MAIN, "manual", "个人");
+        service.createProfile(OWNER, ALT, "manual", "保留");
+        var mvc = accountMvc();
+        UserContext.set(OWNER, null, null);
+        mvc.perform(get("/user/ak-accounts")).andExpect(jsonPath("$.data.length()").value(3));
+        mvc.perform(delete("/user/ak-accounts/profiles").param("akUid", MAIN).param("source", "manual"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        mvc.perform(get("/user/ak-accounts"))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[?(@.source == 'skland' && @.akUid == '%s')]", MAIN).isNotEmpty())
+                .andExpect(jsonPath("$.data[?(@.source == 'manual' && @.akUid == '%s')]", ALT).isNotEmpty());
+        mvc.perform(delete("/user/ak-accounts/profiles").param("akUid", MAIN).param("source", "skland"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        mvc.perform(get("/user/ak-accounts"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].akUid").value(ALT))
+                .andExpect(jsonPath("$.data[0].note").value("保留"));
+        UserContext.set(OWNER + 1, null, null);
+        mvc.perform(get("/user/ak-accounts"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].akUid").value(MAIN));
     }
 
     @Test
@@ -488,12 +516,18 @@ class AkAccountBindingCustomDatabaseTest {
                     session.getMapper(AkSkinStateMapper.class), session.getMapper(AkPlayerInfoSnapshotMapper.class));
         }
 
+        @Bean AkAccountUnbindExecutor unbindExecutor(SqlSessionTemplate session) {
+            return new AkAccountUnbindExecutor(session.getMapper(AkAccountBindingMapper.class),
+                    session.getMapper(AkDefaultSourceMapper.class));
+        }
+
         @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService,
-                                        AkOperatorSaveExecutor executor, StringRedisTemplate redis) {
+                                        AkOperatorSaveExecutor executor, AkAccountUnbindExecutor unbindExecutor,
+                                        StringRedisTemplate redis) {
             return new AkAccountServiceImpl(session.getMapper(AkAccountBindingMapper.class),
                     session.getMapper(AkDefaultSourceMapper.class), session.getMapper(AkOperatorStateMapper.class),
                     session.getMapper(AkItemDataMapper.class), session.getMapper(AkSkinStateMapper.class),
-                    session.getMapper(AkAccountBindingCustomMapper.class), customService, executor, null, redis,
+                    session.getMapper(AkAccountBindingCustomMapper.class), customService, executor, unbindExecutor, redis,
                     new ObjectMapper());
         }
     }
