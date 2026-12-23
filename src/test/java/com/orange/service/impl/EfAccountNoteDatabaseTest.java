@@ -224,7 +224,7 @@ class EfAccountNoteDatabaseTest {
     @Test
     void poolReadsOnlyServerOneAndFillsMissingServerMetadata() {
         db.update("UPDATE ef_account_binding SET pool_record_imported=1, nick_name='旧' WHERE server_id=''");
-        var pools = new EfPoolRecordTaskService(null, bindings, null, null, null);
+        var pools = new EfPoolRecordTaskService(null, bindings, null, null, null, null);
         assertThat(bindings.selectPoolBinding("Role", "1", 1L)).isNull();
         assertThat(pools.listImportedAccounts(1L)).isEmpty();
         bindings.upsertPoolRecordBinding("Role", "1", 1L, null, null, "新");

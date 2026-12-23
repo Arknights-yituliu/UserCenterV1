@@ -18,8 +18,6 @@ public interface EfProfileDeletionMapper {
     @Delete("DELETE FROM ef_account_binding WHERE owner_uid = #{uid} AND role_id = #{roleId} AND server_id = #{serverId}")
     int deleteBinding(@Param("uid") Long uid, @Param("roleId") String roleId, @Param("serverId") String serverId);
 
-    @Delete("DELETE FROM ef_player_pool_record_task WHERE owner_uid = #{uid} AND role_id = #{roleId} AND complete_flag = 1")
-    int deleteCompletedTasks(@Param("uid") Long uid, @Param("roleId") String roleId);
 
     @Delete("DELETE FROM ef_player_data WHERE role_id = #{roleId} AND server_id = #{serverId}")
     int deletePlayerData(@Param("roleId") String roleId, @Param("serverId") String serverId);

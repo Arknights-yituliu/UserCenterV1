@@ -22,6 +22,16 @@ import java.util.List;
 @Mapper
 public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
 
+    /** 首次资源导入只建立角色归属，不授予寻访或玩家档案读取权限。 */
+    @Insert("""
+            INSERT INTO ef_account_binding
+                (role_id, server_id, owner_uid, nick_name, player_data_imported, pool_record_imported)
+            SELECT #{roleId}, '1', #{uid}, COALESCE(#{name,jdbcType=VARCHAR}, ''), 0, 0
+            FROM user_info WHERE uid = #{uid}
+            ON DUPLICATE KEY UPDATE role_id = #{roleId}
+            """)
+    int ensureIncomeBinding(@Param("roleId") String roleId, @Param("uid") long uid, @Param("name") String name);
+
     /**
      * 建立或刷新玩家数据绑定：写入绑定关系并标记该角色已导入过玩家数据（角色详情）
      *

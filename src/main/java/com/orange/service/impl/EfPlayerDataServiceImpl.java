@@ -126,11 +126,8 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
             throw new BusinessException(ResultCode.FORBIDDEN, "当前用户未绑定该角色和服务器");
         }
         patService.revokeEfProfile(uid, roleId, serverId);
-        // 寻访任务没有服务器字段，目前仅服 1 支持寻访。
+        // 目前仅服 1 支持寻访。
         boolean poolServer = "1".equals(serverId);
-        if (poolServer) {
-            deletionMapper.deleteCompletedTasks(uid, roleId);
-        }
         if (owners.size() == 1) {
             deletionMapper.deletePlayerData(roleId, serverId);
             if (poolServer) {

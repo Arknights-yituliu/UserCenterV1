@@ -31,6 +31,7 @@ USE `user_center`;
 DROP TABLE IF EXISTS `ef_weapon_pool_record`;
 DROP TABLE IF EXISTS `ef_character_pool_record`;
 DROP TABLE IF EXISTS `ef_player_pool_record_task`;
+DROP TABLE IF EXISTS `ef_gacha_income`;
 DROP TABLE IF EXISTS `ef_account_binding`;
 DROP TABLE IF EXISTS `ef_player_data`;
 

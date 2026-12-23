@@ -58,28 +58,20 @@ CREATE TABLE IF NOT EXISTS `ef_account_binding` (
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '终末地角色与用户中心账号绑定关系、角色档案及服务器展示信息';
 
+-- 同一国服角色共享流水，读写权限由 ef_account_binding 校验。
+CREATE TABLE IF NOT EXISTS `ef_gacha_income` (
+    `role_id` VARCHAR(32) NOT NULL COMMENT '终末地游戏内角色UID',
+    `resource_type` ENUM('stone', 'jade', 'quota') NOT NULL,
+    `event_time` BIGINT NOT NULL COMMENT 'Unix 毫秒',
+    `amount` BIGINT NOT NULL COMMENT '收入为正，支出为负',
+    `source` VARCHAR(128) NOT NULL,
+    `seq_id` VARCHAR(128) NOT NULL COMMENT '原始货币流水序列号',
+    `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`role_id`, `resource_type`, `seq_id`),
+    KEY `idx_income_time` (`role_id`, `event_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT = '终末地角色抽卡资源流水';
+
 -- -------------------------------------------------------------
--- 3. 寻访记录导入任务
---
--- 创建任务只落库 hgToken 与归属，调度器每秒取一条 start_flag = 0 的任务执行导入；
--- token 为敏感凭证，创建 15 分钟后由定时任务覆盖为占位值，避免长期留存。
--- owner_uid 允许 NULL：匿名接口下线前创建、尚未执行的历史任务没有归属。
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `ef_player_pool_record_task` (
-    `task_id`       VARCHAR(64)  NOT NULL COMMENT '任务ID（task + 雪花ID），创建接口返回给调用方',
-    `token`         VARCHAR(512) NULL COMMENT '前端提交的 hgToken，完成后替换为占位值，过期后被覆盖',
-    `complete_flag` TINYINT      NOT NULL DEFAULT 0 COMMENT '是否已完成导入：0否 1是',
-    `role_id`       VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '终末地游戏内角色UID，导入完成后回填',
-    `owner_uid`     BIGINT       NULL COMMENT '创建任务的用户中心UID；匿名接口遗留任务为NULL',
-    `start_flag`    TINYINT      NOT NULL DEFAULT 0 COMMENT '是否已被调度器取走开始处理：0否 1是',
-    `create_time`   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '任务创建时间',
-    `update_time`   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '任务最近更新时间',
-    PRIMARY KEY (`task_id`),
-    KEY `idx_ef_task_start` (`start_flag`, `create_time`) COMMENT '调度器取最早创建且未开始的任务',
-    KEY `idx_ef_task_create_time` (`create_time`) COMMENT '按创建时间区间覆盖过期 token',
-    KEY `idx_ef_task_owner` (`owner_uid`) COMMENT '按创建者校验任务归属'
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '终末地寻访记录导入任务';
 
 -- -------------------------------------------------------------
 -- 4. 干员寻访记录

@@ -4,12 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.HttpClientUtil;
 import com.orange.entity.po.EfAccountBinding;
-import com.orange.entity.po.EfPlayerPoolRecordTask;
 import com.orange.mapper.ef.EfAccountBindingMapper;
-import com.orange.mapper.ef.EfPoolRecordTaskMapper;
 import org.junit.jupiter.api.Test;
 
-import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -26,22 +23,22 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class EfPoolRecordTaskServiceTest {
-    private final EfPoolRecordTaskMapper tasks = mock(EfPoolRecordTaskMapper.class);
+    private String taskId;
+    private final EfImportWorkers workers = mock(EfImportWorkers.class);
     private final EfAccountBindingMapper bindings = mock(EfAccountBindingMapper.class);
     private final EfCharacterPoolRecordService characters = mock(EfCharacterPoolRecordService.class);
     private final EfWeaponPoolRecordService weapons = mock(EfWeaponPoolRecordService.class);
+    private final EfIncomeSync income = mock(EfIncomeSync.class);
     private final EfPoolRecordTaskService service =
-            new EfPoolRecordTaskService(tasks, bindings, characters, weapons, null);
+            new EfPoolRecordTaskService(workers, bindings, characters, weapons, null, income);
 
-    private EfPlayerPoolRecordTask runTask(String roles) {
-        EfPlayerPoolRecordTask task = new EfPlayerPoolRecordTask();
-        task.setTaskId("task");
-        task.setOwnerUid(9L);
-        task.setToken("secret");
-        task.setCreateTime(new Date());
-        when(tasks.selectFirstByStartFlagFalseOrderByCreateTimeAsc()).thenReturn(task);
-        when(tasks.selectById("task")).thenReturn(task);
-        try (var http = mockStatic(HttpClientUtil.class)) {
+    private void runTask(String roles) {
+        org.mockito.Mockito.doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(workers).execute(any());
+        try (var http = mockStatic(HttpClientUtil.class);
+             var limiter = mockStatic(com.orange.common.util.RedisRateLimiter.class, (org.mockito.stubbing.Answer<Object>) call -> true)) {
             http.when(() -> HttpClientUtil.postJson(endsWith("/grant"), anyMap(), anyString()))
                     .thenReturn("{\"data\":{\"token\":\"test\"}}");
             http.when(() -> HttpClientUtil.postJson(endsWith("/u8_token_by_uid"), anyMap(),
@@ -50,30 +47,29 @@ class EfPoolRecordTaskServiceTest {
             http.when(() -> HttpClientUtil.get(anyString(), anyMap())).thenReturn("""
                     {"data":{"list":[{"appCode":"endfield","bindingList":[{"uid":"hg","roles":%s}]}]}}
                     """.formatted(roles));
-            service.loadingPoolRecord();
+            taskId = service.createTask("test", 9L);
         }
-        assertThat(task.getToken()).isNotEqualTo("secret");
-        return task;
     }
 
     @Test
     void importsSelectedRoleWithServerAndNicknameAndChecksExactOwner() {
-        var task = runTask("""
+        runTask("""
                 [{"roleId":"other","serverId":2},{"roleId":"Role","isDefault":true,"serverId":1,
                   "serverType":"official","serverName":"官服","nickName":" ","nickname":"玩家"}]
                 """);
-        assertThat(task.getCompleteFlag()).isTrue();
+        verify(income).sync(org.mockito.ArgumentMatchers.eq(9L), org.mockito.ArgumentMatchers.eq(taskId),
+                anyString(), any());
         verify(bindings).upsertPoolRecordBinding("Role", "1", 9L, "official", "官服", "玩家");
         var binding = new EfAccountBinding();
         binding.setRoleId("Role");
         binding.setNickName("玩家");
         when(bindings.selectPoolBinding("Role", "1", 9L)).thenReturn(binding);
-        var result = new ObjectMapper().valueToTree(service.checkTask("task", 9L));
+        var result = new ObjectMapper().valueToTree(service.checkTask(taskId, 9L));
         assertThat(result.size()).isEqualTo(2);
         assertThat(result.path("roleId").asText()).isEqualTo("Role");
         assertThat(result.path("nickName").asText()).isEqualTo("玩家");
         assertThat(result.has("uid")).isFalse();
-        assertThatThrownBy(() -> service.checkTask("task", 10L)).isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> service.checkTask(taskId, 10L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 80008);
     }
 
@@ -87,12 +83,11 @@ class EfPoolRecordTaskServiceTest {
 
     @Test
     void unsupportedServerStopsBeforeAnyRecordOrBindingWriteAndEndsPolling() {
-        var task = runTask("""
+        runTask("""
                 [{"roleId":"Role","serverId":"2"}]
                 """);
-        assertThat(task.getCompleteFlag()).isFalse();
         verifyNoInteractions(characters, weapons, bindings);
-        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> service.checkTask(taskId, 9L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 10001).hasMessageContaining("服务器 1");
     }
 
@@ -102,7 +97,7 @@ class EfPoolRecordTaskServiceTest {
                 [{"serverId":"1"}]
                 """);
         verifyNoInteractions(characters, weapons, bindings);
-        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> service.checkTask(taskId, 9L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 40005);
     }
 
@@ -121,13 +116,33 @@ class EfPoolRecordTaskServiceTest {
     }
 
     private void assertFailedImport() {
-        var task = runTask("""
+        runTask("""
                 [{"roleId":"Role","serverId":"1"}]
                 """);
-        assertThat(task.getCompleteFlag()).isFalse();
         verifyNoInteractions(bindings);
-        assertThatThrownBy(() -> service.checkTask("task", 9L)).isInstanceOf(BusinessException.class)
+        verify(income).sync(org.mockito.ArgumentMatchers.eq(9L), org.mockito.ArgumentMatchers.eq(taskId),
+                anyString(), any());
+        assertThatThrownBy(() -> service.checkTask(taskId, 9L)).isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", 40005).hasMessageContaining("请重新导入");
+    }
+
+    @Test
+    void refusesTwentyFirstJob() throws Exception {
+        var pool = new EfImportWorkers();
+        var started = new java.util.concurrent.CountDownLatch(20);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try {
+            for (int i = 0; i < 20; i++) pool.execute(() -> {
+                started.countDown();
+                try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            });
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> pool.execute(() -> {}))
+                    .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+        } finally {
+            release.countDown();
+            pool.stop();
+        }
     }
 
     @Test
