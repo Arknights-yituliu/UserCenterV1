@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS `ef_gacha_income_task` (
     `pages` INT NOT NULL DEFAULT 0 COMMENT '累计已处理页数',
     `inserted` INT NOT NULL DEFAULT 0 COMMENT '累计新增流水数',
     `failure_reason` VARCHAR(128) NULL COMMENT '脱敏失败原因',
+    `error_response` LONGTEXT NULL COMMENT '导入失败时上游返回的脱敏响应正文',
     `started` BIGINT NOT NULL COMMENT '任务创建时间，Unix 毫秒',
     `finished` BIGINT NULL COMMENT '任务结束时间，Unix 毫秒',
     PRIMARY KEY (`task_id`),

@@ -1,5 +1,7 @@
 package com.orange.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.enums.ResultCode;
@@ -20,7 +22,8 @@ import java.util.*;
 
 @Service
 public class EfIncomeSync {
-    private static final URI API = URI.create("https://customer-service.hypergryph.com/api/center/open/v1/endfield/game_logs/currency");
+    private static final String CUSTOMER_CENTER = "https://customer-service.hypergryph.com";
+    private static final URI API = URI.create(CUSTOMER_CENTER + "/api/center/open/v1/endfield/game_logs/currency");
     private static final List<String> TYPES = List.of("stone", "jade", "quota");
     private static final List<String> REASONS = List.of("其他", "其他", "邮件", "源石交易所", "组合包", "月卡购买",
             "源石配给", "嵌晶玉兑换", "武库配额兑换", "理智恢复", "干员寻访", "寻访结余", "协议通行证",
@@ -52,7 +55,11 @@ public class EfIncomeSync {
     }
 
     private boolean finish(long uid, String id, int pages, int inserted, String reason) {
-        if (tasks.finish(uid, id, reason == null ? "done" : "failed", reason, pages, inserted,
+        return finish(uid, id, pages, inserted, reason, null);
+    }
+
+    private boolean finish(long uid, String id, int pages, int inserted, String reason, String response) {
+        if (tasks.finish(uid, id, reason == null ? "done" : "failed", reason, response, pages, inserted,
                 System.currentTimeMillis()) == 0) return false;
         if (reason != null) {
             LogUtil.warn(EfIncomeSync.class, "抽卡资源导入失败，任务 {}，累计新增 {} 条，原因 {}", id, inserted, reason);
@@ -116,8 +123,12 @@ public class EfIncomeSync {
             Thread.currentThread().interrupt();
             return;
         } catch (Exception ex) {
-            // 不记录异常正文、上游响应或凭据。
-            finish(uid, id, pages, inserted, stage + "失败 " + ex.getClass().getSimpleName());
+            // 日志仅使用受控摘要，脱敏响应只写入本次失败的任务。
+            if (ex instanceof IncomeFailure failure) {
+                finish(uid, id, pages, inserted, stage + "失败 " + failure.getMessage(), failure.response);
+            } else {
+                finish(uid, id, pages, inserted, stage + "失败 " + ex.getClass().getSimpleName());
+            }
             return;
         }
         if (finish(uid, id, pages, inserted, null)) {
@@ -130,23 +141,78 @@ public class EfIncomeSync {
             throws java.io.IOException, InterruptedException {
         Map<String,Object> body = new HashMap<>(Map.of("currencyType", type, "changeType", 0, "limit", 10));
         if (!cursor.isEmpty()) body.put("seqId", cursor);
-        var request = HttpRequest.newBuilder(API).timeout(Duration.ofSeconds(12))
-                .header("Content-Type", "application/json").header("x-hg-language", "zh-cn")
-                .header("x-account-token", token).header("x-role-token", user.getU8Token())
-                .header("x-role-server-id", "1")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+        String payload = json.writeValueAsString(body);
+        var request = buildRequest(payload, token, user.getU8Token());
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) throw new IllegalStateException();
-        return parse(json.readTree(response.body()), TYPES.get(type - 1));
+        return decode(response.statusCode(), response.body(), TYPES.get(type - 1));
+    }
+
+    Page decode(int status, String body, String key) {
+        String httpError = status == 200 ? null : "HTTP " + status;
+        if (body == null || body.isBlank()) {
+            throw new IncomeFailure(httpError == null ? "响应正文为空" : httpError);
+        }
+        JsonNode root;
+        try {
+            root = json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
+        } catch (JsonProcessingException ex) {
+            throw new IncomeFailure(httpError == null ? "响应不是有效 JSON" : httpError,
+                    EfIncomeErrorResponse.plainText(body));
+        }
+        try {
+            if (httpError != null) throw new IncomeFailure(httpError);
+            return parse(root, key);
+        } catch (IncomeFailure failure) {
+            throw new IncomeFailure(failure.getMessage(), EfIncomeErrorResponse.snapshot(root));
+        }
+    }
+
+    static HttpRequest buildRequest(String payload, String token, String roleToken) {
+        try {
+            return HttpRequest.newBuilder(API).timeout(Duration.ofSeconds(12))
+                .header("Origin", CUSTOMER_CENTER)
+                .header("Referer", CUSTOMER_CENTER + "/app/endfield/gamelogs")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                        + "(KHTML, like Gecko) Chrome/125.0.6422.112 Safari/537.36")
+                .header("Content-Type", "application/json").header("x-hg-language", "zh-cn")
+                .header("x-account-token", token).header("x-role-token", roleToken)
+                .header("x-role-server-id", "1")
+                .POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+        } catch (IllegalArgumentException ex) {
+            throw new IncomeFailure("请求参数或请求头格式无效");
+        }
+    }
+
+    private static final class IncomeFailure extends IllegalArgumentException {
+        private final String response;
+
+        private IncomeFailure(String detail) {
+            this(detail, null);
+        }
+
+        private IncomeFailure(String detail, String response) {
+            super(detail);
+            this.response = response;
+        }
     }
 
     record Page(List<EfGachaIncomeEntry> rows, String next) {}
 
     static Page parse(JsonNode root, String key) {
+        if (root == null || !root.isObject()) throw new IncomeFailure("响应不是 JSON 对象");
+        if (root.has("code") && root.path("code").asInt(-1) != 0) {
+            String code = root.path("code").asText();
+            throw new IncomeFailure(code.matches("-?[0-9]{1,10}") ? "上游 code=" + code : "上游 code 格式异常");
+        }
         JsonNode data = root.has("data") ? root.path("data") : root;
         JsonNode list = data.path("list");
-        if ((root.has("code") && root.path("code").asInt(-1) != 0) || !list.isArray())
-            throw new IllegalArgumentException();
+        if (!list.isArray()) {
+            String path = root.has("data") ? "data.list" : "list";
+            String status = root.path("status").asText();
+            String detail = status.matches("-?[0-9]{1,10}") ? " status=" + status : "";
+            throw new IncomeFailure("响应 " + path + " 类型异常 " + list.getNodeType()
+                    + "，父节点 " + data.getNodeType() + detail);
+        }
         List<EfGachaIncomeEntry> rows = new ArrayList<>();
         for (JsonNode item : list) {
             String seq = item.path("seqId").asText("");
@@ -154,14 +220,21 @@ public class EfIncomeSync {
             long amount = Math.abs(item.path("changeNum").asLong());
             int reason = item.path("changeReason").asInt();
             int direction = item.path("changeType").asInt();
-            if (seq.isBlank() || seq.length() > 128 || time <= 0 || amount <= 0 || amount > Integer.MAX_VALUE
-                    || (direction != 1 && direction != 2)) throw new IllegalArgumentException();
+            int index = rows.size() + 1;
+            if (seq.isBlank() || seq.length() > 128) throw invalidField(item, index, "seqId");
+            if (time <= 0) throw invalidField(item, index, "changeTime");
+            if (amount <= 0 || amount > Integer.MAX_VALUE) throw invalidField(item, index, "changeNum");
+            if (direction != 1 && direction != 2) throw invalidField(item, index, "changeType");
             rows.add(new EfGachaIncomeEntry(seq, key, time < 100000000000L ? time * 1000 : time,
                     direction == 1 ? amount : -amount,
                     reason > 1 && reason < REASONS.size() ? REASONS.get(reason) : "其他"));
         }
         boolean more = data.path("hasNext").asBoolean() || data.path("hasNext").asInt() == 1;
-        if (more && rows.isEmpty()) throw new IllegalArgumentException();
+        if (more && rows.isEmpty()) throw new IncomeFailure("hasNext 为真但流水为空");
         return new Page(rows, more ? rows.get(rows.size()-1).seqId() : "");
+    }
+
+    private static IncomeFailure invalidField(JsonNode item, int index, String field) {
+        return new IncomeFailure("本批第 " + index + " 条 " + field + " 无效，类型 " + item.path(field).getNodeType());
     }
 }

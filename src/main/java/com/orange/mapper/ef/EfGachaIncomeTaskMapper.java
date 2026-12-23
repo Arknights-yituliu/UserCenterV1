@@ -23,9 +23,11 @@ public interface EfGachaIncomeTaskMapper {
                  @Param("pages") int pages, @Param("inserted") int inserted);
 
     @Update("UPDATE ef_gacha_income_task SET state = #{state}, failure_reason = #{reason}, "
-            + "pages = #{pages}, inserted = #{inserted}, finished = #{now}" + RUNNING)
+            + "error_response = #{response,jdbcType=LONGVARCHAR}, pages = #{pages}, inserted = #{inserted}, "
+            + "finished = #{now}" + RUNNING)
     int finish(@Param("uid") long uid, @Param("id") String id, @Param("state") String state,
-               @Param("reason") String reason, @Param("pages") int pages,
+               @Param("reason") String reason, @Param("response") String response,
+               @Param("pages") int pages,
                @Param("inserted") int inserted, @Param("now") long now);
 
     @Update("UPDATE ef_gacha_income_task SET state = 'failed', failure_reason = '任务超时或服务中断', "
