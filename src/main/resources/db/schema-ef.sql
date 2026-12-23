@@ -58,6 +58,22 @@ CREATE TABLE IF NOT EXISTS `ef_account_binding` (
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '终末地角色与用户中心账号绑定关系、角色档案及服务器展示信息';
 
+-- 与寻访任务共用任务号，独立记录抽卡资源同步结果。
+CREATE TABLE IF NOT EXISTS `ef_gacha_income_task` (
+    `task_id` VARCHAR(32) NOT NULL,
+    `owner_uid` BIGINT NOT NULL,
+    `role_id` VARCHAR(32) NULL COMMENT '角色验证前为空',
+    `state` VARCHAR(16) NOT NULL COMMENT 'running 进行中，done 成功，failed 失败',
+    `pages` INT NOT NULL DEFAULT 0 COMMENT '累计已处理页数',
+    `inserted` INT NOT NULL DEFAULT 0 COMMENT '累计新增流水数',
+    `failure_reason` VARCHAR(128) NULL COMMENT '脱敏失败原因',
+    `started` BIGINT NOT NULL COMMENT '任务创建时间，Unix 毫秒',
+    `finished` BIGINT NULL COMMENT '任务结束时间，Unix 毫秒',
+    PRIMARY KEY (`task_id`),
+    KEY `idx_income_task_owner` (`owner_uid`, `started`),
+    KEY `idx_income_task_state` (`state`, `started`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT = '终末地抽卡资源导入任务';
+
 -- 同一国服角色共享流水，读写权限由 ef_account_binding 校验。
 CREATE TABLE IF NOT EXISTS `ef_gacha_income` (
     `role_id` VARCHAR(32) NOT NULL COMMENT '终末地游戏内角色UID',

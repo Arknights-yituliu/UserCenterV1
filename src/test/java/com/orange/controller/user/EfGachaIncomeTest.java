@@ -54,7 +54,7 @@ class EfGachaIncomeTest {
             mvc.perform(get(path).param("roleId", "sample").param("serverId", "1"))
                     .andExpect(jsonPath("$.data.length()").value(501))
                     .andExpect(jsonPath("$.data[500].key").value("jade"));
-            mvc.perform(post(path + "/save").contentType("application/json").content(body.replace("50", "-20")))
+            mvc.perform(post(path + "/save").contentType("application/json").content(body.replace("\"amount\":50", "\"amount\":-20")))
                     .andExpect(jsonPath("$.data").value(0));
             mvc.perform(post(path + "/save").contentType("application/json")
                     .content(body.replace("jade", "stone")))

@@ -85,6 +85,7 @@ public class AccountDeletionServiceImpl implements AccountDeletionService {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "注销审计保存失败，请稍后重试");
         }
         deletionMapper.deleteAkBindings(uid);
+        deletionMapper.deleteEfIncomeTasks(uid);
         deletionMapper.deleteEfBindings(uid);
         if (userMapper.deleteById(uid) != 1) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);

@@ -56,6 +56,8 @@ class AccountDeletionDatabaseTest {
         jdbc.execute("CREATE TABLE ak_account_binding (ak_uid VARCHAR(32), owner_uid BIGINT, "
                 + "channel_name VARCHAR(64), channel_master_id VARCHAR(64), nick_name VARCHAR(64), "
                 + "update_time TIMESTAMP, UNIQUE(ak_uid, owner_uid))");
+        jdbc.execute("CREATE TABLE ef_gacha_income_task (owner_uid BIGINT)");
+        jdbc.update("INSERT INTO ef_gacha_income_task VALUES (9), (10)");
         jdbc.execute("CREATE TABLE ef_account_binding (role_id VARCHAR(64), server_id VARCHAR(64), owner_uid BIGINT, "
                 + "nick_name VARCHAR(64), server_type VARCHAR(64), server_name VARCHAR(64), "
                 + "player_data_imported INT, pool_record_imported INT, update_time TIMESTAMP, "
@@ -98,6 +100,8 @@ class AccountDeletionDatabaseTest {
         }
         assertEquals(0, count("ak_account_binding", "owner_uid=9"));
         assertEquals(1, count("ak_account_binding", "owner_uid=10"));
+        assertEquals(0, count("ef_gacha_income_task", "owner_uid=9"));
+        assertEquals(1, count("ef_gacha_income_task", "owner_uid=10"));
         assertEquals(0, count("ef_account_binding", "owner_uid=9"));
         assertEquals(1, count("ef_account_binding", "owner_uid=10"));
         assertEquals(1, count("oauth_client", "owner_uid=9"));

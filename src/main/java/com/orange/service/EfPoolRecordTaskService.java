@@ -85,7 +85,7 @@ public class EfPoolRecordTaskService {
             workers.execute(() -> run(id, ownerUid, hgToken));
         } catch (java.util.concurrent.RejectedExecutionException ex) {
             tasks.remove(id);
-            income.discard(ownerUid, id);
+            income.fail(ownerUid, id, "导入线程池已满");
             throw new BusinessException(ResultCode.IP_RATE_LIMITED, "导入繁忙，请稍后再试");
         }
         return id;
@@ -173,7 +173,7 @@ public class EfPoolRecordTaskService {
             LogUtil.info(EfPoolRecordTaskService.class, "寻访导入失败，任务 {}，异常类型 {}", id, e.getClass().getSimpleName());
         } finally {
             if (verified == null) {
-                income.fail(ownerUid, id);
+                income.fail(ownerUid, id, tasks.get(id).state == State.UNSUPPORTED ? "不支持该服务器" : "角色验证失败");
             } else {
                 income.sync(ownerUid, id, token, verified);
             }

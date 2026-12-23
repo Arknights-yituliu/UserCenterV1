@@ -22,6 +22,9 @@ public interface AccountDeletionMapper {
     @Delete("DELETE FROM ak_account_binding WHERE owner_uid = #{uid}")
     int deleteAkBindings(@Param("uid") Long uid);
 
+    @Delete("DELETE FROM ef_gacha_income_task WHERE owner_uid = #{uid}")
+    int deleteEfIncomeTasks(@Param("uid") Long uid);
+
     @Delete("DELETE FROM ef_account_binding WHERE owner_uid = #{uid}")
     int deleteEfBindings(@Param("uid") Long uid);
 }

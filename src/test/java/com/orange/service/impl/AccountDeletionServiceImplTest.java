@@ -59,6 +59,7 @@ class AccountDeletionServiceImplTest {
         order.verify(emailCodes).verifyAccountDeletionCode(9L, "bound@example.com", "web-app", "123456");
         order.verify(mapper).archiveUser(9L, "session", "web-app");
         order.verify(mapper).deleteAkBindings(9L);
+        order.verify(mapper).deleteEfIncomeTasks(9L);
         order.verify(mapper).deleteEfBindings(9L);
         order.verify(userMapper).deleteById(9L);
         order.verify(revoke).kickAllSessions(9L);
