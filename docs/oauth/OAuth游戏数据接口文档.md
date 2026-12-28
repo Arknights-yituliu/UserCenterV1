@@ -20,14 +20,12 @@ Authorization: Bearer <access_token>
 
 | scope | 可访问接口 |
 | --- | --- |
-| `arknights-data.read` | 读取已绑定游戏账号、干员数据和仓库物品存量 |
-| `arknights-data.write` | 保存游戏账号角色信息、干员数据与个人存档干员数据，更新档案备注，设置默认来源，解除绑定 |
-| `gama-data.read` | 上级范围：覆盖全部游戏的读取能力，等价于持有一切 `*-data.read` |
-| `gama-data.write` | 上级范围：覆盖全部游戏的写入能力，等价于持有一切 `*-data.write` |
+| `gama-data.read` | 读取已绑定游戏账号、干员数据和仓库物品存量 |
+| `gama-data.write` | 保存游戏账号角色信息、干员数据与个人存档干员数据，更新档案备注，设置默认来源，解除绑定 |
 
-缺少所需 scope 时响应 `code=80008`，`msg` 形如 `缺少授权范围: arknights-data.read`。客户端必须在注册时登记相应 scope，并在授权请求中申请它。
+缺少所需 scope 时响应 `code=80008`，`msg` 形如 `缺少授权范围: gama-data.read`。客户端必须在注册时登记相应 scope，并在授权请求中申请它。
 
-> 范围存在上下级关系：登记并申请 `gama-data.read` 的客户端可访问本组全部读接口（兼容存量客户端）；只登记 `arknights-data.read` 的客户端**不能**访问终末地接口，反之亦然。写范围不隐含读范围。
+> 游戏权限覆盖全部游戏。读写相互独立，账号和角色仍需符合各接口的归属校验。
 
 OAuth Token 仍同时绑定用户与客户端，用于客户端认证和 scope 校验；游戏账号绑定关系只按 Token 中的用户 `uid` 校验，不按 `client_id` 拆分。
 
@@ -77,7 +75,7 @@ GET /oauth2/ak-accounts
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.read`。返回当前 OAuth 用户可用的数据来源，包含森空岛自动导入的已绑定账号与个人存档。用户设置的默认来源（`defaultFlag=true`）排在最前，其余按最近一次变更时间倒序，不含干员正文。
+需要 `gama-data.read`。返回当前 OAuth 用户可用的数据来源，包含森空岛自动导入的已绑定账号与个人存档。用户设置的默认来源（`defaultFlag=true`）排在最前，其余按最近一次变更时间倒序，不含干员正文。
 
 ### 2.1 成功响应
 
@@ -135,7 +133,7 @@ HTTP `200`：
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `arknights-data.read` |
+| `200` | `80008` | 缺少 `gama-data.read` |
 
 ### 2.3 设置默认数据来源
 
@@ -145,7 +143,7 @@ Authorization: Bearer <access_token>
 Content-Type: application/json
 ```
 
-需要 `arknights-data.write`。设置账号列表优先展示的条目。每个用户只保留一条默认偏好，重复设置直接覆盖。
+需要 `gama-data.write`。设置账号列表优先展示的条目。每个用户只保留一条默认偏好，重复设置直接覆盖。
 
 ```json
 {
@@ -180,7 +178,7 @@ Content-Type: application/json
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `arknights-data.write`，或游戏账号不在当前令牌用户名下 |
+| `200` | `80008` | 缺少 `gama-data.write`，或游戏账号不在当前令牌用户名下 |
 | `200` | `10002` | `akUid` 格式非法、`source` 不受支持，或个人存档不存在 |
 
 ### 2.4 解除游戏账号绑定
@@ -190,7 +188,7 @@ DELETE /oauth2/ak-accounts?akUid={akUid}
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.write`。解除当前令牌用户与指定游戏账号的绑定。
+需要 `gama-data.write`。解除当前令牌用户与指定游戏账号的绑定。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -211,7 +209,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `arknights-data.write`，或游戏账号不在当前令牌用户名下 |
+| `200` | `80008` | 缺少 `gama-data.write`，或游戏账号不在当前令牌用户名下 |
 | `200` | `10002` | `akUid` 未携带或格式非法 |
 
 ### 2.5 更新档案备注
@@ -224,7 +222,7 @@ Content-Type: application/json
 {"akUid":"12345_1","source":"third_party","note":"主号"}
 ```
 
-需要 `arknights-data.write`。三个字段均必填。`akUid` 和 `source` 原样取自账号列表。`skland` 更新令牌用户的森空岛绑定备注，其他来源更新本人的已有个人存档，来源须与建档时一致。`note` 最多 255 个字符，传 `""` 清空，不能传 `null`。
+需要 `gama-data.write`。三个字段均必填。`akUid` 和 `source` 原样取自账号列表。`skland` 更新令牌用户的森空岛绑定备注，其他来源更新本人的已有个人存档，来源须与建档时一致。`note` 最多 255 个字符，传 `""` 清空，不能传 `null`。
 
 ```json
 {"code":200,"msg":"操作成功","data":{"akUid":"12345_1","source":"third_party","note":"主号"}}
@@ -241,7 +239,7 @@ GET /oauth2/ak-accounts/operators?akUid={akUid}&source={source}
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.read`。返回该数据条目中已持有（`owned=1`）的干员数据，星级筛选由调用方完成。`owned=0` 的记录仍会保存，但不出现在读取结果中。数据来源由 `source` 决定：
+需要 `gama-data.read`。返回该数据条目中已持有（`owned=1`）的干员数据，星级筛选由调用方完成。`owned=0` 的记录仍会保存，但不出现在读取结果中。数据来源由 `source` 决定：
 
 - 自动导入数据（`source=skland`）要求 `akUid` 为当前令牌用户已绑定的游戏账号 UID。
 - 个人存档传列表返回的完整存档 UID 和建档来源。服务检查存档归属和来源，来源不一致返回 `10002`。
@@ -309,7 +307,7 @@ HTTP `200`，并携带响应头 `Cache-Control: private, no-cache`：
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `arknights-data.read`，或该游戏账号不在当前用户名下 |
+| `200` | `80008` | 缺少 `gama-data.read`，或该游戏账号不在当前用户名下 |
 | `200` | `10002` | `akUid` 或 `source` 缺失或空白、`akUid` 格式非法、`source` 不受支持，或本人存档不存在 |
 
 查询他人账号与查询不存在的账号返回同一个 `80008`，服务端不区分、不暴露账号是否存在。
@@ -321,7 +319,7 @@ GET /oauth2/ak-accounts/items?akUid={akUid}
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.read`。返回该游戏账号最近一次上报的完整物品快照。物品仅按游戏账号读取，`akUid` 必须是当前令牌用户名下的游戏账号。
+需要 `gama-data.read`。返回该游戏账号最近一次上报的完整物品快照。物品仅按游戏账号读取，`akUid` 必须是当前令牌用户名下的游戏账号。
 
 ### 4.1 查询参数
 
@@ -367,7 +365,7 @@ HTTP `200`，并携带响应头 `Cache-Control: private, no-cache`：
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80002` | access token 缺失、无效或已过期 |
-| `200` | `80003` | 缺少 `arknights-data.read` 授权 |
+| `200` | `80003` | 缺少 `gama-data.read` 授权 |
 | `200` | `80008` | 该游戏账号不在当前令牌用户名下 |
 | `200` | `10002` | `akUid` 未携带或格式非法 |
 | `200` | `40001` | 服务端内部错误 |
@@ -382,9 +380,9 @@ Content-Type: application/json
 Authorization: Bearer <access_token>
 ```
 
-需要 `arknights-data.write`。`source` 精确等于 `skland` 时按 `playerInfo.akUid` 保存森空岛账号数据，首次上传会建立绑定。其他非空白 `source` 按 `subaccountInfo.subaccountUid` 保存到当前用户已有的个人存档。请求体和响应结构与 `POST /user/ak-accounts/operators/save` 一致。
+需要 `gama-data.write`。`source` 精确等于 `skland` 时按 `playerInfo.akUid` 保存森空岛账号数据，首次上传会建立绑定。其他非空白 `source` 按 `subaccountInfo.subaccountUid` 保存到当前用户已有的个人存档。请求体和响应结构与 `POST /user/ak-accounts/operators/save` 一致。
 
-长期脚本也可调用 `POST /pat/ak-accounts/operators/save`，将鉴权凭证替换为具备 `arknights-data.write` 的 PAT。请求体、响应与保存逻辑相同。写入目标由请求体指定，个人存档归属按 PAT 所属用户校验。详见 [PAT 接口文档第 7.5 节](../pat/PAT接口文档.md#75-post-patak-accountsoperatorssave上传明日方舟干员数据)。
+长期脚本也可调用 `POST /pat/ak-accounts/operators/save`，将鉴权凭证替换为具备 `gama-data.write` 的 PAT。请求体、响应与保存逻辑相同。写入目标由请求体指定，个人存档归属按 PAT 所属用户校验。详见 [PAT 接口文档第 7.5 节](../pat/PAT接口文档.md#75-post-patak-accountsoperatorssave上传明日方舟干员数据)。
 
 ### 5.1 请求字段
 
@@ -510,7 +508,7 @@ HTTP `200`：
 | HTTP 状态 | `code` | 含义 | 处理建议 |
 | --- | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 | 刷新或重新获取 access token |
-| `200` | `80008` | 缺少 `arknights-data.write` 或存档不属于当前用户 | 补齐权限或改用本人存档 |
+| `200` | `80008` | 缺少 `gama-data.write` 或存档不属于当前用户 | 补齐权限或改用本人存档 |
 | `200` | `10002` | 字段缺失、越界、重复干员，或个人存档不存在、携带附加数据 | 修正请求或先创建存档 |
 | `200` | `30006` | 该游戏账号上传过于频繁 | 按 `data.retryAfterSeconds` 等待后重试 |
 | `200` | `30008` | 明日方舟与终末地共享的上传队列已满或等待超时 | 稍后重试 |
@@ -559,7 +557,7 @@ HTTP `200`：
 
 `note` 为可选备注，最多 255 个字符。创建时一并保存，后续通过账号列表返回。
 
-创建、上传和删除都需要 `arknights-data.write`。
+创建、上传和删除都需要 `gama-data.write`。
 
 | 失败请求示例 | 业务响应 |
 | --- | --- |

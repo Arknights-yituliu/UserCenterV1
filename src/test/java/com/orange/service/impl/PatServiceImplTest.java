@@ -126,10 +126,10 @@ class PatServiceImplTest {
 
     @Test
     void issuePropagatesScopeEscalation() {
-        when(oauthTokenService.resolveSelfIssuedScope("endfield-data.write"))
+        when(oauthTokenService.resolveSelfIssuedScope("gama-data.write"))
                 .thenThrow(new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 不能超出凭证已有权限"));
 
-        assertThatThrownBy(() -> service.issue(UID, request("ci", 3600L, "endfield-data.write")))
+        assertThatThrownBy(() -> service.issue(UID, request("ci", 3600L, "gama-data.write")))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getCode())
                         .isEqualTo(ResultCode.OAUTH_SCOPE_INVALID.getCode()));
@@ -406,14 +406,14 @@ class PatServiceImplTest {
         when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
         when(oauthTokenService.resolveRefreshToken("refresh-raw"))
                 .thenReturn(refreshPrincipal("app-alpha", "user.read"));
-        when(oauthTokenService.resolveSelfIssuedScope("endfield-data.write"))
-                .thenReturn("endfield-data.write");
+        when(oauthTokenService.resolveSelfIssuedScope("gama-data.write"))
+                .thenReturn("gama-data.write");
 
         PatIssueVO vo = service.issueByRefreshToken(
-                refreshRequest("refresh-raw", "ci", 3600L, "endfield-data.write"));
+                refreshRequest("refresh-raw", "ci", 3600L, "gama-data.write"));
 
-        assertThat(vo.getScope()).isEqualTo("endfield-data.write");
-        assertThat(captureInserted().getScope()).isEqualTo("endfield-data.write");
+        assertThat(vo.getScope()).isEqualTo("gama-data.write");
+        assertThat(captureInserted().getScope()).isEqualTo("gama-data.write");
         verify(oauthTokenService).requireDirectAuthEnabledClient("app-alpha");
         verify(oauthTokenService, never()).resolveSelfIssuedScopeWithin(any(), any());
     }

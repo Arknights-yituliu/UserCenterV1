@@ -82,6 +82,7 @@
 
 | JSON 键 | 类型 | 作用 |
 | --- | --- | --- |
+| `game_code` | String（别名 `gameCode`） | 默认档案所属游戏，精确取值 `Arknights` 或 `Arknights:Endfield`。游戏不符时忽略该默认档案，未标注时沿用原有取数规则 |
 | `game_uid` | String（别名 `gameUid`） | 决定读哪个明日方舟账号 / 终末地角色 |
 | `game_name` | String（别名 `gameName`） | 纯展示，不参与鉴权与取数 |
 | `server_id` | String（别名 `serverId`） | 终末地服务器 ID，与 game_uid 共同定位角色；缺省或空白按空串，明日方舟忽略 |
@@ -90,7 +91,7 @@
 规则：
 
 - 所有字段可空：不传、传 `{}`、只填其中任意几个都合法；全空等价于 `NULL`。
-- 未知键静默忽略（`ignoreUnknown=true`），因此**加字段不需要迁移存量数据**；代价是列表不再回显任意 KV。
+- 未知键静默忽略（`ignoreUnknown=true`），旧单游戏 PAT 合并权限前需按原 scope 补充档案标识；代价是列表不再回显任意 KV。
 - 序列化后 ≤ 4KB。
 - 取 `game_uid` 走 `PatPayloadUtil.requireGameUid`。空白或缺失返回 `10002`，避免选中的 payload 回退到默认账号。
 - `game_uid` 声明为 `String` 后，JSON 里的整型数字、布尔、浮点会被 Jackson 强转成字符串；对象/数组在请求体绑定阶段直接 `10001`。
@@ -173,10 +174,10 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
    ├─ PatService#resolve                   单次查库：WHERE token = ? AND expire_time > now
    │     未命中 / 已过期 → null            → 80001（不区分原因、不暴露令牌状态）
    ├─ 写 UserContext(uid/clientId/scope) + PatContext(principal)
-   ├─ 控制器内 UserContext.requireScope(AK_DATA_READ)        不足 → 80008
+   ├─ 控制器内 UserContext.requireScope(GAMA_DATA_READ)        不足 → 80008
    ├─ 分流：
    │     两个查询参数均非空 → listOperators(uid, akUid, source)
-   │     两个参数都省略、payload 有值 → 按 game_uid 和 payload.source 选择森空岛或个人存档
+   │     两个参数都省略、payload 适用于当前游戏 → 按 game_uid 和 payload.source 选择森空岛或个人存档
    │     两个参数都省略、payload 为 SQL NULL → listOperators(uid, null, null) → 默认来源 → 最近变更
    └─ AkAccountService：绑定关系不通过 → 80008；通过 → 200 + Cache-Control: private, no-cache
 ```
@@ -187,11 +188,11 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 - **不写 `last_used_at`**：当前没有回写点，列表里这一列恒为 `null`。
 - 个人存档逐次核对 `ak_account_binding_custom`，森空岛账号逐次核对 `ak_account_binding`。
 
-终末地共用同一认证链路，控制器检查 `EF_DATA_READ`。新旧令牌均优先采用显式 `roleId + serverId`，其次采用 payload，均未提供时才读取本人最近保存的数据。指定目标时按角色、服务器和 PAT 所属用户校验绑定。
+终末地共用同一认证链路，控制器检查 `GAMA_DATA_READ`。新旧令牌均优先采用显式 `roleId + serverId`，其次采用 payload，均未提供时才读取本人最近保存的数据。指定目标时按角色、服务器和 PAT 所属用户校验绑定。
 
 ### 5.3 scope 判定
 
-- 控制器调用 `UserContext.requireScope(OAuthScope)`；判定逻辑是 `OAuthScope.covers(granted, required)`，支持父子覆盖（`gama-data.read` 覆盖 `arknights-data.read`，`all` 覆盖一切）。
+- 控制器调用 `UserContext.requireScope(OAuthScope)`；判定逻辑是 `OAuthScope.covers(granted, required)`，按标识精确匹配，`all` 可通配。
 - 元范围 `all` **不允许自助签发**，只能由管理员写库授予机密客户端。
 - PAT 的 scope 是**签发时快照**：用户之后调整应用授权，已签发的 PAT 权限不变；要变更权限就撤销重签。
 
@@ -218,7 +219,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | POST | `/user/pat/revoke` | 按 `id` 删行，幂等 |
 | POST | `/user/pat/revoke-all` | 按 uid 删全部 |
 
-游戏预设按用户、应用、档案和单项权限判重。两种签发入口都先锁定所属用户，再以 READ_COMMITTED 隔离级别查询有效令牌并比较目标，重复返回 `90018`。重置依次锁定用户和原令牌，事务内删除旧记录并插入新记录。失败回滚，重置成功后再次使用旧 ID 返回 `90019`。
+游戏预设按用户、应用、`game_code`、档案和单项游戏读写权限判重。未标注游戏的通用 PAT 和多权限 PAT 不占用档案名额。两种签发入口都先锁定所属用户，再以 READ_COMMITTED 隔离级别查询有效令牌并比较目标，重复返回 `90018`。重置依次锁定用户和原令牌，事务内删除旧记录并插入新记录。失败回滚，重置成功后再次使用旧 ID 返回 `90019`。
 
 ### 6.2 应用视角（access_token）
 
@@ -242,9 +243,9 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 明日方舟账号列表和终末地角色列表也提供 `/pat` 路径。详见 [PAT 接口文档第 7.7 节](PAT接口文档.md#77-账号和角色列表)。
 
-终末地玩家数据读取需要 `endfield-data.read`（`gama-data.read` / `all` 可覆盖），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。选用 payload 时 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
+终末地玩家数据读取需要 `gama-data.read`（或 `all`），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。选用 payload 时 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
 
-终末地上传需要 `endfield-data.write`（`gama-data.write` / `all` 可覆盖），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；目标由请求体决定，无需预先绑定，也无需 payload，不使用读取接口的选角色规则。
+终末地上传需要 `gama-data.write`（或 `all`），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；目标由请求体决定，无需预先绑定，也无需 payload，不使用读取接口的选角色规则。
 
 ## 7. 生命周期语义
 

@@ -51,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 用真实事务与 MyBatis 验证并发签发、重置及回滚。仅使用内存数据库。 */
 @SpringJUnitConfig(PatLifecycleDatabaseTest.Config.class)
 class PatLifecycleDatabaseTest {
-    private static final String READ = "endfield-data.read";
+    private static final String READ = "gama-data.read";
     @Autowired private PatService service;
     @Autowired private DataSource source;
     private JdbcTemplate db;
@@ -77,6 +77,7 @@ class PatLifecycleDatabaseTest {
         request.setScope(scope);
         request.setExpiresIn(7200L);
         PatPayload payload = new PatPayload();
+        payload.setGameCode("Arknights:Endfield");
         payload.setGameUid(gameUid);
         payload.setServerId(serverId);
         request.setPayload(payload);
@@ -93,11 +94,13 @@ class PatLifecycleDatabaseTest {
                 .hasFieldOrPropertyWithValue("code", 90018);
         service.issue(1L, request(READ, "Role", "2"));
         service.issue(1L, request(READ, "role", "1"));
-        service.issue(1L, request("endfield-data.write", "Role", "1"));
+        service.issue(1L, request("gama-data.write", "Role", "1"));
         service.issue(2L, duplicate);
         for (int i = 0; i < 2; i++) {
-            service.issue(1L, request(READ + ",endfield-data.write", "Role", "1"));
-            service.issue(1L, request("gama-data.read", "Role", "1"));
+            service.issue(1L, request(READ + ",gama-data.write", "Role", "1"));
+            var generic = request(READ, "Role", "1");
+            generic.getPayload().setGameCode(null);
+            service.issue(1L, generic);
             service.issue(1L, request(READ, null, null));
         }
         db.update("UPDATE tlc_pat SET expire_time=? WHERE id=?", LocalDateTime.now().minusDays(1), first.getId());
@@ -108,8 +111,24 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
+    void gameIdentityIsExactEvenWhenUidAndQualifierMatch() {
+        service.issue(1L, request(READ, "same", "custom"));
+        var ak = request(READ, "same", null);
+        ak.getPayload().setGameCode("Arknights");
+        service.issue(1L, ak);
+        assertThatThrownBy(() -> service.issue(1L, ak)).hasFieldOrPropertyWithValue("code", 90018);
+        for (String invalid : List.of("arknights", "Arknights:Endfield ", "Arknights:Other", "")) {
+            ak.getPayload().setGameCode(invalid);
+            assertThatThrownBy(() -> service.issue(1L, ak)).hasFieldOrPropertyWithValue("code", 10002);
+        }
+        assertThat(service.list(1L)).extracting(vo -> vo.getPayload().getGameCode())
+                .containsExactlyInAnyOrder("Arknights", "Arknights:Endfield");
+    }
+
+    @Test
     void arknightsPersonalSourceAliasesDoNotCreateExtraSlots() {
-        var request = request("arknights-data.write", "1_2", null);
+        var request = request("gama-data.write", "1_2", null);
+        request.getPayload().setGameCode("Arknights");
         request.getPayload().setSource("manual");
         service.issue(1L, request);
         request.getPayload().setSource(null);
@@ -132,7 +151,7 @@ class PatLifecycleDatabaseTest {
         direct.getPayload().setServerId("");
         assertThatThrownBy(() -> service.issueByRefreshToken(direct)).hasFieldOrPropertyWithValue("code", 90018);
         assertThatThrownBy(() -> service.reset(2L, old.getId())).hasFieldOrPropertyWithValue("code", 90019);
-        String raw = "{\"game_uid\":\"role\",\"extra\":true}";
+        String raw = "{\"game_uid\":\"role\",\"game_code\":\"Arknights:Endfield\",\"extra\":true}";
         db.update("UPDATE tlc_pat SET payload=?, expire_time=? WHERE id=?", raw,
                 LocalDateTime.now().plusSeconds(60), old.getId());
         PatIssueVO next = service.reset(1L, old.getId());
@@ -171,6 +190,14 @@ class PatLifecycleDatabaseTest {
         assertThatThrownBy(() -> service.reset(1L, old.getId())).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(service.resolve(old.getToken())).isNotNull();
         assertThat(service.list(1L)).hasSize(1);
+    }
+
+    @Test
+    void resetOfUnmigratedPatDoesNotDestroyOriginal() {
+        var original = service.issue(1L, request(READ, "role", "1"));
+        db.update("UPDATE tlc_pat SET scope='endfield-data.read' WHERE id=?", original.getId());
+        assertThatThrownBy(() -> service.reset(1L, original.getId())).hasFieldOrPropertyWithValue("code", 90003);
+        assertThat(service.resolve(original.getToken())).isNotNull();
     }
 
     @Test

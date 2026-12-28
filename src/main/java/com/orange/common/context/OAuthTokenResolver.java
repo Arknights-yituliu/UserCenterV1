@@ -2,6 +2,7 @@ package com.orange.common.context;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.util.OAuthScopeMigrationUtil;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.service.OAuthTokenService.OAuthTokenPrincipal;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -56,11 +57,12 @@ public class OAuthTokenResolver {
                     new TypeReference<Map<String, Object>>() {
                     });
             Object uidObj = record.get("uid");
-            if (uidObj == null) {
+            String scope = (String) record.get("scope");
+            if (uidObj == null || OAuthScopeMigrationUtil.containsLegacyScope(scope)) {
                 return null;
             }
             return new OAuthTokenPrincipal(((Number) uidObj).longValue(),
-                    (String) record.get("clientId"), (String) record.get("scope"));
+                    (String) record.get("clientId"), scope);
         } catch (IOException e) {
             return null;
         }

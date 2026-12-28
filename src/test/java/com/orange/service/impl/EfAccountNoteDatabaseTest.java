@@ -79,7 +79,7 @@ class EfAccountNoteDatabaseTest {
         mvc = MockMvcBuilders.standaloneSetup(new EfPlayerDataController(service),
                         new OAuthEfPlayerDataController(service), new PatEfPlayerDataController(service))
                 .setControllerAdvice(new AkAccountExceptionHandler(), new GlobalExceptionHandler()).build();
-        UserContext.set(1L, null, "endfield-data.read");
+        UserContext.set(1L, null, "gama-data.read");
     }
 
     @AfterEach
@@ -125,7 +125,7 @@ class EfAccountNoteDatabaseTest {
     @Test
     void oauthUpdatesAndClearsOnlyTheTokenOwnersExistingBinding() throws Exception {
         String path = "/oauth2/ef-accounts/note/update";
-        UserContext.set(1L, null, "endfield-data.write");
+        UserContext.set(1L, null, "gama-data.write");
         mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roleId":"Role","serverId":"1","note":"主号","ownerUid":2}

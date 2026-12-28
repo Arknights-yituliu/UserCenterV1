@@ -36,7 +36,7 @@ class EfPlayerDataControllerMvcTest {
         service = mock(EfPlayerDataService.class);
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new EfPlayerDataController(service), new OAuthEfPlayerDataController(service)).build();
-        UserContext.set(1001L, null, "endfield-data.read");
+        UserContext.set(1001L, null, "gama-data.read");
     }
 
     @AfterEach
@@ -72,7 +72,7 @@ class EfPlayerDataControllerMvcTest {
     }
 
     @Test
-    void defaultOauthReadStillRequiresEndfieldReadScope() {
+    void defaultOauthReadRejectsLegacyScope() {
         UserContext.set(1001L, null, "arknights-data.read");
 
         assertThatThrownBy(() -> new OAuthEfPlayerDataController(service).getPlayerData(null, null))

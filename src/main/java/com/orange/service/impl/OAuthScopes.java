@@ -79,6 +79,7 @@ final class OAuthScopes {
     void revokeUserScopes(Long uid, String clientId, List<String> scopes) {
         OAuthClient client = clients.requireEnabledClient(clientId);
         Set<String> requested = normalizeRequestedScopes(scopes);
+        requireSelectableScopes(requested);
         Set<String> remaining = new LinkedHashSet<>(currentGrantedScopes(uid, client));
         remaining.removeAll(requested);
         if (remaining.isEmpty()) {
@@ -128,8 +129,7 @@ final class OAuthScopes {
     }
 
     String applyCustomGrantScope(String clientId, Long uid, String normalized) {
-        Set<String> custom = new LinkedHashSet<>(loadCustomScopes(uid, clientId));
-        custom.retainAll(SELECTABLE);
+        Set<String> custom = loadCustomScopes(uid, clientId);
         return custom.isEmpty() ? normalized : String.join(",", custom);
     }
 
@@ -138,7 +138,16 @@ final class OAuthScopes {
             return Collections.emptySet();
         }
         OAuthUserScope record = oauthUserScopeMapper.selectByUidAndClient(uid, clientId);
-        return record == null ? Collections.emptySet() : splitScopes(record.getScopes());
+        if (record == null) {
+            return Collections.emptySet();
+        }
+        // 存量自定义授权未完成迁移时拒绝签发，不能将其过滤为空后回退到客户端默认权限。
+        Set<String> custom = splitScopes(record.getScopes());
+        if (custom.isEmpty()) {
+            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "自定义授权范围为空");
+        }
+        requireSelectableScopes(custom);
+        return custom;
     }
 
     /**
@@ -202,6 +211,15 @@ final class OAuthScopes {
         return scopes;
     }
 
+    /** 存量 OAuth 凭证按各自的失效码处理，新申请的无效权限仍返回 90003。 */
+    static String requireStoredScope(String scope, ResultCode invalidCredential) {
+        if (!StringUtils.hasText(scope) || Arrays.stream(scope.split(",", -1))
+                .anyMatch(value -> OAuthScope.findByCode(value.trim()).isEmpty())) {
+            throw new BusinessException(invalidCredential);
+        }
+        return scope;
+    }
+
     String resolveSelfIssuedScope(String requestedScope) {
         Set<String> scopes = splitScopes(requestedScope);
         if (scopes.isEmpty()) {
@@ -244,7 +262,7 @@ final class OAuthScopes {
                 throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "存在系统不支持的授权范围: " + code);
             }
         }
-        // 逐项校验覆盖关系：凭证的任一已授予范围能覆盖所需范围即可（含上级范围覆盖子范围）
+        // 逐项校验覆盖关系：凭证的任一已授予范围能覆盖所需范围即可（精确匹配或 all）
         Set<String> held = splitScopes(heldScope);
         for (String code : requested) {
             OAuthScope required = OAuthScope.findByCode(code).orElseThrow();
@@ -285,7 +303,7 @@ final class OAuthScopes {
 
     /** 客户端登记项严格校验，明确申请的 scope 保留其原始顺序与格式。 */
     String normalizeScope(OAuthClient client, String scope) {
-        Set<String> allowed = new LinkedHashSet<>(Arrays.asList(client.getScopes().split(",")));
+        Set<String> allowed = new LinkedHashSet<>(Arrays.asList(client.getScopes().split(",", -1)));
         if (allowed.stream().anyMatch(value -> OAuthScope.findByCode(value).isEmpty())) {
             throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "客户端存在不支持的授权范围");
         }
@@ -299,7 +317,7 @@ final class OAuthScopes {
         if (hasAll) {
             allowed.addAll(SELECTABLE);
         }
-        for (String s : scope.split(",")) {
+        for (String s : scope.split(",", -1)) {
             String value = s.trim();
             if (OAuthScope.findByCode(value).isEmpty() || !allowed.contains(value)) {
                 throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID, "scope 不在授权范围内: " + value);

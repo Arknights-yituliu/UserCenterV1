@@ -105,7 +105,7 @@ class GameUploadMvcTest {
         when(pat.preHandle(any(), any(), any())).thenReturn(true);
         when(redis.opsForValue()).thenReturn(values);
         when(values.setIfAbsent(anyString(), eq("1"), any(Duration.class))).thenReturn(true);
-        UserContext.set(1L, null, "endfield-data.write,arknights-data.write");
+        UserContext.set(1L, null, "gama-data.write");
     }
 
     @AfterEach

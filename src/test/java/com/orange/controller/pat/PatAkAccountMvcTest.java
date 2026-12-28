@@ -56,7 +56,7 @@ class PatAkAccountMvcTest {
 
     private static final long UID = 7001L;
 
-    private static final String SCOPE = "arknights-data.read";
+    private static final String SCOPE = "gama-data.read";
 
     private static final String PAT = PatUtil.generate();
 
@@ -212,6 +212,17 @@ class PatAkAccountMvcTest {
                 .andExpect(header().string("Cache-Control", "private, no-cache"))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value("123456789"));
+    }
+
+    @Test
+    void ignoresEndfieldDefaultWhenReadingArknights() throws Exception {
+        PatPayload other = new PatPayload();
+        other.setGameCode("Arknights:Endfield");
+        other.setGameUid("wrong-role");
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, other));
+        when(akAccountService.listOperators(UID, null, null)).thenReturn(new OperatorListVO("default", List.of()));
+        mockMvc.perform(get("/pat/ak-accounts/operators").header("Authorization", "Bearer " + PAT))
+                .andExpect(jsonPath("$.data.akUid").value("default"));
     }
 
     @Test

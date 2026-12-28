@@ -85,8 +85,8 @@ class PatGameDataMvcTest {
 
     static Stream<Arguments> newRoutes() {
         return Stream.of(
-                Arguments.of("列出明日方舟账号", get(AK), "arknights-data.read"),
-                Arguments.of("列出终末地角色", get("/pat/ef-accounts"), "endfield-data.read"));
+                Arguments.of("列出明日方舟账号", get(AK), "gama-data.read"),
+                Arguments.of("列出终末地角色", get("/pat/ef-accounts"), "gama-data.read"));
     }
 
     @Test

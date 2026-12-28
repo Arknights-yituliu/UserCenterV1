@@ -35,6 +35,19 @@ public class PatPayload {
     /** 游戏账号 UID 在 JSON 里的字段名（DB 文本与对外接口统一用蛇形） */
     public static final String FIELD_GAME_UID = "game_uid";
 
+    /** 默认档案的游戏标识，不能用于授予或限制权限。 */
+    @JsonProperty("game_code")
+    @JsonAlias("gameCode")
+    private String gameCode;
+
+    public String getGameCode() {
+        return gameCode;
+    }
+
+    public void setGameCode(String gameCode) {
+        this.gameCode = gameCode;
+    }
+
     /** 游戏名称在 JSON 里的字段名（DB 文本与对外接口统一用蛇形） */
     public static final String FIELD_GAME_NAME = "game_name";
 
@@ -82,7 +95,7 @@ public class PatPayload {
      */
     @JsonIgnore
     public boolean isEmpty() {
-        return gameUid == null && gameName == null && serverId == null && source == null;
+        return gameCode == null && gameUid == null && gameName == null && serverId == null && source == null;
     }
 
     public String getGameUid() {

@@ -72,7 +72,7 @@ class OAuthGameDataControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
                         new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.read");
+        UserContext.set(7L, null, "gama-data.read");
         var profile = new AkAccountVO();
         profile.setAkUid("7_1");
         profile.setSource("third_party");
@@ -85,7 +85,7 @@ class OAuthGameDataControllerTest {
     }
 
     @Test
-    void accountNotesRequireTheMatchingGameWriteScope() throws Exception {
+    void accountNotesRequireGameWriteAcrossGames() throws Exception {
         var accounts = mock(AkAccountService.class);
         var players = mock(EfPlayerDataService.class);
         var mvc = MockMvcBuilders.standaloneSetup(
@@ -93,13 +93,13 @@ class OAuthGameDataControllerTest {
                         new OAuthEfPlayerDataController(players))
                 .setControllerAdvice(new AkAccountExceptionHandler(), new GlobalExceptionHandler()).build();
 
-        UserContext.set(7L, null, "arknights-data.read,endfield-data.write");
+        UserContext.set(7L, null, "gama-data.read");
         mvc.perform(post("/oauth2/ak-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"akUid":"7_1","source":"custom","note":"主号"}
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(80008));
-        UserContext.set(7L, null, "endfield-data.read,arknights-data.write");
+        UserContext.set(7L, null, "gama-data.read");
         mvc.perform(post("/oauth2/ef-accounts/note/update").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roleId":"Role","serverId":"1","note":"主号"}
@@ -128,7 +128,7 @@ class OAuthGameDataControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
                         new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.write");
+        UserContext.set(7L, null, "gama-data.write");
         String path = prefix + "/operators/save";
         String body = "{\"playerInfo\":{\"akUid\":\"12345\"},\"operators\":[{\"id\":\"amiya\"}]}";
 
@@ -156,7 +156,7 @@ class OAuthGameDataControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
                         new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.write");
+        UserContext.set(7L, null, "gama-data.write");
         String path = prefix + "/operators/save";
         String body = """
                 {"source":"%s","operators":[{"id":"amiya"}]}
@@ -208,7 +208,7 @@ class OAuthGameDataControllerTest {
         var customService = mock(AkOperatorStateCustomService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.read");
+        UserContext.set(7L, null, "gama-data.read");
         String path = "/oauth2/ak-accounts/operators";
 
         mvc.perform(get(path).param("source", "custom"))
@@ -230,7 +230,7 @@ class OAuthGameDataControllerTest {
         var customService = mock(AkOperatorStateCustomService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.read");
+        UserContext.set(7L, null, "gama-data.read");
         when(accounts.listOperators(7L, akUid, source)).thenReturn(new OperatorListVO(akUid, List.of()));
 
         mvc.perform(get("/oauth2/ak-accounts/operators").param("akUid", akUid).param("source", source))
@@ -248,13 +248,13 @@ class OAuthGameDataControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, customService),
                         new OAuthAkAccountController(accounts, customService))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(7L, null, "arknights-data.read");
+        UserContext.set(7L, null, "gama-data.read");
         if (prefix.startsWith("/oauth2")) {
             mvc.perform(delete(prefix + "/profiles").param("akUid", "123456789").param("source", "skland"))
                     .andExpect(jsonPath("$.code").value(80008));
             verify(accounts, never()).deleteProfile(any(), any(), any(), any());
         }
-        UserContext.set(7L, null, "arknights-data.write");
+        UserContext.set(7L, null, "gama-data.write");
         when(customService.createProfile(7L, "7_9", "import", "主号"))
                 .thenReturn(new AkProfileCreateResultVO("7_9", "import"));
         when(customService.createProfile(7L, "7_1", null, null))

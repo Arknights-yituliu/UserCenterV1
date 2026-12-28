@@ -343,12 +343,8 @@ GET /open/oauth/scopes
     { "code": "user.profile", "desc": "读取并修改你的个人资料" },
     { "code": "config.read", "desc": "读取该应用名下的用户配置，以及查看你的排班表" },
     { "code": "config.write", "desc": "创建、修改或删除该应用名下的用户配置，以及保存或删除你的排班表" },
-    { "code": "gama-data.read", "desc": "读取用户游戏数据" },
-    { "code": "gama-data.write", "desc": "写入用户游戏数据" },
-    { "code": "arknights-data.read", "desc": "读取你的明日方舟账号、干员、仓库与抽卡数据" },
-    { "code": "arknights-data.write", "desc": "保存或删除你的明日方舟账号、干员与仓库数据" },
-    { "code": "endfield-data.read", "desc": "读取你的终末地角色、玩家数据与寻访记录" },
-    { "code": "endfield-data.write", "desc": "保存你的终末地角色与玩家数据、创建寻访记录导入任务" }
+    { "code": "gama-data.read", "desc": "读取你在所有游戏中的数据" },
+    { "code": "gama-data.write", "desc": "保存或删除你在所有游戏中的数据" }
   ]
 }
 ```
@@ -358,7 +354,7 @@ GET /open/oauth/scopes
 | `code` | string | 权限标识，即直签请求 `scope` 参数的合法取值 |
 | `desc` | string | 权限中文描述 |
 
-当前可选范围（10 项）：
+当前可选范围（6 项）：
 
 | 标识 | 说明 |
 | --- | --- |
@@ -366,12 +362,8 @@ GET /open/oauth/scopes
 | `user.profile` | 读取并修改你的个人资料 |
 | `config.read` | 读取该应用名下的用户配置，以及查看你的排班表 |
 | `config.write` | 创建、修改或删除该应用名下的用户配置，以及保存或删除你的排班表 |
-| `gama-data.read` | 读取用户游戏数据（上级范围，覆盖全部游戏） |
-| `gama-data.write` | 写入用户游戏数据（上级范围，覆盖全部游戏） |
-| `arknights-data.read` | 读取你的明日方舟账号、干员、仓库与抽卡数据 |
-| `arknights-data.write` | 保存或删除你的明日方舟账号、干员与仓库数据 |
-| `endfield-data.read` | 读取你的终末地角色、玩家数据与寻访记录 |
-| `endfield-data.write` | 保存你的终末地角色与玩家数据、创建寻访记录导入任务 |
+| `gama-data.read` | 读取用户游戏数据（覆盖全部游戏） |
+| `gama-data.write` | 写入用户游戏数据（覆盖全部游戏） |
 
 **注意**：本接口返回的是“系统全部可选权限”**全集**，仅用于展示可选项；某次直签实际能携带的权限仍受第 6 节收敛规则约束——不得超过凭证自身已有范围，否则返回 `90003`。
 

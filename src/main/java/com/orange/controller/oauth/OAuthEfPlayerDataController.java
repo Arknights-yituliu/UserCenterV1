@@ -27,8 +27,8 @@ import java.util.List;
 /**
  * OAuth 授权访问的终末地玩家数据接口
  *
- * <p>查询绑定角色与读取玩家数据需要 {@code endfield-data.read}，保存玩家数据和更新档案备注需要
- * {@code endfield-data.write}；上级范围 {@code gama-data.read} / {@code gama-data.write} 同样放行。
+ * <p>查询绑定角色与读取玩家数据需要 {@code gama-data.read}，保存玩家数据和更新档案备注需要
+ * {@code gama-data.write}。
  * 用户身份取自 access_token，请求参数不能指定或覆盖；
  * 角色归属校验与用户侧接口一致，玩家数据按 {@code roleId} + {@code serverId} 由全部绑定用户共享。</p>
  *
@@ -58,14 +58,14 @@ public class OAuthEfPlayerDataController {
     @Operation(summary = "查询已绑定的终末地角色列表（OAuth）")
     @GetMapping
     public Result<List<EfAccountVO>> listAccounts() {
-        UserContext.requireScope(OAuthScope.EF_DATA_READ);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
         return Result.success(efPlayerDataService.listBoundAccounts(UserContext.requireUid()));
     }
 
     @Operation(summary = "更新当前用户的终末地档案备注（OAuth）")
     @PostMapping("/note/update")
     public Result<EfAccountNoteVO> updateAccountNote(@Valid @RequestBody EfAccountNoteUpdateRequest request) {
-        UserContext.requireScope(OAuthScope.EF_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         return Result.success(efPlayerDataService.updateAccountNote(
                 UserContext.requireUid(), request.roleId(), request.serverId(), request.note()));
     }
@@ -82,7 +82,7 @@ public class OAuthEfPlayerDataController {
     public ResponseEntity<Result<EfPlayerDataVO>> getPlayerData(
             @RequestParam(value = "roleId", required = false) String roleId,
             @RequestParam(value = "serverId", required = false) String serverId) {
-        UserContext.requireScope(OAuthScope.EF_DATA_READ);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
         EfPlayerDataVO data = efPlayerDataService.getPlayerData(UserContext.requireUid(), roleId, serverId);
         return GameDataResponse.ok(data);
     }
@@ -96,7 +96,7 @@ public class OAuthEfPlayerDataController {
     @Operation(summary = "保存终末地玩家数据（OAuth）")
     @PostMapping("/player-data/save")
     public Result<EfPlayerDataSaveResultVO> savePlayerData(@Valid @RequestBody EfPlayerDataSaveRequest request) {
-        UserContext.requireScope(OAuthScope.EF_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         return Result.success(efPlayerDataService.savePlayerData(UserContext.requireUid(), request));
     }
 }

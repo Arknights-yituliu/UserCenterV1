@@ -123,7 +123,7 @@ class PatEfPlayerDataMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"endfield-data.read", "gama-data.read", "all"})
+    @ValueSource(strings = {"gama-data.read", "all"})
     void readsPayloadRoleAndServerWithSupportedScopes(String scope) throws Exception {
         authorize(scope, payload(" role-1 ", " 1 "));
         boundData("role-1", "1");
@@ -143,7 +143,7 @@ class PatEfPlayerDataMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"arknights-data.read", "endfield-data.write", "config.read", ""})
+    @ValueSource(strings = {"arknights-data.read", "gama-data.write", "config.read", ""})
     void rejectsMissingReadScopeBeforeReadingData(String scope) throws Exception {
         authorize(scope, payload("role-1", "1"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
@@ -155,7 +155,7 @@ class PatEfPlayerDataMvcTest {
     @NullAndEmptySource
     @ValueSource(strings = {"   "})
     void missingGameUidNeverFallsBackToAnotherRole(String gameUid) throws Exception {
-        authorize("endfield-data.read", payload(gameUid, "1"));
+        authorize("gama-data.read", payload(gameUid, "1"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(10002));
         verifyNoInteractions(bindingMapper, playerDataMapper);
@@ -166,7 +166,7 @@ class PatEfPlayerDataMvcTest {
     void explicitTargetOverridesPayloadForBothTokenGenerations(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.read", payload("role-1", "1"), prefixed));
+                "gama-data.read", payload("role-1", "1"), prefixed));
         boundData("other-role", "2");
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + token)
                         .param("roleId", "other-role").param("serverId", "2").param("uid", "9999"))
@@ -179,7 +179,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void incompleteTargetDoesNotFallBackToPayload() throws Exception {
-        authorize("endfield-data.read", payload("role-1", "1"));
+        authorize("gama-data.read", payload("role-1", "1"));
         for (var request : List.of(get(PATH).param("roleId", "other-role"), get(PATH).param("serverId", "1"),
                 get(PATH).param("roleId", " ").param("serverId", "1"))) {
             mockMvc.perform(request.header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(10002));
@@ -189,7 +189,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void explicitEmptyServerCannotUseOtherBindingOrFallBack() throws Exception {
-        authorize("endfield-data.read", payload("role-1", "1"));
+        authorize("gama-data.read", payload("role-1", "1"));
         mockMvc.perform(get(PATH).header("TCL-Token", PAT).param("roleId", "role-1").param("serverId", ""))
                 .andExpect(jsonPath("$.code").value(80008));
         verify(bindingMapper).countBinding("role-1", "", UID);
@@ -200,7 +200,7 @@ class PatEfPlayerDataMvcTest {
     @NullAndEmptySource
     @ValueSource(strings = {"   "})
     void missingServerUsesExactEmptyServerBinding(String serverId) throws Exception {
-        authorize("endfield-data.read", payload("role-1", serverId));
+        authorize("gama-data.read", payload("role-1", serverId));
         boundData("role-1", "");
         mockMvc.perform(get(PATH).header("TCL-Token", PAT))
                 .andExpect(jsonPath("$.code").value(200))
@@ -210,7 +210,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void unboundRoleOrServerCannotReadData() throws Exception {
-        authorize("endfield-data.read", payload("role-1", "2"));
+        authorize("gama-data.read", payload("role-1", "2"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(80008));
         verify(bindingMapper).countBinding("role-1", "2", UID);
@@ -219,10 +219,10 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void invalidRoleOrServerIsRejectedBeforeQuerying() throws Exception {
-        authorize("endfield-data.read", payload("role with spaces", "1"));
+        authorize("gama-data.read", payload("role with spaces", "1"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(10002));
-        authorize("endfield-data.read", payload("role-1", "x".repeat(17)));
+        authorize("gama-data.read", payload("role-1", "x".repeat(17)));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(10002));
         verifyNoInteractions(bindingMapper, playerDataMapper);
@@ -230,7 +230,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void boundRoleWithoutDataReturnsSuccessfulNull() throws Exception {
-        authorize("endfield-data.read", payload("role-1", "1"));
+        authorize("gama-data.read", payload("role-1", "1"));
         when(bindingMapper.countBinding("role-1", "1", UID)).thenReturn(1);
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(200))
@@ -243,7 +243,7 @@ class PatEfPlayerDataMvcTest {
     void noPayloadOrQueryReadsLatestOwnedData(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.read", null, prefixed));
+                "gama-data.read", null, prefixed));
         when(playerDataMapper.selectLatestByOwner(UID)).thenReturn(data("latest-role", "2"));
 
         mockMvc.perform(get(PATH).header("UC-Token", token).param("uid", "9999"))
@@ -256,9 +256,20 @@ class PatEfPlayerDataMvcTest {
     }
 
     @Test
+    void ignoresArknightsDefaultWhenReadingEndfield() throws Exception {
+        PatPayload other = payload("wrong-role", "1");
+        other.setGameCode("Arknights");
+        authorize("gama-data.read", other);
+        when(playerDataMapper.selectLatestByOwner(UID)).thenReturn(data("latest-role", "2"));
+        mockMvc.perform(get(PATH).header("UC-Token", PAT))
+                .andExpect(jsonPath("$.data.roleId").value("latest-role"));
+        verifyNoInteractions(bindingMapper);
+    }
+
+    @Test
     void legacyPatWithoutAvailableDataReturns10002() throws Exception {
         when(patService.resolve(LEGACY_PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.read", null, false));
+                "gama-data.read", null, false));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + LEGACY_PAT))
                 .andExpect(jsonPath("$.code").value(10002));
         verify(playerDataMapper).selectLatestByOwner(UID);
@@ -285,7 +296,7 @@ class PatEfPlayerDataMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"endfield-data.write", "gama-data.write", "all"})
+    @ValueSource(strings = {"gama-data.write", "all"})
     void uploadAcceptsWriteScopesAndDoesNotRequirePayloadOrExistingBinding(String scope) throws Exception {
         authorize(scope, null);
         allowUpload();
@@ -305,7 +316,7 @@ class PatEfPlayerDataMvcTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"endfield-data.read", "gama-data.read", "arknights-data.write"})
-    void uploadRejectsScopesWithoutEndfieldWrite(String scope) throws Exception {
+    void uploadRejectsScopesWithoutGameWrite(String scope) throws Exception {
         authorize(scope, null);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY))
@@ -319,7 +330,7 @@ class PatEfPlayerDataMvcTest {
     void uploadUsesBodyRoleAndServerAndPatUserForBothTokenGenerations(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "endfield-data.write", payload("pat-read-role", "1"), prefixed));
+                "gama-data.write", payload("pat-read-role", "1"), prefixed));
         allowUpload();
         mockMvc.perform(post(PATH + "/save").header("TCL-Token", token)
                         .param("roleId", "query-role").param("serverId", "3").param("uid", "9999")
@@ -333,7 +344,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void uploadCannotInferMissingServerFromPayloadOrSnapshot() throws Exception {
-        authorize("endfield-data.write", payload("role-1", "1"));
+        authorize("gama-data.write", payload("role-1", "1"));
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"roleId\":\"role-1\",\"playerData\":{\"base\":{\"serverId\":\"1\"}}}"))
@@ -347,7 +358,7 @@ class PatEfPlayerDataMvcTest {
     @ValueSource(strings = {"{}", "{\"roleId\":\"role-1\",\"serverId\":\"1\"}",
             "{\"roleId\":\"   \",\"serverId\":\"1\",\"playerData\":{}}"})
     void uploadValidatesRequiredFields(String body) throws Exception {
-        authorize("endfield-data.write", null);
+        authorize("gama-data.write", null);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
@@ -361,7 +372,7 @@ class PatEfPlayerDataMvcTest {
             "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":[]}",
             "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":\"text\"}"})
     void uploadRejectsInvalidIdentityOrNonObjectDataBeforeRateLimiting(String body) throws Exception {
-        authorize("endfield-data.write", null);
+        authorize("gama-data.write", null);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
@@ -371,7 +382,7 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void uploadPreservesRoleRateLimitAndDoesNotWriteWhenQuotaIsUsed() throws Exception {
-        authorize("endfield-data.write", null);
+        authorize("gama-data.write", null);
         ValueOperations<String, String> operations = allowUpload();
         when(operations.setIfAbsent(anyString(), eq("1"), eq(Duration.ofSeconds(2)))).thenReturn(false);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)

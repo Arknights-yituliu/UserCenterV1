@@ -29,14 +29,12 @@ Authorization: Bearer <access_token>
 
 | scope | 可访问接口 |
 | --- | --- |
-| `endfield-data.read` | 查询已绑定角色、读取玩家数据、查询任务状态、查询已导入账户、读取寻访记录 |
-| `endfield-data.write` | 保存玩家数据、更新档案备注、创建寻访记录导入任务 |
-| `gama-data.read` | 上级范围：覆盖全部游戏的读取能力，等价于持有一切 `*-data.read` |
-| `gama-data.write` | 上级范围：覆盖全部游戏的写入能力，等价于持有一切 `*-data.write` |
+| `gama-data.read` | 查询已绑定角色、读取玩家数据、查询任务状态、查询已导入账户、读取寻访记录 |
+| `gama-data.write` | 保存玩家数据、更新档案备注、创建寻访记录导入任务 |
 
-缺少所需 scope 时响应 `code=80008`，`msg` 形如 `缺少授权范围: endfield-data.read`。客户端必须在注册时登记相应 scope，并在授权请求中申请它。
+缺少所需 scope 时响应 `code=80008`，`msg` 形如 `缺少授权范围: gama-data.read`。客户端必须在注册时登记相应 scope，并在授权请求中申请它。
 
-> 玩家数据是一整份 JSON（角色、干员与仓库都在这份数据内），因此读取 `player-data` 只需 `endfield-data.read` 一个范围，不再按干员 / 仓库细分。范围存在上下级关系：登记并申请 `gama-data.read` 的客户端可访问本组全部读接口（兼容存量客户端）；只登记 `endfield-data.read` 的客户端**不能**访问明日方舟接口。写范围不隐含读范围。
+> 游戏权限覆盖全部游戏。读写相互独立，账号和角色仍需符合各接口的归属校验。
 
 OAuth Token 同时绑定用户与客户端，用于客户端认证和 scope 校验；角色绑定关系与寻访记录归属只按 Token 中的用户 `uid` 校验，不按 `client_id` 拆分。
 
@@ -88,7 +86,7 @@ GET /oauth2/ef-accounts
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。返回当前令牌用户已绑定的全部终末地角色，不含玩家数据正文，按最近导入时间倒序。如需最新玩家数据，可直接不带参数读取玩家数据。
+需要 `gama-data.read`。返回当前令牌用户已绑定的全部终末地角色，不含玩家数据正文，按最近导入时间倒序。如需最新玩家数据，可直接不带参数读取玩家数据。
 
 成功响应 HTTP `200`：
 
@@ -141,7 +139,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read` |
+| `200` | `80008` | 缺少 `gama-data.read` |
 | `200` | `40001` | 服务端内部错误 |
 
 ### 2.2 读取玩家数据
@@ -162,7 +160,7 @@ GET /oauth2/ef-accounts/player-data?roleId={roleId}&serverId={serverId}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。角色由 `roleId` + `serverId` 定位。当前用户必须已导入该角色在此服的玩家数据，否则返回 `code=80008`。
+需要 `gama-data.read`。角色由 `roleId` + `serverId` 定位。当前用户必须已导入该角色在此服的玩家数据，否则返回 `code=80008`。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -204,7 +202,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read`，或令牌用户未导入该角色在此服的玩家数据 |
+| `200` | `80008` | 缺少 `gama-data.read`，或令牌用户未导入该角色在此服的玩家数据 |
 | `200` | `10002` | 无可用默认玩家数据、角色标识格式非法，或未指定 `roleId` 却单独指定 `serverId` |
 | `200` | `40001` | 服务端内部错误或存储数据损坏 |
 查询他人角色与查询不存在的角色返回同一个 `80008`，服务端不区分、不暴露角色是否存在。
@@ -217,9 +215,9 @@ Content-Type: application/json
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.write`。目标角色由请求体中的 `roleId` + `serverId` 定位，**当前令牌用户首次上传某个角色时直接建立绑定关系**。
+需要 `gama-data.write`。目标角色由请求体中的 `roleId` + `serverId` 定位，**当前令牌用户首次上传某个角色时直接建立绑定关系**。
 
-也可通过 `POST /pat/ef-accounts/player-data/save` 上传，将凭证替换为有效且具备 `endfield-data.write` 的新旧 PAT。请求体、响应及保存逻辑相同，目标角色与服务器不受 PAT payload 限制，无需预先绑定。详见 [PAT 接口文档第 7.6 节](../pat/PAT接口文档.md#76-post-patef-accountsplayer-datasave上传终末地玩家数据)。
+也可通过 `POST /pat/ef-accounts/player-data/save` 上传，将凭证替换为有效且具备 `gama-data.write` 的新旧 PAT。请求体、响应及保存逻辑相同，目标角色与服务器不受 PAT payload 限制，无需预先绑定。详见 [PAT 接口文档第 7.6 节](../pat/PAT接口文档.md#76-post-patef-accountsplayer-datasave上传终末地玩家数据)。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -287,7 +285,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.write` |
+| `200` | `80008` | 缺少 `gama-data.write` |
 | `400` | `10002` | 请求体字段校验失败，例如缺少 `serverId` 或传入 `null`、空串、纯空白 |
 | `200` | `10002` | 角色标识格式非法、快照身份与目标不一致、`playerData` 非对象、快照或完整请求体超限 |
 | `200` | `30006` | 该角色上传过于频繁，按 `data.retryAfterSeconds` 等待后重试 |
@@ -305,7 +303,7 @@ Content-Type: application/json
 {"roleId":"123456789","serverId":"1","note":"主号"}
 ```
 
-需要 `endfield-data.write`。三个字段均必填。`roleId` 和 `serverId` 原样取自角色列表，大小写须一致。空服务器传 `""`，仅匹配已有的空服务器绑定。`note` 最多 255 个 Unicode 码点，保留首尾空格，传 `""` 清空，不能传 `null`。
+需要 `gama-data.write`。三个字段均必填。`roleId` 和 `serverId` 原样取自角色列表，大小写须一致。空服务器传 `""`，仅匹配已有的空服务器绑定。`note` 最多 255 个 Unicode 码点，保留首尾空格，传 `""` 清空，不能传 `null`。
 
 ```json
 {"code":200,"msg":"操作成功","data":{"roleId":"123456789","serverId":"1","note":"主号"}}
@@ -345,7 +343,7 @@ POST /oauth2/ef-pool-records/create-task?hgToken={hgToken}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.write`（本接口会写入任务与角色绑定关系）。任务归属取令牌中的 `uid`，导入完成后服务端把角色档案与「用户-角色」关系写入绑定表，该角色才会出现在账户列表中。
+需要 `gama-data.write`（本接口会写入任务与角色绑定关系）。任务归属取令牌中的 `uid`，导入完成后服务端把角色档案与「用户-角色」关系写入绑定表，该角色才会出现在账户列表中。
 
 寻访仅支持服务器 `1`。鹰角返回其他服号时停止导入，不写入明细和绑定。未返回服号时沿用寻访请求的服号 `1`。成功后按用户、`roleId` 和 `serverId` 更新绑定，写入寻访导入标记。服务器类型和名称优先使用上游有效值，缺失时沿用已有值，仍为空时分别补为 `domestic` 和 `China`。未返回昵称时保留原昵称。新绑定来源默认为 `skland`，已有备注、来源和玩家数据导入标记保持不变。
 
@@ -368,7 +366,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.write` |
+| `200` | `80008` | 缺少 `gama-data.write` |
 | `200` | `10001` | `hgToken` 未携带或为空白 |
 | `200` | `30005` | 同一 hgToken 1 分钟内重复创建任务 |
 | `200` | `40003` | 限流服务不可用 |
@@ -380,7 +378,7 @@ GET /oauth2/ef-pool-records/check-task?taskId={taskId}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。仅任务创建者可见，其他用户的任务一律返回 `code=80008`。
+需要 `gama-data.read`。仅任务创建者可见，其他用户的任务一律返回 `code=80008`。
 
 任务结果已移除鹰角通行证 `uid`。读取寻访记录时请使用 `roleId`。
 
@@ -411,7 +409,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read`，或任务不属于当前令牌用户 |
+| `200` | `80008` | 缺少 `gama-data.read`，或任务不属于当前令牌用户 |
 | `200` | `10001` | `taskId` 未携带，或任务不存在 / 已过期 |
 | `200` | `10003` | 任务处理中，可继续轮询 |
 | `200` | `10001` | 默认角色不在服务器 `1`，停止轮询并切换默认角色 |
@@ -424,7 +422,7 @@ GET /oauth2/ef-pool-records/accounts
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。返回当前令牌用户导入过寻访记录的终末地账户，按最近导入时间倒序，仅返回服务器 `1` 的寻访绑定。
+需要 `gama-data.read`。返回当前令牌用户导入过寻访记录的终末地账户，按最近导入时间倒序，仅返回服务器 `1` 的寻访绑定。
 
 成功响应 HTTP `200`：
 
@@ -455,7 +453,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read` |
+| `200` | `80008` | 缺少 `gama-data.read` |
 | `200` | `40001` | 服务端内部错误 |
 
 ### 3.4 读取寻访记录
@@ -465,7 +463,7 @@ GET /oauth2/ef-pool-records/record?roleId={roleId}
 Authorization: Bearer <access_token>
 ```
 
-需要 `endfield-data.read`。令牌用户须已导入该角色的寻访记录（服 `1`），否则返回 `code=80008`。
+需要 `gama-data.read`。令牌用户须已导入该角色的寻访记录（服 `1`），否则返回 `code=80008`。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -571,7 +569,7 @@ Authorization: Bearer <access_token>
 | HTTP 状态 | `code` | 含义 |
 | --- | --- | --- |
 | `200` | `80001` | access token 缺失、无效或已过期 |
-| `200` | `80008` | 缺少 `endfield-data.read`，或令牌用户未导入该角色的寻访记录 |
+| `200` | `80008` | 缺少 `gama-data.read`，或令牌用户未导入该角色的寻访记录 |
 | `200` | `10001` | `roleId` 未携带或为空 |
 
 ## 4. 常见错误总览

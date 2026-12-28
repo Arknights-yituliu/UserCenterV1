@@ -3,7 +3,9 @@ package com.orange.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.config.OAuthProperties;
+import com.orange.common.context.OAuthTokenResolver;
 import com.orange.common.context.UserContext;
+import com.orange.interceptor.OAuthAuthInterceptor;
 import com.orange.entity.dto.oauth.LoginTicketRequest;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
@@ -121,7 +123,7 @@ class OAuthTokenServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" user.read ", "arknights-data.write", "gama-data.read"})
+    @ValueSource(strings = {" user.read ", "gama-data.write", "gama-data.read"})
     void patIssuanceAcceptsOneSelectableScope(String scope) {
         assertEquals(scope.trim(), service.resolveSelfIssuedScope(scope));
     }
@@ -133,10 +135,24 @@ class OAuthTokenServiceImplTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {" ", " , , ", "all", "unknown.read", "user.read,all", "user.read,unknown.read"})
+    @ValueSource(strings = {" ", " , , ", "all", "unknown.read", "user.read,all", "user.read,unknown.read",
+            "arknights-data.read", "endfield-data.read", "arknights-data.write", "endfield-data.write",
+            "ak-data.read", "ak-data.write", "ef-data.read", "ef-data.write"})
     void patIssuanceRejectsMissingOrUnavailableScopes(String scope) {
         BusinessException ex = assertThrows(BusinessException.class, () -> service.resolveSelfIssuedScope(scope));
         assertEquals(ResultCode.OAUTH_SCOPE_INVALID.getCode(), ex.getCode());
+    }
+
+    @Test
+    void unmigratedCustomGrantNeverFallsBackToClientDefaults() {
+        OAuthClient client = client("none", "authorization_code", null, 1);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        OAuthUserScope custom = new OAuthUserScope();
+        custom.setScopes("arknights-data.read");
+        when(oauthUserScopeMapper.selectByUidAndClient(9L, "client-1")).thenReturn(custom);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.createAuthorizationCode("client-1", REDIRECT_URI, null, null, null, 9L));
+        assertEquals(90003, ex.getCode());
     }
 
     @Test
@@ -253,6 +269,18 @@ class OAuthTokenServiceImplTest {
                 () -> service.confirmAuthorization("pending-1", true, List.of("user.read"), request));
 
         assertEquals(ResultCode.NOT_LOGIN.getCode(), error.getCode());
+        verifyNoInteractions(oauthTokenStore, oauthClientMapper, oauthUserScopeMapper, oauthGrantMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"scope", "requestedScope"})
+    void rejectsPendingLegacyScopesEvenWhenNewSelectionIsValid(String field) {
+        MockHttpServletRequest request = consentSession(9L);
+        String record = consentRecord("user.read").replace("\"" + field + "\":\"user.read\"",
+                "\"" + field + "\":\"endfield-data.read\"");
+        when(valueOperations.get(RedisKeyUtil.oauthConsent("pending-1"))).thenReturn(record);
+        assertEquals(90011, assertThrows(BusinessException.class,
+                () -> service.confirmAuthorization("pending-1", true, List.of("user.read"), request)).getCode());
         verifyNoInteractions(oauthTokenStore, oauthClientMapper, oauthUserScopeMapper, oauthGrantMapper);
     }
 
@@ -405,6 +433,85 @@ class OAuthTokenServiceImplTest {
             assertEquals(ResultCode.OAUTH_TICKET_INVALID.getCode(), invalid.getCode());
         }
         verify(valueOperations, never()).get("uc:oauth:ticket:old-ticket");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"arknights-data.read", "arknights-data.write", "endfield-data.read", "endfield-data.write",
+            "ak-data.read", "ak-data.write", "ef-data.read", "ef-data.write"})
+    void retiredPermissionExpiresTheEntireAccessTokenWithoutDeletingIt(String retired) throws Exception {
+        String key = RedisKeyUtil.oauthAccess("old-access");
+        when(valueOperations.get(key)).thenReturn(accessTokenJson("client-1")
+                .replace("user.read", "user.read, " + retired + " ,gama-data.write"));
+        var interceptor = new OAuthAuthInterceptor(new OAuthTokenResolver(redisTemplate, objectMapper));
+        var request = new MockHttpServletRequest("GET", "/oauth2/userinfo");
+        request.addHeader("Authorization", "Bearer old-access");
+        assertEquals(80001, assertThrows(BusinessException.class,
+                () -> interceptor.preHandle(request, null, null)).getCode());
+        assertEquals(90009, assertThrows(BusinessException.class,
+                () -> service.resolveAccessToken("old-access")).getCode());
+        verify(redisTemplate, never()).delete(key);
+        verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), any());
+    }
+
+    @Test
+    void currentAccessTokenContinuesToWork() throws Exception {
+        String scope = "user.read,gama-data.read";
+        when(valueOperations.get(RedisKeyUtil.oauthAccess("current"))).thenReturn(
+                accessTokenJson("client-1").replace("user.read", scope));
+        var interceptor = new OAuthAuthInterceptor(new OAuthTokenResolver(redisTemplate, objectMapper));
+        var request = new MockHttpServletRequest("GET", "/oauth2/userinfo");
+        request.addHeader("Authorization", "Bearer current");
+        assertTrue(interceptor.preHandle(request, null, null));
+        assertEquals(scope, UserContext.getScope());
+        assertEquals(scope, service.resolveAccessToken("current").getScope());
+    }
+
+    @Test
+    void scopeSyncNeverRevivesRetiredAccessOrRefreshTokens() throws Exception {
+        String access = RedisKeyUtil.oauthAccess("one");
+        String refresh = RedisKeyUtil.oauthRefresh("two");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        when(setOperations.members(RedisKeyUtil.uidOauth(9L))).thenReturn(Set.of("access:one", "refresh:two"));
+        when(valueOperations.get(access)).thenReturn(accessTokenJson("client-1")
+                .replace("user.read", "arknights-data.read"));
+        when(valueOperations.get(refresh)).thenReturn(refreshTokenJson("client-1")
+                .replace("user.read", "user.read,endfield-data.write"));
+        service.grantUserScopes(9L, "client-1", List.of("gama-data.read"));
+        verify(redisTemplate, never()).getExpire(anyString(), eq(TimeUnit.SECONDS));
+        verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), any());
+    }
+
+    @Test
+    void oldGameScopeCannotBeReissuedByCodeOrRefresh() throws Exception {
+        OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        String code = authorizationCodeJson(VERIFIER).replace("user.read", "arknights-data.write");
+        when(oauthTokenStore.readAuthorizationCode("old-code")).thenReturn(code);
+        when(oauthTokenStore.readRefreshToken("old-refresh"))
+                .thenReturn(refreshTokenJson("client-1").replace("user.read", "user.read,endfield-data.read"));
+
+        assertEquals(90004, assertThrows(BusinessException.class, () -> service.exchangeToken(
+                "client-1", null, "old-code", REDIRECT_URI, VERIFIER)).getCode());
+        assertEquals(90009, assertThrows(BusinessException.class,
+                () -> service.refreshToken("client-1", null, "old-refresh")).getCode());
+        assertEquals(90009, assertThrows(BusinessException.class,
+                () -> service.resolveRefreshToken("old-refresh")).getCode());
+        verify(oauthTokenStore, never()).consumeAuthorizationCode(anyString(), anyString(), anyLong());
+        verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), any());
+        verify(oauthTokenStore, never()).issueAccessFromRefresh(any());
+        verify(oauthTokenStore, never()).rotateRefresh(any());
+    }
+
+    @Test
+    void cannotRequestRetiredScopesEvenWithAll() {
+        var client = client("client_secret_post", "authorization_code", "secret", 0);
+        client.setScopes("all");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        assertEquals(90003, assertThrows(BusinessException.class, () -> service.createAuthorizationCode(
+                "client-1", REDIRECT_URI, "arknights-data.read", null, null, 9L)).getCode());
+        assertEquals(90003, assertThrows(BusinessException.class, () ->
+                service.revokeUserScopes(9L, "client-1", List.of("endfield-data.read"))).getCode());
+        verifyNoInteractions(oauthUserScopeMapper, oauthGrantMapper);
     }
 
     @Test
@@ -642,6 +749,23 @@ class OAuthTokenServiceImplTest {
     }
 
     @Test
+    void graceReplayDoesNotReissueRetiredGameScopes() throws Exception {
+        OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
+        client.setRotateRefreshToken(1);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        String tombstone = "{\"familyId\":\"family-1\",\"clientId\":\"client-1\",\"uid\":9,\"rotatedAt\":"
+                + (System.currentTimeMillis() / 1000) + "}";
+        when(oauthTokenStore.readRefreshToken("first")).thenReturn(null);
+        when(valueOperations.get(RedisKeyUtil.oauthRefreshUsed("first"))).thenReturn(tombstone);
+        when(valueOperations.get(RedisKeyUtil.oauthRefreshNext("first"))).thenReturn("next");
+        when(oauthTokenStore.readRefreshToken("next")).thenReturn(refreshTokenJson("client-1", "family-1")
+                .replace("user.read", "endfield-data.read"));
+        assertEquals(90009, assertThrows(BusinessException.class,
+                () -> service.refreshToken("client-1", null, "first")).getCode());
+        verify(valueOperations, never()).set(anyString(), anyString(), anyLong(), any());
+    }
+
+    @Test
     void replayBeyondGraceRevokesWholeTokenFamily() throws Exception {
         OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
         client.setRotateRefreshToken(1);
@@ -860,15 +984,15 @@ class OAuthTokenServiceImplTest {
         when(valueOperations.get(RedisKeyUtil.oauthAccess("dead"))).thenReturn(null);
         when(redisTemplate.getExpire(key, TimeUnit.SECONDS)).thenReturn(73L);
 
-        service.grantUserScopes(9L, "client-1", List.of("arknights-data.write", "user.read"));
+        service.grantUserScopes(9L, "client-1", List.of("gama-data.write", "user.read"));
 
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(valueOperations).set(eq(key), json.capture(), eq(73L), eq(TimeUnit.SECONDS));
         assertEquals("family", objectMapper.readTree(json.getValue()).path("familyId").asText());
-        assertEquals("user.read,arknights-data.write", objectMapper.readTree(json.getValue()).path("scope").asText());
+        assertEquals("user.read,gama-data.write", objectMapper.readTree(json.getValue()).path("scope").asText());
         verify(setOperations).remove(index, "access:dead");
         verify(valueOperations, never()).set(eq(RedisKeyUtil.oauthAccess("other")), anyString(), anyLong(), any());
-        verify(oauthGrantMapper).updateScopeByUidAndClient(9L, "client-1", "user.read,arknights-data.write");
+        verify(oauthGrantMapper).updateScopeByUidAndClient(9L, "client-1", "user.read,gama-data.write");
     }
 
     @Test

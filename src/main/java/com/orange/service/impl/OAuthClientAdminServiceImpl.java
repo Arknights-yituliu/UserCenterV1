@@ -9,6 +9,7 @@ import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.OAuthScopeMigrationUtil;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.entity.dto.oauthclient.OAuthClientRegisterRequest;
 import com.orange.entity.dto.oauthclient.OAuthClientUpdateRequest;
@@ -349,7 +350,8 @@ public class OAuthClientAdminServiceImpl implements OAuthClientAdminService {
                 throw new BusinessException(ResultCode.PARAM_ERROR, "单个授权范围不能包含英文逗号: " + value);
             }
             OAuthScope found = OAuthScope.findByCode(value).orElseThrow(() ->
-                    new BusinessException(ResultCode.PARAM_ERROR, "不支持的授权范围: " + value));
+                    new BusinessException(OAuthScopeMigrationUtil.isLegacyScope(value)
+                            ? ResultCode.OAUTH_SCOPE_INVALID : ResultCode.PARAM_ERROR, "不支持的授权范围: " + value));
             // 元范围（如 all）只能由管理员直接写库授予，注册 / 编辑接口一律拒绝
             if (found.isManualOnly()) {
                 throw new BusinessException(ResultCode.PARAM_ERROR,

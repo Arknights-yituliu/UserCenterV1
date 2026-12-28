@@ -241,6 +241,7 @@ refresh token 有两种模型，由客户端是否开启 `rotateRefreshToken` �
 
 - 默认 90 天有效（从签发起算），有效期内可反复刷新，服务端不删除、不换发。
 - 每次刷新只签发新的 access token；本地无需更新 refresh token。
+- 游戏权限统一后，含已下线单游戏权限的令牌整枚失效。资源接口返回 `80001` 时按常规流程刷新。重新授权须使用 `gama-data.read` 或 `gama-data.write`。普通用户中心登录会话不受此次切换影响。
 - 刷新返回 `90009` 时表示 refresh token 已过期或被吊销，清除本地令牌并重新发起授权。
 
 **轮转（客户端开启 `rotateRefreshToken`）**

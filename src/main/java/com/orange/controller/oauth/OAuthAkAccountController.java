@@ -63,14 +63,14 @@ public class OAuthAkAccountController {
     @Operation(summary = "查询已绑定的游戏账号列表（OAuth）")
     @GetMapping
     public Result<List<AkAccountVO>> listAccounts() {
-        UserContext.requireScope(OAuthScope.AK_DATA_READ);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
         return Result.success(akAccountService.listBoundAccounts(UserContext.requireUid()));
     }
 
     @Operation(summary = "更新当前用户的游戏档案备注（OAuth）")
     @PostMapping("/note/update")
     public Result<AkAccountNoteVO> updateAccountNote(@Valid @RequestBody AkAccountNoteUpdateRequest request) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         return Result.success(akAccountService.updateAccountNote(
                 UserContext.requireUid(), request.akUid(), request.source(), request.note()));
     }
@@ -87,7 +87,7 @@ public class OAuthAkAccountController {
     public ResponseEntity<Result<OperatorListVO>> listOperators(
             @RequestParam("akUid") String akUid,
             @RequestParam("source") String source) {
-        UserContext.requireScope(OAuthScope.AK_DATA_READ);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
         if (!StringUtils.hasText(akUid)) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "akUid 不能为空");
         }
@@ -107,7 +107,7 @@ public class OAuthAkAccountController {
     @Operation(summary = "设置默认展示的数据来源（OAuth）")
     @PostMapping("/default/update")
     public Result<Void> setDefaultSource(@Valid @RequestBody AkDefaultSourceRequest request) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         akAccountService.setDefaultSource(UserContext.requireUid(), request.getAkUid(), request.getSource());
         return Result.success();
     }
@@ -124,7 +124,7 @@ public class OAuthAkAccountController {
     @Operation(summary = "解除游戏账号绑定（OAuth）")
     @DeleteMapping
     public Result<Void> unbindAccount(@RequestParam("akUid") String akUid) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         akAccountService.unbindAccount(UserContext.requireUid(), akUid);
         return Result.success();
     }
@@ -138,7 +138,7 @@ public class OAuthAkAccountController {
     @Operation(summary = "全量读取物品存量（OAuth）")
     @GetMapping("/items")
     public ResponseEntity<Result<ItemListVO>> listItems(@RequestParam("akUid") String akUid) {
-        UserContext.requireScope(OAuthScope.AK_DATA_READ);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
         ItemListVO data = akAccountService.listItems(UserContext.requireUid(), akUid);
         return GameDataResponse.ok(data);
     }
@@ -152,14 +152,14 @@ public class OAuthAkAccountController {
     @Operation(summary = "按来源保存干员数据（OAuth）")
     @PostMapping("/operators/save")
     public Result<OperatorSaveResultVO> saveOperators(@Valid @RequestBody OperatorSaveRequest request) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         return Result.success(akAccountService.saveOperators(UserContext.requireUid(), request));
     }
 
     @Operation(summary = "创建或获取个人存档")
     @PostMapping("/profiles")
     public Result<AkProfileCreateResultVO> createProfile(@Valid @RequestBody AkProfileCreateRequest request) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         return Result.success(akOperatorStateCustomService.createProfile(
                 UserContext.requireUid(), request.subaccountUid(), request.source(), request.note()));
     }
@@ -169,7 +169,7 @@ public class OAuthAkAccountController {
     public Result<Void> deleteProfile(@RequestParam(value = "akUid", required = false) String akUid,
                                       @RequestParam(value = "source", required = false) String source,
                                       @RequestParam(value = "subaccountUid", required = false) String subaccountUid) {
-        UserContext.requireScope(OAuthScope.AK_DATA_WRITE);
+        UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
         akAccountService.deleteProfile(UserContext.requireUid(), akUid, source, subaccountUid);
         return Result.success();
     }

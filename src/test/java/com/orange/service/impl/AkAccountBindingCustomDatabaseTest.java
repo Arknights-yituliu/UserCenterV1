@@ -114,7 +114,7 @@ class AkAccountBindingCustomDatabaseTest {
         service.createProfile(OWNER, MAIN, "third_party", null);
         var originalProfileTime = customBindingMapper.findByOwnerAndSubaccountUid(OWNER, MAIN).getUpdateTime();
         var mvc = accountMvc();
-        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "arknights-data.write" : null);
+        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "gama-data.write" : null);
 
         mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -187,7 +187,7 @@ class AkAccountBindingCustomDatabaseTest {
         service.createProfile(OWNER, MAIN, "third_party", "原备注");
         jdbc.update("INSERT INTO ak_account_binding (ak_uid, owner_uid) VALUES ('game', ?)", OWNER + 1);
         var mvc = accountMvc();
-        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "arknights-data.write" : null);
+        UserContext.set(OWNER, null, path.startsWith("/oauth2") ? "gama-data.write" : null);
 
         mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -269,7 +269,7 @@ class AkAccountBindingCustomDatabaseTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AkAccountController(accounts, service),
                         new OAuthAkAccountController(accounts, service))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();
-        UserContext.set(OWNER, null, "arknights-data.write");
+        UserContext.set(OWNER, null, "gama-data.write");
         String createMain = """
                 {"subaccountUid":"12345_1","source":"third_party"}
                 """;

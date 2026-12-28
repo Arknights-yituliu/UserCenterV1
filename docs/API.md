@@ -119,7 +119,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_uid` 和游戏对应的来源字段指定默认读取目标。重复签发同档案单项游戏权限返回 `90018`。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_code`、`payload.game_uid` 和来源或服务器字段指定默认读取目标，权限覆盖全部游戏。重复签发同档案单项游戏权限返回 `90018`。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
 | `/user/pat/reset` | POST | 是 | 用户会话 | 提交 `{"id":123}` 原子重置本人有效 PAT，保留应用、名称、权限、payload 和原签发时长，返回新 ID 和新令牌。原记录失效或不属于本人返回 `90019`。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
@@ -187,29 +187,29 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号和个人存档，含来源标识）。 |
-| `/oauth2/ak-accounts/note/update` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 传 `akUid`、`source` 和 `note` 更新本人的森空岛账号或个人存档备注，空字符串清空。详见[更新档案备注](oauth/OAuth游戏数据接口文档.md#25-更新档案备注)。 |
-| `/oauth2/ak-accounts/profiles` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 发送 `{}` 自动分配个人档案位，也可指定本人的 `subaccountUid` 创建或获取存档。 |
-| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `arknights-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，两者均取自账号列表。缺失、空白或存档来源不一致返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
-| `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `arknights-data.write` scope | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
+| `/oauth2/ak-accounts` | GET | 是 | OAuth access_token + `gama-data.read` scope | 查询当前 OAuth 用户可用的数据来源列表（森空岛账号和个人存档，含来源标识）。 |
+| `/oauth2/ak-accounts/note/update` | POST | 是 | OAuth access_token + `gama-data.write` scope | 传 `akUid`、`source` 和 `note` 更新本人的森空岛账号或个人存档备注，空字符串清空。详见[更新档案备注](oauth/OAuth游戏数据接口文档.md#25-更新档案备注)。 |
+| `/oauth2/ak-accounts/profiles` | POST | 是 | OAuth access_token + `gama-data.write` scope | 发送 `{}` 自动分配个人档案位，也可指定本人的 `subaccountUid` 创建或获取存档。 |
+| `/oauth2/ak-accounts/operators` | GET | 是 | OAuth access_token + `gama-data.read` scope | 全量读取干员数据。`akUid` 和 `source` 均为必填查询参数，两者均取自账号列表。缺失、空白或存档来源不一致返回业务码 `10002`。响应仅允许私人缓存且每次回源校验。 |
+| `/oauth2/ak-accounts/operators/save` | POST | 是 | OAuth access_token + `gama-data.write` scope | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
 
 ### 终末地玩家数据（`/oauth2/ef-accounts/**`）
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/ef-accounts` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询当前令牌用户已绑定的终末地角色列表（不含玩家数据正文），按最近导入时间倒序。 |
-| `/oauth2/ef-accounts/note/update` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 传 `roleId`、`serverId` 和 `note` 更新本人已绑定角色在指定服的备注，空字符串清空。详见[更新档案备注](oauth/OAuth终末地数据接口文档.md#24-更新档案备注)。 |
-| `/oauth2/ef-accounts/player-data` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由令牌用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
-| `/oauth2/ef-accounts/player-data/save` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
+| `/oauth2/ef-accounts` | GET | 是 | OAuth access_token + `gama-data.read` scope | 查询当前令牌用户已绑定的终末地角色列表（不含玩家数据正文），按最近导入时间倒序。 |
+| `/oauth2/ef-accounts/note/update` | POST | 是 | OAuth access_token + `gama-data.write` scope | 传 `roleId`、`serverId` 和 `note` 更新本人已绑定角色在指定服的备注，空字符串清空。详见[更新档案备注](oauth/OAuth终末地数据接口文档.md#24-更新档案备注)。 |
+| `/oauth2/ef-accounts/player-data` | GET | 是 | OAuth access_token + `gama-data.read` scope | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由令牌用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
+| `/oauth2/ef-accounts/player-data/save` | POST | 是 | OAuth access_token + `gama-data.write` scope | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
 
 ### 终末地寻访记录（`/oauth2/ef-pool-records/**`）
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/ef-pool-records/create-task` | POST | 是 | OAuth access_token + `endfield-data.write` scope | 创建寻访记录导入任务，任务归属取令牌用户 uid，返回 taskId 供轮询。 |
-| `/oauth2/ef-pool-records/check-task` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询任务状态，仅任务创建者可见，完成时返回 roleId / nickName。 |
-| `/oauth2/ef-pool-records/accounts` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 查询当前令牌用户导入过寻访记录的终末地账户列表，按导入时间倒序。 |
-| `/oauth2/ef-pool-records/record` | GET | 是 | OAuth access_token + `endfield-data.read` scope | 按 `roleId` 读取干员与武器寻访记录，须由令牌用户导入过寻访记录；响应 Cache-Control 为 private, no-cache。 |
+| `/oauth2/ef-pool-records/create-task` | POST | 是 | OAuth access_token + `gama-data.write` scope | 创建寻访记录导入任务，任务归属取令牌用户 uid，返回 taskId 供轮询。 |
+| `/oauth2/ef-pool-records/check-task` | GET | 是 | OAuth access_token + `gama-data.read` scope | 查询任务状态，仅任务创建者可见，完成时返回 roleId / nickName。 |
+| `/oauth2/ef-pool-records/accounts` | GET | 是 | OAuth access_token + `gama-data.read` scope | 查询当前令牌用户导入过寻访记录的终末地账户列表，按导入时间倒序。 |
+| `/oauth2/ef-pool-records/record` | GET | 是 | OAuth access_token + `gama-data.read` scope | 按 `roleId` 读取干员与武器寻访记录，须由令牌用户导入过寻访记录；响应 Cache-Control 为 private, no-cache。 |
 
 ### 个人访问令牌（应用视角，仅限已开通直连认证的客户端）
 
@@ -243,9 +243,9 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/pat/ak-accounts/operators` | GET | 是 | PAT + `arknights-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 目标按显式 `akUid` 和 `source`、PAT payload、默认来源的顺序选择。两个查询参数须一起传入或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
-| `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `arknights-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
-| `/pat/ef-accounts/player-data` | GET | 是 | PAT + `endfield-data.read` scope（`gama-data.read` 或 `all` 可覆盖） | 优先按成对传入的 `roleId` 和 `serverId` 读取，其次按 payload，均未提供时读取本人最近保存的玩家数据。未导入该角色玩家数据返回 `80008`，不回退。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
-| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `endfield-data.write` scope（`gama-data.write` 或 `all` 可覆盖） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。请求体顶层必填 `roleId` 和 `serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
+| `/pat/ak-accounts/operators` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | 目标按显式 `akUid` 和 `source`、适用于当前游戏的 PAT payload、默认来源的顺序选择。两个查询参数须一起传入或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
+| `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `gama-data.write` scope（或 `all`） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
+| `/pat/ef-accounts/player-data` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | 优先按成对传入的 `roleId` 和 `serverId` 读取，其次按适用于当前游戏的 payload，均未提供时读取本人最近保存的玩家数据。未导入该角色玩家数据返回 `80008`，不回退。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
+| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `gama-data.write` scope（或 `all`） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。请求体顶层必填 `roleId` 和 `serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
 
 > 已迁入 `tlc_pat` 的旧令牌继续走本组接口。一次性 PAT 迁移端点已下线，应用不再提供旧令牌搬迁入口。

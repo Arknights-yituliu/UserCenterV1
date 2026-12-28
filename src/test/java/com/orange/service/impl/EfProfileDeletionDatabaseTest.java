@@ -59,15 +59,15 @@ class EfProfileDeletionDatabaseTest {
         db.execute("CREATE TABLE tlc_pat (id BIGINT PRIMARY KEY, uid BIGINT, scope VARCHAR(128), payload VARCHAR(512))");
         db.update("""
                 INSERT INTO tlc_pat VALUES
-                (1,1,'endfield-data.read','{"game_uid":"R","server_id":"1"}'),
-                (2,1,'endfield-data.write','{"gameUid":" R ","serverId":" 1 "}'),
-                (3,1,'endfield-data.read','{"game_uid":"R"}'),
-                (4,1,'endfield-data.read','{"game_uid":"r","server_id":"1"}'),
-                (5,1,'endfield-data.read endfield-data.write','{"game_uid":"R","server_id":"1"}'),
-                (6,1,'all','{"game_uid":"R","server_id":"1"}'),
+                (1,1,'gama-data.read','{"game_code":"Arknights:Endfield","game_uid":"R","server_id":"1"}'),
+                (2,1,'gama-data.write','{"game_code":"Arknights:Endfield","gameUid":" R ","serverId":" 1 "}'),
+                (3,1,'gama-data.read','{"game_code":"Arknights:Endfield","game_uid":"R"}'),
+                (4,1,'gama-data.read','{"game_code":"Arknights:Endfield","game_uid":"r","server_id":"1"}'),
+                (5,1,'gama-data.read,gama-data.write','{"game_code":"Arknights:Endfield","game_uid":"R","server_id":"1"}'),
+                (6,1,'gama-data.read','{"game_code":"Arknights","game_uid":"R","server_id":"1"}'),
                 (7,1,'gama-data.write','{"game_uid":"R","server_id":"1"}'),
-                (8,2,'endfield-data.write','{"game_uid":"R","server_id":"1"}'),
-                (9,1,'endfield-data.write',NULL)
+                (8,2,'gama-data.write','{"game_code":"Arknights:Endfield","game_uid":"R","server_id":"1"}'),
+                (9,1,'gama-data.write',NULL)
                 """);
         mvc = MockMvcBuilders.standaloneSetup(new EfPlayerDataController(service))
                 .setControllerAdvice(new AkAccountExceptionHandler()).build();

@@ -1,6 +1,7 @@
 package com.orange.service.impl;
 
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.OAuthScopeMigrationUtil;
 import com.orange.common.util.RedisKeyUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.StringUtils;
@@ -47,6 +48,10 @@ final class OAuthTokenIndex {
     /** 只更新仍在有效期内的令牌，保留原有剩余 TTL。 */
     void syncScopes(Long uid, String clientId, String scope) {
         forEachClientToken(RedisKeyUtil.uidOauth(uid), clientId, token -> {
+            // 重新授权可能同步用户选择，不能将已判失效的旧凭证重新激活。
+            if (OAuthScopeMigrationUtil.containsLegacyScope((String) token.record().get("scope"))) {
+                return;
+            }
             Long ttl = redis.getExpire(token.key(), TimeUnit.SECONDS);
             if (ttl != null && ttl > 0) {
                 token.record().put("scope", scope);

@@ -116,7 +116,7 @@ class PatAkUploadMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"arknights-data.write", "gama-data.write", "all"})
+    @ValueSource(strings = {"gama-data.write", "all"})
     void acceptsWriteScopeWithoutRequiringPayload(String scope) throws Exception {
         when(patService.resolve(PAT)).thenReturn(principal(scope, null, true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 2, 3));
@@ -147,7 +147,7 @@ class PatAkUploadMvcTest {
         PatPayload payload = new PatPayload();
         payload.setGameUid("pat-read-account");
         payload.setSource("custom");
-        when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", payload, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", payload, true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
 
         mockMvc.perform(post(PATH).param("uid", "9999").param("akUid", "query-account")
@@ -175,7 +175,7 @@ class PatAkUploadMvcTest {
     @Test
     void acceptsLegacyPatThroughTclTokenHeader() throws Exception {
         String legacy = "0123456789abcdef".repeat(4);
-        when(patService.resolve(legacy)).thenReturn(principal("arknights-data.write", null, false));
+        when(patService.resolve(legacy)).thenReturn(principal("gama-data.write", null, false));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
         mockMvc.perform(post(PATH).header("TCL-Token", legacy)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -204,7 +204,7 @@ class PatAkUploadMvcTest {
             "{\"source\":\"skland\",\"playerInfo\":{\"akUid\":\"ak-1\"},\"operators\":[{\"id\":\"amiya\"}],\"skins\":[{\"skinId\":\"\"}]}"
     })
     void validatesSameNestedUploadFieldsAsOauth(String body) throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", null, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", null, true));
         mockMvc.perform(post(PATH).header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
@@ -215,7 +215,7 @@ class PatAkUploadMvcTest {
     @ParameterizedTest
     @ValueSource(strings = {"custom", "third_party"})
     void acceptsCustomProfileTargetWithoutPlayerInfo(String source) throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", null, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", null, true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
         String body = """
                 {"source":"%s","subaccountInfo":{"subaccountUid":"7001_1"},"operators":[{"id":"amiya"}]}
@@ -234,7 +234,7 @@ class PatAkUploadMvcTest {
 
     @Test
     void propagatesExistingSaveBusinessErrors() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal("arknights-data.write", null, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", null, true));
         when(akAccountService.saveOperators(eq(UID), any()))
                 .thenThrow(new BusinessException(ResultCode.OPERATOR_SAVE_CONFLICT));
         mockMvc.perform(post(PATH).header("Authorization", "Bearer " + PAT)

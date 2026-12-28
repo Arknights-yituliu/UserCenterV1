@@ -3,11 +3,11 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.PatGameTarget;
 import com.orange.common.util.PatUtil;
 import com.orange.entity.dto.pat.PatIssueByRefreshRequest;
 import com.orange.entity.dto.pat.PatIssueRequest;
@@ -140,6 +140,7 @@ public class PatServiceImpl implements PatService {
         if (original == null || !original.getExpireTime().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
+        OAuthScopes.requireStoredScope(original.getScope(), ResultCode.OAUTH_SCOPE_INVALID);
         if (tlcPatMapper.deleteById(id) != 1) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
@@ -285,39 +286,24 @@ public class PatServiceImpl implements PatService {
     public void revokeEfProfile(Long uid, String roleId, String serverId) {
         Long owner = requireUid(uid);
         lockOwner(owner);
-        GameTarget target = new GameTarget(roleId, serverId);
+        PatGameTarget target = PatGameTarget.endfield(roleId, serverId);
         var candidates = tlcPatMapper.selectList(Wrappers.<TlcPat>lambdaQuery()
                 .select(TlcPat::getId, TlcPat::getScope, TlcPat::getPayload)
                 .eq(TlcPat::getUid, owner)
-                .in(TlcPat::getScope, OAuthScope.EF_DATA_READ.getCode(), OAuthScope.EF_DATA_WRITE.getCode())
+                .in(TlcPat::getScope, OAuthScope.GAMA_DATA_READ.getCode(), OAuthScope.GAMA_DATA_WRITE.getCode())
                 .isNotNull(TlcPat::getPayload));
         for (TlcPat candidate : candidates) {
-            if (target.equals(GameTarget.from(candidate.getScope(), parsePayload(candidate.getPayload())))) {
+            if (target.equals(PatGameTarget.from(candidate.getScope(), parsePayload(candidate.getPayload())))) {
                 revoke(owner, candidate.getId());
             }
         }
     }
 
-    /** 使用与读取接口一致的档案身份。个人存档的完整 UID 已唯一，非 skland 来源均读个人存档。 */
-    private record GameTarget(String gameUid, String qualifier) {
-        static GameTarget from(String scope, PatPayload payload) {
-            if (payload == null || !StringUtils.hasText(payload.getGameUid())) {
-                return null;
-            }
-            String gameUid = payload.getGameUid().trim();
-            if (OAuthScope.AK_DATA_READ.getCode().equals(scope) || OAuthScope.AK_DATA_WRITE.getCode().equals(scope)) {
-                return new GameTarget(gameUid, AkAccountSource.SKLAND.matches(payload.getSource())
-                        ? AkAccountSource.SKLAND.getValue() : AkAccountSource.CUSTOM.getValue());
-            }
-            if (OAuthScope.EF_DATA_READ.getCode().equals(scope) || OAuthScope.EF_DATA_WRITE.getCode().equals(scope)) {
-                return new GameTarget(gameUid, payload.getServerId() == null ? "" : payload.getServerId().trim());
-            }
-            return null;
-        }
-    }
-
     private PatIssueVO issueToken(Long uid, String clientId, String name, long expiresIn,
                                   String scope, PatPayload payload) {
+        if (payload != null && payload.getGameCode() != null && !PatGameTarget.isSupported(payload.getGameCode())) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "不支持的 game_code");
+        }
         TlcPat pat = new TlcPat();
         pat.setUid(uid);
         pat.setClientId(clientId);
@@ -325,7 +311,7 @@ public class PatServiceImpl implements PatService {
         pat.setScope(scope);
         pat.setExpiresIn(expiresIn);
         pat.setPayload(normalizePayload(payload));
-        GameTarget target = GameTarget.from(scope, payload);
+        PatGameTarget target = PatGameTarget.from(scope, payload);
         if (target != null) {
             // 直连应用准入可能已查库。READ_COMMITTED 保证等到用户锁后能看到前一事务刚签发的记录。
             lockOwner(uid);
@@ -334,7 +320,7 @@ public class PatServiceImpl implements PatService {
                     .eq(TlcPat::getUid, uid).eq(TlcPat::getClientId, clientId).eq(TlcPat::getScope, scope)
                     .gt(TlcPat::getExpireTime, LocalDateTime.now()).isNotNull(TlcPat::getPayload));
             for (TlcPat candidate : candidates) {
-                if (target.equals(GameTarget.from(scope, parsePayload(candidate.getPayload())))) {
+                if (target.equals(PatGameTarget.from(scope, parsePayload(candidate.getPayload())))) {
                     throw new BusinessException(ResultCode.PAT_GAME_DUPLICATE);
                 }
             }

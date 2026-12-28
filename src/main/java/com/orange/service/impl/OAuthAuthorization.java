@@ -221,6 +221,10 @@ final class OAuthAuthorization {
         if (session == null || !session.getUid().equals(((Number) record.get("uid")).longValue())) {
             throw new BusinessException(ResultCode.NOT_LOGIN, "请以发起授权的账号确认");
         }
+        OAuthScopes.requireStoredScope((String) record.get("scope"), ResultCode.OAUTH_CONSENT_INVALID);
+        if (record.get("requestedScope") instanceof String requested) {
+            OAuthScopes.requireStoredScope(requested, ResultCode.OAUTH_CONSENT_INVALID);
+        }
         return new PendingConsent(rawRecord, record, session.getUid(), session.isOauthTemporary());
     }
 

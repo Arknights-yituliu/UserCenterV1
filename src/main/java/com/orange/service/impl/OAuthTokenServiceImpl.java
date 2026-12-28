@@ -194,6 +194,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             throw new BusinessException(ResultCode.OAUTH_PKCE_INVALID, "授权码未绑定 PKCE challenge");
         }
 
+        // 旧权限的授权码按已过期处理，不消费、不改写，交由原 TTL 清理。
+        String scope = OAuthScopes.requireStoredScope((String) record.get("scope"), ResultCode.OAUTH_CODE_INVALID);
         // 5. compare-and-delete 由 Lua 原子完成。并发请求可能同时完成上述只读校验，
         // 但最终只有一个请求能删除匹配记录并写入 used 标记。
         // 传入 rawRecord 是为了让脚本比较“业务层校验过的正是即将删除的记录”，避免中间被替换。
@@ -203,7 +205,6 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
 
         // 6. 授权码成功消费后签发令牌。是否附带 refresh token 由客户端登记值决定。
         Long uid = ((Number) record.get("uid")).longValue();
-        String scope = (String) record.get("scope");
         requireExistingUser(uid);
         return issueTokens(client, uid, scope, false);
     }
@@ -260,7 +261,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 5. 预生成新 access token 和 JSON。生成动作没有外部副作用；只有 Lua 成功后
         // 这些值才会出现在 Redis 和响应中，因此失败请求不会留下半成品令牌。
         Long uid = ((Number) record.get("uid")).longValue();
-        String scope = (String) record.get("scope");
+        String scope = OAuthScopes.requireStoredScope((String) record.get("scope"), ResultCode.OAUTH_TOKEN_INVALID);
         long accessTtl = resolveAccessTokenTtl(client);
         String newAccessToken = OAuthUtil.generateToken();
         requireExistingUser(uid);
@@ -399,7 +400,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         }
         Map<String, Object> record = records.decode(nextRecordJson);
         Long uid = ((Number) record.get("uid")).longValue();
-        String scope = (String) record.get("scope");
+        String scope = OAuthScopes.requireStoredScope((String) record.get("scope"), ResultCode.OAUTH_TOKEN_INVALID);
         long accessTtl = resolveAccessTokenTtl(client);
         String accessToken = OAuthUtil.generateToken();
         requireExistingUser(uid);
@@ -498,9 +499,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (uid == null || !StringUtils.hasText(clientId)) {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
+        String scope = OAuthScopes.requireStoredScope(stringValue(record.get("scope")), ResultCode.OAUTH_TOKEN_INVALID);
         requireExistingUser(uid);
-        return new RefreshTokenPrincipal(uid, clientId,
-                stringValue(record.get("scope")), stringValue(record.get("familyId")));
+        return new RefreshTokenPrincipal(uid, clientId, scope, stringValue(record.get("familyId")));
     }
 
     @Override
@@ -687,7 +688,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID);
         }
         Long uid = ((Number) record.get("uid")).longValue();
-        return new OAuthTokenPrincipal(uid, (String) record.get("clientId"), (String) record.get("scope"));
+        String scope = OAuthScopes.requireStoredScope((String) record.get("scope"), ResultCode.OAUTH_TOKEN_INVALID);
+        return new OAuthTokenPrincipal(uid, (String) record.get("clientId"), scope);
     }
 
     /**

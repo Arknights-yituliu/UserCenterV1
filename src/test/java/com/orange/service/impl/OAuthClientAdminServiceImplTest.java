@@ -132,6 +132,15 @@ class OAuthClientAdminServiceImplTest {
     }
 
     @Test
+    void registrationRejectsRetiredGameScope() {
+        OAuthClientRegisterRequest request = validRequest();
+        request.setScopes(Collections.singletonList("endfield-data.read"));
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.register(7L, request));
+        assertEquals(90003, exception.getCode());
+        verify(oauthClientMapper, never()).insert(any());
+    }
+
+    @Test
     void registrationRejectsScopeOutsidePlatformRegistry() {
         OAuthClientRegisterRequest request = validRequest();
         request.setScopes(Collections.singletonList("user.export"));
