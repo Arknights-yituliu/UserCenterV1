@@ -12,7 +12,6 @@ import com.orange.entity.dto.pat.PatPayload;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
@@ -28,7 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** 独立维护工具，不加载 Spring Boot 配置，不随服务启动。仅在停写窗口执行 --apply。 */
+/** 共用的游戏权限迁移。每次创建独立扫描状态，仅在停写窗口执行回写。 */
 public final class GameScopeMigration {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
@@ -52,43 +51,6 @@ public final class GameScopeMigration {
     private record Slot(long uid, String clientId, String scope, PatGameTarget target) {}
     record Report(Map<String, Integer> counts, int errors, int changes) {}
 
-    public static void main(String[] args) {
-        boolean apply = Arrays.equals(args, new String[]{"--apply"});
-        if (args.length != 0 && !apply && !Arrays.equals(args, new String[]{"--dry-run"})) {
-            throw new IllegalArgumentException("Expected --dry-run (default) or --apply");
-        }
-        try {
-            var db = new DriverManagerDataSource(env("TCL_MIGRATION_JDBC_URL"),
-                    env("TCL_MIGRATION_DB_USER"), env("TCL_MIGRATION_DB_PASSWORD"));
-            Report report = run(db, apply);
-            System.out.println((apply ? "preflight " : "dry-run ") + report);
-            if (report.errors() != 0) {
-                throw new IllegalStateException("Preflight blocked");
-            }
-            if (apply) {
-                Report remaining = run(db, false);
-                System.out.println("verify " + remaining);
-                if (remaining.errors() != 0 || remaining.changes() != 0) {
-                    throw new IllegalStateException("Verification failed");
-                }
-            }
-        } catch (Exception e) {
-            // 驱动异常可能带连接信息或 SQL 参数，禁止输出异常消息和堆栈。
-            System.err.println("Migration stopped: " + e.getClass().getSimpleName()
-                    + ". Check configuration, keep writes paused and repeat dry-run.");
-            System.exit(1);
-        }
-    }
-
-    private static String env(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isEmpty()) {
-            System.err.println("Missing " + name);
-            throw new IllegalArgumentException();
-        }
-        return value;
-    }
-
     static Report run(DataSource source, boolean apply) {
         return new GameScopeMigration(ignored -> {}).execute(source, apply);
     }
@@ -102,9 +64,16 @@ public final class GameScopeMigration {
         var transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
         transaction.setReadOnly(!apply);
         transaction.executeWithoutResult(status -> {
-            scanDatabase(new JdbcTemplate(source), apply ? " FOR UPDATE" : "");
-            if (apply && errors == 0) {
+            var db = new JdbcTemplate(source);
+            scanDatabase(db, apply ? " FOR UPDATE" : "");
+            if (apply && errors == 0 && !updates.isEmpty()) {
                 updates.forEach(Runnable::run);
+                // 在同一事务内重新读取写入结果，复核失败时三表一起回滚。
+                var verify = new GameScopeMigration(ignored -> {});
+                verify.scanDatabase(db, " FOR UPDATE");
+                if (verify.errors != 0 || !verify.updates.isEmpty()) {
+                    throw new IllegalStateException("Migration verification failed");
+                }
             }
         });
         counts.put("affectedClients", affectedClients.size());
@@ -112,7 +81,7 @@ public final class GameScopeMigration {
     }
 
     private void scanDatabase(JdbcTemplate db, String lock) {
-        db.query("SELECT id, auth_methods, scopes FROM oauth_client" + lock, (RowCallbackHandler) row -> {
+        db.query("SELECT id, auth_methods, scopes FROM oauth_client ORDER BY id" + lock, (RowCallbackHandler) row -> {
             String id = row.getString("id");
             boolean confidential = OAuthClientAuthMethod.CLIENT_SECRET_POST.matches(row.getString("auth_methods"));
             String original = row.getString("scopes");
@@ -121,7 +90,7 @@ public final class GameScopeMigration {
                 update(db, "UPDATE oauth_client SET scopes=? WHERE id=?", scope, id);
             }
         });
-        db.query("SELECT id, client_id, scopes FROM oauth_user_scope" + lock, (RowCallbackHandler) row -> {
+        db.query("SELECT id, client_id, scopes FROM oauth_user_scope ORDER BY id" + lock, (RowCallbackHandler) row -> {
             String original = row.getString("scopes");
             String scope = convert("custom", original, row.getString("client_id"), false, null);
             if (scope != null && !scope.equals(original)) {

@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Standalone')]
 param(
     [Parameter(ParameterSetName = 'Standalone')][switch]$Apply,
+    [Parameter(ParameterSetName = 'Schema')][switch]$CheckSchema,
     [Parameter(ParameterSetName = 'Dev')][switch]$DevDryRun
 )
 
@@ -25,8 +26,8 @@ try {
     & $maven '-Dmaven.resources.skip=true' test-compile dependency:build-classpath '-Dmdep.outputFile=target/scope-migration.cp'
     if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare the migration classpath.' }
     $cp = 'target/test-classes;target/classes;' + (Get-Content -Raw -LiteralPath target/scope-migration.cp).Trim()
-    $mode = if ($Apply) { '--apply' } else { '--dry-run' }
-    & java -cp $cp com.orange.migration.GameScopeMigration $mode
+    $mode = if ($CheckSchema) { '--check-schema' } elseif ($Apply) { '--apply' } else { '--dry-run' }
+    & java -cp $cp com.orange.migration.GameScopeMigrationCli $mode
     if ($LASTEXITCODE -ne 0) { throw 'Migration stopped. Review the report before continuing.' }
 } finally {
     Pop-Location

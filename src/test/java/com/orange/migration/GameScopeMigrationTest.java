@@ -22,6 +22,15 @@ class GameScopeMigrationTest {
             "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
     private final JdbcTemplate db = new JdbcTemplate(source);
 
+    @Test
+    void schemaCheckAcceptsOnlyNullableUnsignedFavorWithZeroDefault() {
+        assertThat(GameScopeMigrationCli.validFavorColumn("tinyint unsigned", "YES", "0")).isTrue();
+        assertThat(GameScopeMigrationCli.validFavorColumn("tinyint(3) unsigned", "YES", "0")).isTrue();
+        assertThat(GameScopeMigrationCli.validFavorColumn("tinyint", "YES", "0")).isFalse();
+        assertThat(GameScopeMigrationCli.validFavorColumn("tinyint unsigned", "NO", "0")).isFalse();
+        assertThat(GameScopeMigrationCli.validFavorColumn("tinyint unsigned", "YES", null)).isFalse();
+    }
+
     @BeforeEach
     void prepare() {
         db.execute("CREATE TABLE oauth_client(id VARCHAR PRIMARY KEY, auth_methods VARCHAR, scopes VARCHAR)");
