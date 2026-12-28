@@ -46,6 +46,12 @@ class EfGachaIncomeTest {
                     .content(body.replace("seq0", "archived").replaceFirst("[0-9]{13}", "1600000000000")))
                     .andExpect(jsonPath("$.data").value(1));
             String row = body.substring(body.indexOf('[') + 1, body.indexOf(']'));
+            // 同一用户、同服的第二角色，使用相同流水号但不同金额。
+            session.getConnection().createStatement().execute(
+                    "INSERT INTO ef_account_binding (id,owner_uid,role_id,server_id,source) VALUES (20,1,'another','1','pool')");
+            mvc.perform(post(path + "/save").contentType("application/json")
+                    .content(body.replace("sample", "another").replace("\"amount\":50", "\"amount\":99")))
+                    .andExpect(jsonPath("$.data").value(1));
             String batch = body.replace(row, java.util.stream.IntStream.range(0, 501)
                     .mapToObj(i -> row.replace("seq0", "seq" + i))
                     .collect(java.util.stream.Collectors.joining(",")));
@@ -74,7 +80,12 @@ class EfGachaIncomeTest {
             mvc.perform(get(path + "/keys").param("roleId", "sample").param("serverId", "1"))
                     .andExpect(jsonPath("$.data.length()").value(502))
                     .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.hasItems("jade:seq0", "stone:seq0")));
+            mvc.perform(get(path).param("roleId", "another").param("serverId", "1"))
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].amount").value(99));
             UserContext.set(2L, "test", "");
+            mvc.perform(get(path).param("roleId", "another").param("serverId", "1"))
+                    .andExpect(jsonPath("$.data").isEmpty());
             mvc.perform(get(path).param("roleId", "sample").param("serverId", "1"))
                     .andExpect(jsonPath("$.data[0].amount").value(50));
             mvc.perform(post(path + "/save").contentType("application/json").content(body))
