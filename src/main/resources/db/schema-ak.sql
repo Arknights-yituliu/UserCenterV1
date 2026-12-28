@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state` (
     `equip_a`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'A模组数值，具体业务含义待确认',
     `equip_b`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'B模组数值，具体业务含义待确认',
     `potential_rank`   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '潜能等级，不是星级',
+    `favor_percent`    TINYINT UNSIGNED NULL DEFAULT 0 COMMENT '干员信赖百分比',
     `updated_at`       DATETIME(3) NOT NULL COMMENT '该干员最后一次实际变更时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_ak_operator` (`ak_uid`, `operator_id`) COMMENT '一个游戏账号下每个干员编码仅一条记录，支持全量读取'
@@ -120,6 +121,7 @@ CREATE TABLE IF NOT EXISTS `ak_operator_state_custom` (
     `equip_a`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'A模组数值',
     `equip_b`          TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'B模组数值',
     `potential_rank`   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '潜能等级，不是星级',
+    `favor_percent`    TINYINT UNSIGNED NULL DEFAULT 0 COMMENT '干员信赖百分比',
     `updated_at`       DATETIME(3)     NOT NULL COMMENT '存档中该干员最后一次实际变更时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_subaccount_operator` (`subaccount_uid`, `operator_id`)

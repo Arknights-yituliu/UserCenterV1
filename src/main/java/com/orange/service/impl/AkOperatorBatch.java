@@ -94,7 +94,8 @@ final class AkOperatorBatch {
                 && sameValue(existing.getEquipD(), submitted.getEquipD())
                 && sameValue(existing.getEquipA(), submitted.getEquipA())
                 && sameValue(existing.getEquipB(), submitted.getEquipB())
-                && sameValue(existing.getPotentialRank(), submitted.getPotentialRank());
+                && sameValue(existing.getPotentialRank(), submitted.getPotentialRank())
+                && sameValue(existing.getFavorPercent(), submitted.getFavorPercent());
     }
 
     // 旧数据的空属性与显式 0 等价。

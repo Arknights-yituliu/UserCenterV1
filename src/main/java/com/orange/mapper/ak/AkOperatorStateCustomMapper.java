@@ -57,11 +57,12 @@ public interface AkOperatorStateCustomMapper extends BaseMapper<AkOperatorStateC
     @Insert("<script>INSERT INTO ak_operator_state_custom "
             + "(subaccount_uid, operator_id, owned, rarity, level, evolve_phase, main_skill_level, "
             + "skill1, skill2, skill3, equip_x, equip_y, equip_d, equip_a, equip_b, "
-            + "potential_rank, updated_at) VALUES "
+            + "potential_rank, favor_percent, updated_at) VALUES "
             + "<foreach collection='items' item='it' separator=','>"
             + "(#{it.subaccountUid}, #{it.operatorId}, #{it.owned}, #{it.rarity}, #{it.level}, #{it.evolvePhase}, "
             + "#{it.mainSkillLevel}, #{it.skill1}, #{it.skill2}, #{it.skill3}, #{it.equipX}, "
-            + "#{it.equipY}, #{it.equipD}, #{it.equipA}, #{it.equipB}, #{it.potentialRank}, #{it.updatedAt})"
+            + "#{it.equipY}, #{it.equipD}, #{it.equipA}, #{it.equipB}, #{it.potentialRank}, "
+            + "#{it.favorPercent}, #{it.updatedAt})"
             + "</foreach></script>")
     int batchInsert(@Param("items") List<AkOperatorStateCustom> items);
 
@@ -76,6 +77,7 @@ public interface AkOperatorStateCustomMapper extends BaseMapper<AkOperatorStateC
             + "skill1 = #{skill1}, skill2 = #{skill2}, skill3 = #{skill3}, "
             + "equip_x = #{equipX}, equip_y = #{equipY}, equip_d = #{equipD}, "
             + "equip_a = #{equipA}, equip_b = #{equipB}, potential_rank = #{potentialRank}, "
+            + "favor_percent = #{favorPercent}, "
             + "updated_at = #{updatedAt} WHERE id = #{id} AND subaccount_uid = #{subaccountUid}")
     int updateCustom(AkOperatorStateCustom record);
 }

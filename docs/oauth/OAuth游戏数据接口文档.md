@@ -278,7 +278,8 @@ HTTP `200`，并携带响应头 `Cache-Control: private, no-cache`：
         "equipD": 0,
         "equipA": 0,
         "equipB": 0,
-        "potentialRank": 2
+        "potentialRank": 2,
+        "favorPercent": 200
       }
     ]
   }
@@ -299,6 +300,7 @@ HTTP `200`，并携带响应头 `Cache-Control: private, no-cache`：
 | `items[].skill1` / `skill2` / `skill3` | integer | 技能等级或状态 |
 | `items[].equipX` / `equipY` / `equipD` / `equipA` / `equipB` | integer | 各模组数值 |
 | `items[].potentialRank` | integer | 潜能等级（不是星级） |
+| `items[].favorPercent` | integer | 干员信赖百分比，空值返回 0 |
 
 全部数值字段始终返回数字，不会返回 `null`。
 
@@ -408,6 +410,7 @@ Authorization: Bearer <access_token>
 | `operators[].skill1` / `skill2` / `skill3` | integer | 否 | 技能等级或状态，0~255 |
 | `operators[].equipX` / `equipY` / `equipD` / `equipA` / `equipB` | integer | 否 | 各模组数值，0~255 |
 | `operators[].potentialRank` | integer | 否 | 潜能等级，0~255 |
+| `operators[].favorPercent` | integer | 否 | 干员信赖百分比，0~255。省略、传 `null` 或空字符串均按 0 保存 |
 | `items` | array | 否 | 森空岛物品存量数组，最多 3,000 条，序列化后不超过 2 MiB。省略或空数组表示本次不上报 |
 | `items[].itemId` | string | 是 | 稳定物品编码，1-64 位可见 ASCII 字符 |
 | `items[].count` | integer | 是 | 物品数量，非负整数，最大 18 位十进制 |
@@ -445,7 +448,8 @@ Authorization: Bearer <access_token>
       "equipD": 0,
       "equipA": 0,
       "equipB": 0,
-      "potentialRank": 2
+      "potentialRank": 2,
+      "favorPercent": 200
     }
   ],
   "items": [

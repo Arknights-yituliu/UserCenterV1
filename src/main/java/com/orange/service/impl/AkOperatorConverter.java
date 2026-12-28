@@ -54,6 +54,7 @@ final class AkOperatorConverter {
             record.setEquipA(zeroIfNull(item.getEquipA()));
             record.setEquipB(zeroIfNull(item.getEquipB()));
             record.setPotentialRank(zeroIfNull(item.getPotentialRank()));
+            record.setFavorPercent(zeroIfNull(item.getFavorPercent()));
             result.add(record);
         }
         return result;
@@ -87,6 +88,7 @@ final class AkOperatorConverter {
         vo.setEquipA(zeroIfNull(row.getEquipA()));
         vo.setEquipB(zeroIfNull(row.getEquipB()));
         vo.setPotentialRank(zeroIfNull(row.getPotentialRank()));
+        vo.setFavorPercent(zeroIfNull(row.getFavorPercent()));
         return vo;
     }
 

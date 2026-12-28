@@ -57,6 +57,9 @@ public abstract class AkOperatorProgress {
     /** 潜能等级，不是星级 */
     private Integer potentialRank;
 
+    /** 干员信赖百分比 */
+    private Integer favorPercent;
+
     /** 该干员最后一次实际变更时间，服务端生成 */
     private LocalDateTime updatedAt;
 
@@ -186,6 +189,14 @@ public abstract class AkOperatorProgress {
 
     public void setPotentialRank(Integer potentialRank) {
         this.potentialRank = potentialRank;
+    }
+
+    public Integer getFavorPercent() {
+        return favorPercent;
+    }
+
+    public void setFavorPercent(Integer favorPercent) {
+        this.favorPercent = favorPercent;
     }
 
     public LocalDateTime getUpdatedAt() {

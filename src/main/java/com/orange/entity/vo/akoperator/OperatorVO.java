@@ -58,6 +58,9 @@ public class OperatorVO {
     /** 潜能等级，不是星级 */
     private Integer potentialRank;
 
+    /** 干员信赖百分比 */
+    private Integer favorPercent;
+
     public String getId() {
         return id;
     }
@@ -184,5 +187,13 @@ public class OperatorVO {
 
     public void setPotentialRank(Integer potentialRank) {
         this.potentialRank = potentialRank;
+    }
+
+    public Integer getFavorPercent() {
+        return favorPercent;
+    }
+
+    public void setFavorPercent(Integer favorPercent) {
+        this.favorPercent = favorPercent;
     }
 }

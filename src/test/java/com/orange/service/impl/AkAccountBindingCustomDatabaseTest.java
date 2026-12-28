@@ -215,6 +215,45 @@ class AkAccountBindingCustomDatabaseTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"skland", "custom"})
+    void favorPercentRoundTripsAndEmptyValuesResetItToZero(String source) throws Exception {
+        jdbc.execute("CREATE VIEW user_info AS SELECT " + OWNER + " AS uid");
+        UserContext.set(OWNER, null, null);
+        var mvc = accountMvc();
+        if ("custom".equals(source)) {
+            service.createProfile(OWNER, MAIN, source, null);
+        }
+        String target = "skland".equals(source)
+                ? "\"playerInfo\":{\"akUid\":\"" + MAIN + "\"}"
+                : "\"subaccountInfo\":{\"subaccountUid\":\"" + MAIN + "\"}";
+        String table = "skland".equals(source) ? "ak_operator_state" : "ak_operator_state_custom";
+        String body = """
+                {"source":"%s",%s,"operators":[
+                  {"id":"a","owned":1,"favorPercent":%s},
+                  {"id":"b","owned":1},
+                  {"id":"c","owned":1,"favorPercent":""}
+                ]}""";
+        String path = "/user/ak-accounts/operators";
+        mvc.perform(post(path + "/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(source, target, 90)))
+                .andExpect(jsonPath("$.data.createdCount").value(3));
+        String query = "SELECT favor_percent FROM " + table + " ORDER BY operator_id";
+        assertThat(jdbc.queryForList(query, Integer.class)).containsExactly(90, 0, 0);
+        mvc.perform(get(path).param("akUid", MAIN).param("source", source))
+                .andExpect(jsonPath("$.data.items[0].favorPercent").value(90));
+
+        mvc.perform(post(path + "/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(source, target, "null")))
+                .andExpect(jsonPath("$.data.updatedCount").value(1))
+                .andExpect(jsonPath("$.data.unchangedCount").value(2));
+        assertThat(jdbc.queryForList(query, Integer.class)).containsExactly(0, 0, 0);
+
+        jdbc.update("UPDATE " + table + " SET favor_percent = NULL WHERE operator_id = 'a'");
+        mvc.perform(get(path).param("akUid", MAIN).param("source", source))
+                .andExpect(jsonPath("$.data.items[0].favorPercent").value(0));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"custom", "third_party"})
     void customUploadAtLimitCanBeReadBackAndOverflowDoesNotModifyIt(String source) throws Exception {
         service.createProfile(OWNER, MAIN, source, null);

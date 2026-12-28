@@ -91,6 +91,11 @@ public class OperatorItemRequest {
     @Max(value = 255, message = "potentialRank取值范围为0~255")
     private Integer potentialRank;
 
+    /** 干员信赖百分比 */
+    @Min(value = 0, message = "favorPercent不能为负数")
+    @Max(value = 255, message = "favorPercent取值范围为0~255")
+    private Integer favorPercent;
+
     public String getId() {
         return id;
     }
@@ -209,5 +214,13 @@ public class OperatorItemRequest {
 
     public void setPotentialRank(Integer potentialRank) {
         this.potentialRank = potentialRank;
+    }
+
+    public Integer getFavorPercent() {
+        return favorPercent;
+    }
+
+    public void setFavorPercent(Integer favorPercent) {
+        this.favorPercent = favorPercent;
     }
 }
