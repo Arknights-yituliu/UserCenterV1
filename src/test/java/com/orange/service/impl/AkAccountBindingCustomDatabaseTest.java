@@ -216,7 +216,7 @@ class AkAccountBindingCustomDatabaseTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"skland", "custom"})
-    void favorPercentRoundTripsAndEmptyValuesResetItToZero(String source) throws Exception {
+    void favorPercentPreservesMissingValuesAndAllowsExplicitZero(String source) throws Exception {
         jdbc.execute("CREATE VIEW user_info AS SELECT " + OWNER + " AS uid");
         UserContext.set(OWNER, null, null);
         var mvc = accountMvc();
@@ -242,8 +242,18 @@ class AkAccountBindingCustomDatabaseTest {
         mvc.perform(get(path).param("akUid", MAIN).param("source", source))
                 .andExpect(jsonPath("$.data.items[0].favorPercent").value(90));
 
+        String missing = body.formatted(source, target, "null");
+        for (String request : List.of(missing, body.formatted(source, target, "\"\""),
+                missing.replace(",\"favorPercent\":null", ""))) {
+            mvc.perform(post(path + "/save").contentType(MediaType.APPLICATION_JSON).content(request))
+                    .andExpect(jsonPath("$.data.unchangedCount").value(3));
+        }
         mvc.perform(post(path + "/save").contentType(MediaType.APPLICATION_JSON)
-                        .content(body.formatted(source, target, "null")))
+                        .content(missing.replace("\"favorPercent\":null", "\"level\":10")))
+                .andExpect(jsonPath("$.data.updatedCount").value(1));
+        assertThat(jdbc.queryForList(query, Integer.class)).containsExactly(90, 0, 0);
+        mvc.perform(post(path + "/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(source, target, 0).replace("\"id\":\"a\"", "\"id\":\"a\",\"level\":10")))
                 .andExpect(jsonPath("$.data.updatedCount").value(1))
                 .andExpect(jsonPath("$.data.unchangedCount").value(2));
         assertThat(jdbc.queryForList(query, Integer.class)).containsExactly(0, 0, 0);

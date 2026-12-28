@@ -62,7 +62,7 @@ public interface AkOperatorStateCustomMapper extends BaseMapper<AkOperatorStateC
             + "(#{it.subaccountUid}, #{it.operatorId}, #{it.owned}, #{it.rarity}, #{it.level}, #{it.evolvePhase}, "
             + "#{it.mainSkillLevel}, #{it.skill1}, #{it.skill2}, #{it.skill3}, #{it.equipX}, "
             + "#{it.equipY}, #{it.equipD}, #{it.equipA}, #{it.equipB}, #{it.potentialRank}, "
-            + "#{it.favorPercent}, #{it.updatedAt})"
+            + "COALESCE(#{it.favorPercent}, 0), #{it.updatedAt})"
             + "</foreach></script>")
     int batchInsert(@Param("items") List<AkOperatorStateCustom> items);
 
@@ -77,7 +77,7 @@ public interface AkOperatorStateCustomMapper extends BaseMapper<AkOperatorStateC
             + "skill1 = #{skill1}, skill2 = #{skill2}, skill3 = #{skill3}, "
             + "equip_x = #{equipX}, equip_y = #{equipY}, equip_d = #{equipD}, "
             + "equip_a = #{equipA}, equip_b = #{equipB}, potential_rank = #{potentialRank}, "
-            + "favor_percent = #{favorPercent}, "
+            + "favor_percent = COALESCE(#{favorPercent}, favor_percent), "
             + "updated_at = #{updatedAt} WHERE id = #{id} AND subaccount_uid = #{subaccountUid}")
     int updateCustom(AkOperatorStateCustom record);
 }

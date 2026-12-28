@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Pattern;
 /**
  * 单条干员数据请求参数
  *
- * <p>数值字段允许缺省/JSON null/空字符串，服务端统一归一化为整数 0（与显式传 0 等价，
+ * <p>数值字段允许缺省/JSON null/空字符串，favorPercent 新增时默认 0、更新时保留原值。其他练度字段按 0 处理（与显式传 0 等价，
  * 不表示沿用旧值）；owned 自动导入缺省按 1、个人存档缺省按 0 处理。负数与超出列范围的值由
  * Bean Validation 拒绝，返回业务码 10002。</p>
  *

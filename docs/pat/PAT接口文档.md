@@ -383,6 +383,7 @@ Authorization: Bearer <PAT明文>
 - 明日方舟与终末地共享单实例上传名额，队列已满或等待超时返回 `30008`，请稍后重试。
 - `source=skland` 时，`playerInfo.akUid` 指定目标游戏账号，首次上传会建立绑定。此分支可保存物品、皮肤和 `playerData`，并按游戏账号限流。
 - 其他非空白 `source` 使用 `subaccountInfo.subaccountUid`，目标必须是 PAT 用户已创建的个人存档。此分支只保存干员，非空 `items`、`skins` 或 `playerData` 会返回 `10002`。
+- `operators[].favorPercent` 为信赖百分比（0~255）。省略、`null` 或空字符串在更新时保留已有信赖，新增默认 0。明确传 0 可清零，查询从 `items[].favorPercent` 读取。
 - 干员按 ID 增量保存。`owned` 省略时森空岛按 `1`，个人存档按 `0`。
 
 森空岛请求示例（`playerInfo.akUid` 可以与 PAT 的 `payload.game_uid` 不同）：
