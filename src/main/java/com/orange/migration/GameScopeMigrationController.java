@@ -5,17 +5,15 @@ import com.orange.common.util.LogUtil;
 import com.orange.common.util.Result;
 import com.orange.migration.GameScopeMigration.Report;
 import io.swagger.v3.oas.annotations.Hidden;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.sql.DataSource;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 临时无鉴权入口。仅在隔离的维护实例启用，回写完成后移除。 */
+/** 启动时直接注册的临时无鉴权入口。仅供隔离维护实例使用，回写完成后移除。 */
 @Hidden
 @RestController
-@ConditionalOnProperty(name = "tcl.migration.enabled", havingValue = "true")
 public class GameScopeMigrationController {
     private final DataSource source;
     private final AtomicBoolean running = new AtomicBoolean();

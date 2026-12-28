@@ -27,8 +27,14 @@ class GameScopeMigrationControllerTest {
             .withUserConfiguration(GameScopeMigrationController.class);
 
     @Test
-    void disabledByDefault() {
-        context.run(ctx -> assertThat(ctx).doesNotHaveBean(GameScopeMigrationController.class));
+    void registersWithoutConfigurationAndWaitsForPost() {
+        prepare();
+        context.run(ctx -> {
+            assertThat(ctx).hasSingleBean(GameScopeMigrationController.class);
+            assertThat(db.queryForObject("SELECT scopes FROM oauth_client", String.class)).isEqualTo("ak-data.read");
+            assertThat(db.queryForObject("SELECT scopes FROM oauth_user_scope", String.class)).isEqualTo("ef-data.write");
+            assertThat(db.queryForObject("SELECT scope FROM tlc_pat", String.class)).isEqualTo("ak-data.read");
+        });
     }
 
     private void prepare() {
@@ -45,7 +51,7 @@ class GameScopeMigrationControllerTest {
     @Test
     void emptyPostAppliesOnceAndReturnsOnlyCounts() {
         prepare();
-        context.withPropertyValues("tcl.migration.enabled=true").run(ctx -> {
+        context.run(ctx -> {
             MockMvc mvc = MockMvcBuilders.standaloneSetup(ctx.getBean(GameScopeMigrationController.class)).build();
             mvc.perform(get(PATH)).andExpect(status().isMethodNotAllowed());
             mvc.perform(post(PATH)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
