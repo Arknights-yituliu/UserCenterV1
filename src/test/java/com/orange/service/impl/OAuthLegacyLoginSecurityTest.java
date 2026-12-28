@@ -269,7 +269,7 @@ class OAuthLegacyLoginSecurityTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"31, 0", "1, 6"})
+    @CsvSource({"31, 0", "1, 11"})
     void directRegistrationEnforcesIpAndEmailLimitsBeforeReadingChannel(long ipCount, long emailCount) {
         String ip = "127.0.0.1";
         String email = "user@example.com";

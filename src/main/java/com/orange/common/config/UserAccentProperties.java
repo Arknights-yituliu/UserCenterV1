@@ -52,10 +52,10 @@ public class UserAccentProperties {
     private final long registerIpWindowSeconds = 600L;
 
     /** 主站与直连注册共用：窗口内同邮箱允许的注册尝试次数。 */
-    private final long registerEmailLimit = 5L;
+    private final long registerEmailLimit = 10L;
 
-    /** 注册邮箱限流窗口（秒）：1 小时，主站与直连注册的计数桶各自独立。 */
-    private final long registerWindowSeconds = 3600L;
+    /** 注册邮箱限流窗口（秒）：15 分钟，主站与直连注册分别计数。 */
+    private final long registerWindowSeconds = 900L;
 
     public long getSessionTtlSeconds() {
         return sessionTtlSeconds;

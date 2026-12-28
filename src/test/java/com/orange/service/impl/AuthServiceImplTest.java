@@ -45,6 +45,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -290,11 +291,11 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void sixthRegistrationAttemptForEmailIsRejectedWithinHourlyWindow() {
+    void eleventhRegistrationAttemptForEmailIsRejectedWithinFifteenMinutes() {
         when(valueOperations.increment(RedisKeyUtil.rate("register-ip", IP))).thenReturn(1L);
-        when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(6L);
+        when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(11L);
         when(redisTemplate.getExpire(RedisKeyUtil.rate("register-email", ACCOUNT), TimeUnit.MILLISECONDS))
-                .thenReturn(2729450L);
+                .thenReturn(629450L);
         RegisterRequest request = new RegisterRequest();
         request.setEmail(ACCOUNT);
 
@@ -302,15 +303,16 @@ class AuthServiceImplTest {
                 () -> service.register(request, IP, "client-1"));
 
         assertEquals(ResultCode.IP_RATE_LIMITED.getCode(), exception.getCode());
-        assertEquals(2730L, exception.getRetryAfterSeconds());
+        assertEquals(630L, exception.getRetryAfterSeconds());
         verify(redisTemplate).expire(RedisKeyUtil.rate("register-ip", IP), 600L, TimeUnit.SECONDS);
         verifyNoInteractions(userInfoMapper, emailCodeService);
     }
 
-    @Test
-    void thirtiethRegistrationAttemptStillChecksEmailCode() {
+    @ParameterizedTest
+    @ValueSource(longs = {1L, 6L, 10L})
+    void registrationWithinIpAndEmailLimitsStillChecksEmailCode(long emailCount) {
         when(valueOperations.increment(RedisKeyUtil.rate("register-ip", IP))).thenReturn(30L);
-        when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(1L);
+        when(valueOperations.increment(RedisKeyUtil.rate("register-email", ACCOUNT))).thenReturn(emailCount);
         doThrow(new BusinessException(ResultCode.CODE_ERROR)).when(emailCodeService).verifyCode(ACCOUNT, "register", "wrong");
         RegisterRequest request = new RegisterRequest();
         request.setEmail(ACCOUNT);
@@ -320,7 +322,8 @@ class AuthServiceImplTest {
                 () -> service.register(request, IP, "client-1"));
 
         assertEquals(ResultCode.CODE_ERROR.getCode(), exception.getCode());
-        verify(redisTemplate).expire(RedisKeyUtil.rate("register-email", ACCOUNT), 3600L, TimeUnit.SECONDS);
+        verify(redisTemplate, emailCount == 1L ? times(1) : never())
+                .expire(RedisKeyUtil.rate("register-email", ACCOUNT), 900L, TimeUnit.SECONDS);
     }
 
     @Test
