@@ -33,6 +33,7 @@ import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.web.context.request.ServletWebRequest;
 
 import java.util.concurrent.TimeUnit;
 
@@ -144,7 +145,7 @@ class AuthServiceImplTest {
         request.setPassword("unused");
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.login(request, IP, "test", "client-1"));
-        Result<Void> response = new GlobalExceptionHandler().handleBusinessException(exception);
+        Result<Void> response = new GlobalExceptionHandler().handleBusinessException(exception, mock(ServletWebRequest.class));
         assertEquals(20002, response.getCode());
         assertEquals("账号或密码错误", response.getMsg());
         verify(valueOperations).increment(RedisKeyUtil.loginFail(ACCOUNT));

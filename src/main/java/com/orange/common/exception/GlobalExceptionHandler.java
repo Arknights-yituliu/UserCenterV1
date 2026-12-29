@@ -14,6 +14,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -22,7 +23,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  * @author UserCenter
  */
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends RequestExceptionHandler {
 
     /**
      * 处理用户配置 CAS 冲突。
@@ -57,33 +58,21 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 处理业务异常
-     *
-     * @param e 业务异常
-     * @return 统一返回结果
-     */
-    @ExceptionHandler(BusinessException.class)
-    public Result<Void> handleBusinessException(BusinessException e) {
-        return Result.error(e.getCode(), e.getMessage());
-    }
-
-    /**
      * 处理请求体解析失败（JSON 格式错误或字段类型不匹配）
      *
      * <p>例如 PAT 的 {@code payload} 是强类型实体，请求里传了数组或字符串时 Jackson 会在
      * 绑定阶段就失败。若不单独接住，会被兜底的 {@code Exception} 处理器当成系统异常，
-     * 既返回错误码 90001，又打 ERROR 堆栈污染日志——实际是调用方参数问题。</p>
+     * 既返回错误码 40001，又打 ERROR 堆栈污染日志——实际是调用方参数问题。</p>
      *
      * @param e 请求体不可读异常
-     * @return 业务码 10001，且不记录堆栈
+     * @return 业务码 10001，仅记录诊断信息
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public Result<Void> handleMessageNotReadable(HttpMessageNotReadableException e) {
+    public Result<Void> handleMessageNotReadable(HttpMessageNotReadableException e, ServletWebRequest request) {
         if (e.getMostSpecificCause() instanceof AkUploadListDeserializer.InvalidArray error) {
             return Result.error(ResultCode.PARAM_VALID_ERROR.getCode(), error.getOriginalMessage());
         }
-        LogUtil.debug(GlobalExceptionHandler.class, "请求体解析失败", e);
-        return Result.error(ResultCode.PARAM_ERROR.getCode(), "请求体格式错误或字段类型非法");
+        return recordError(request, e, Result.error(ResultCode.PARAM_ERROR.getCode(), "请求体格式错误或字段类型非法"));
     }
 
     /**
@@ -126,17 +115,5 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Void> handleNoResourceFound(NoResourceFoundException e) {
         LogUtil.debug(GlobalExceptionHandler.class, "请求的资源不存在：{}", e.getResourcePath());
         return ResponseEntity.notFound().build();
-    }
-
-    /**
-     * 处理未知系统异常，避免堆栈信息泄露给前端
-     *
-     * @param e 系统异常
-     * @return 统一返回结果
-     */
-    @ExceptionHandler(Exception.class)
-    public Result<Void> handleException(Exception e) {
-        LogUtil.error(GlobalExceptionHandler.class, "系统异常", e);
-        return Result.error(ResultCode.SYSTEM_ERROR);
     }
 }

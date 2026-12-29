@@ -1,5 +1,9 @@
 package com.orange.controller.oauth;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.orange.common.config.CorsConfig;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
@@ -12,6 +16,7 @@ import com.orange.service.OAuthTokenService;
 import com.orange.service.AccountDeletionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,12 +28,15 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.filter.CorsFilter;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -81,7 +89,8 @@ class OAuthControllerMvcTest {
                         {"response_type":"code","client_id":"client-1","redirect_uri":"https://spa.example.com/callback",
                          "scope":"user.read","state":"state-1","code_challenge":"challenge","code_challenge_method":"S256"}
                         """))
-                .andExpect(jsonPath("$.data.ticket").value("one-time"));
+                .andExpect(jsonPath("$.data.ticket").value("one-time"))
+                .andExpect(jsonPath("$.requestId").doesNotHaveJsonPath());
         verify(oauthTokenService).createLoginTicket(eq(expected), any());
     }
 
@@ -90,6 +99,82 @@ class OAuthControllerMvcTest {
         MockMvc mvc = createMockMvc();
         mvc.perform(post("/oauth2/ticket").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()));
+        verifyNoInteractions(oauthTokenService);
+    }
+
+    @Test
+    void ticketFormAndServerFailuresCanBeLocatedByResponseId() throws Exception {
+        MockMvc mvc = createMockMvc();
+        Logger logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            var form = mvc.perform(post("/oauth2/ticket?state=private-query")
+                            .header("Origin", "https://spa.example.com")
+                            .header("Authorization", "Bearer private-header")
+                            .header("X-Request-Id", "untrusted-id")
+                            .contentType("application/x-www-form-urlencoded;note=private-param")
+                            .content(new byte[0]))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Access-Control-Expose-Headers", containsString("X-Request-Id")))
+                    .andExpect(jsonPath("$.code").value(10002))
+                    .andExpect(jsonPath("$.msg").value(containsString("application/json")))
+                    .andReturn().getResponse();
+            String id = form.getHeader("X-Request-Id");
+            assertThat(id).isNotBlank().isNotEqualTo("untrusted-id");
+            assertThat(form.getContentAsString()).contains("\"requestId\":\"" + id + "\"");
+            assertThat(logs.list).singleElement().satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(event.getFormattedMessage()).contains("requestId=" + id, "method=POST",
+                        "path=/oauth2/ticket", "HttpMediaTypeNotSupportedException",
+                        "contentType=application/x-www-form-urlencoded", "contentLength=0")
+                        .doesNotContain("private-query", "private-header", "untrusted-id", "private-param");
+            });
+            verifyNoInteractions(oauthTokenService);
+
+            when(oauthTokenService.createLoginTicket(any(), any()))
+                    .thenThrow(new IllegalStateException("internal-only"))
+                    .thenThrow(new BusinessException(ResultCode.SYSTEM_ERROR));
+            for (int i = 0; i < 2; i++) {
+                logs.list.clear();
+                var failure = mvc.perform(post("/oauth2/ticket").contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"response_type":"code","client_id":"demo","redirect_uri":"https://example.org"}
+                                        """))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(40001))
+                        .andExpect(jsonPath("$.msg").value(ResultCode.SYSTEM_ERROR.getMessage()))
+                        .andReturn().getResponse();
+                String errorId = failure.getHeader("X-Request-Id");
+                assertThat(errorId).isNotBlank().isNotEqualTo(id);
+                assertThat(failure.getContentAsString()).contains(errorId).doesNotContain("internal-only");
+                assertThat(logs.list).singleElement().satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                    assertThat(event.getFormattedMessage()).contains("requestId=" + errorId, "code=40001");
+                    assertThat(event.getThrowableProxy()).isNotNull();
+                });
+            }
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    @Test
+    void wrongMethodAndMissingParameterAreRequestErrors() throws Exception {
+        MockMvc mvc = createMockMvc();
+        mvc.perform(get("/oauth2/ticket"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("POST")))
+                .andExpect(jsonPath("$.msg").value(containsString("POST")))
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+        mvc.perform(get("/oauth2/consent/info"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.msg").value(containsString("pending_id")));
         verifyNoInteractions(oauthTokenService);
     }
 

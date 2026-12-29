@@ -41,6 +41,7 @@ public class CorsConfig {
             }
             configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
             configuration.setAllowedHeaders(List.of("*"));
+            configuration.setExposedHeaders(List.of("X-Request-Id"));
             configuration.setAllowCredentials(true);
             return configuration;
         };

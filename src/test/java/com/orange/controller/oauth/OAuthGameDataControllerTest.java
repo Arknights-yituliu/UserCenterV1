@@ -85,6 +85,17 @@ class OAuthGameDataControllerTest {
     }
 
     @Test
+    void gameRequestErrorsKeepHttp200AndReturnDiagnostics() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new OAuthAkAccountController(
+                        mock(AkAccountService.class), mock(AkOperatorStateCustomService.class)))
+                .setControllerAdvice(new AkAccountExceptionHandler(), new GlobalExceptionHandler()).build();
+        mvc.perform(post("/oauth2/ak-accounts/note/update").contentType(MediaType.TEXT_PLAIN).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(10002))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
     void accountNotesRequireGameWriteAcrossGames() throws Exception {
         var accounts = mock(AkAccountService.class);
         var players = mock(EfPlayerDataService.class);

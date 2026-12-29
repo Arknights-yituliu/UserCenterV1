@@ -1,5 +1,6 @@
 package com.orange.common.util;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.orange.common.enums.ResultCode;
 
 /**
@@ -18,6 +19,10 @@ public class Result<T> {
 
     /** 返回数据 */
     private T data;
+
+    /** 仅在记录了诊断日志的失败响应中返回。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String requestId;
 
     public Result() {
     }
@@ -113,5 +118,13 @@ public class Result<T> {
 
     public void setData(T data) {
         this.data = data;
+    }
+
+    public String getRequestId() {
+        return requestId;
+    }
+
+    public void setRequestId(String requestId) {
+        this.requestId = requestId;
     }
 }
