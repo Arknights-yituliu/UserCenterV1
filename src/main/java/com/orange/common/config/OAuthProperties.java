@@ -2,6 +2,9 @@ package com.orange.common.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.net.URI;
 
 /**
  * OAuth2 授权服务器参数。
@@ -33,6 +36,9 @@ public class OAuthProperties {
     /** authorize 未登录时跳转的登录页地址；留空则返回未登录错误（80001）。 */
     private final String loginPageUrl;
 
+    /** 代理终止 TLS 时，登录页应回到授权服务的公网 HTTPS 端点。未配置时沿用请求地址。 */
+    private final String publicAuthorizeUrl;
+
     /** 跨站登录票据有效期（秒）：5 分钟，一次性使用。 */
     private final long loginTicketTtlSeconds = 300L;
 
@@ -51,10 +57,26 @@ public class OAuthProperties {
     public OAuthProperties(
             @Value("${oauth.admin-email:}") String adminEmail,
             @Value("${oauth.login-page-url:}") String loginPageUrl,
-            @Value("${oauth.consent-page-url:}") String consentPageUrl) {
+            @Value("${oauth.consent-page-url:}") String consentPageUrl,
+            @Value("${oauth.public-origin:}") String publicOrigin) {
         this.adminEmail = adminEmail;
         this.loginPageUrl = loginPageUrl;
         this.consentPageUrl = consentPageUrl;
+        this.publicAuthorizeUrl = buildPublicAuthorizeUrl(publicOrigin);
+    }
+
+    private static String buildPublicAuthorizeUrl(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        URI origin = URI.create(value.trim());
+        if (!"https".equalsIgnoreCase(origin.getScheme()) || origin.getHost() == null
+                || origin.getRawUserInfo() != null || origin.getPort() == 0 || origin.getPort() > 65535
+                || !(origin.getRawPath().isEmpty() || "/".equals(origin.getRawPath()))
+                || origin.getRawQuery() != null || origin.getRawFragment() != null) {
+            throw new IllegalArgumentException("oauth.public-origin 必须是 HTTPS 源地址，例如 https://auth.example.org");
+        }
+        return origin.resolve("/oauth2/authorize").toASCIIString();
     }
 
     public String getAdminEmail() {
@@ -79,6 +101,10 @@ public class OAuthProperties {
 
     public String getLoginPageUrl() {
         return loginPageUrl;
+    }
+
+    public String getPublicAuthorizeUrl() {
+        return publicAuthorizeUrl;
     }
 
     public long getLoginTicketTtlSeconds() {

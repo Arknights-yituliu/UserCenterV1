@@ -143,7 +143,9 @@ final class OAuthAuthorization {
         // 回跳地址拼入请求全部参数（GET query 与 POST form 统一处理），避免登录后丢失参数
         // TreeMap 对参数名排序，保证同一请求多次生成的回跳地址完全一致（便于排查与去重）
         Map<String, String[]> params = new TreeMap<>(request.getParameterMap());
-        StringBuilder back = new StringBuilder(request.getRequestURL().toString()).append('?');
+        String publicUrl = oauthProperties.getPublicAuthorizeUrl();
+        StringBuilder back = new StringBuilder(publicUrl != null ? publicUrl : request.getRequestURL().toString())
+                .append('?');
         // 逐参数做 URL 编码，既防止特殊字符破坏 query 结构，也避免参数值注入到登录页地址
         for (Map.Entry<String, String[]> entry : params.entrySet()) {
             for (String value : entry.getValue()) {

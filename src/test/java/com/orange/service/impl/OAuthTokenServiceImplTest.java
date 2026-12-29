@@ -41,7 +41,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -110,11 +113,15 @@ class OAuthTokenServiceImplTest {
         lenient().when(userInfoMapper.selectById(anyLong())).thenReturn(new UserInfo());
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         lenient().when(redisTemplate.opsForSet()).thenReturn(setOperations);
-        service = new OAuthTokenServiceImpl(
+        service = serviceWithPublicOrigin("");
+    }
+
+    private OAuthTokenServiceImpl serviceWithPublicOrigin(String publicOrigin) {
+        return new OAuthTokenServiceImpl(
                 oauthClientMapper, oauthGrantMapper, oauthUserScopeMapper,
                 userInfoMapper, redisTemplate, objectMapper, oauthTokenStore,
                 new OAuthProperties("admin@example.com", "https://auth.example.com/login",
-                        "https://auth.example.com/consent"));
+                        "https://auth.example.com/consent", publicOrigin));
     }
 
     @AfterEach
@@ -160,11 +167,53 @@ class OAuthTokenServiceImplTest {
         OAuthClient client = client("none", "authorization_code", null, 1);
         when(oauthClientMapper.selectById("client-1")).thenReturn(client);
 
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/authorize");
+        request.addParameter("response_type", "code");
         String redirect = service.buildAuthorizeRedirectUrl(
                 "code", "client-1", REDIRECT_URI, "user.read", "state-1",
-                OAuthUtil.pkceS256(VERIFIER), "S256", new MockHttpServletRequest());
+                OAuthUtil.pkceS256(VERIFIER), "S256", request);
 
         assertTrue(redirect.startsWith("https://auth.example.com/login?redirect="));
+        assertEquals("http://localhost/oauth2/authorize?response_type=code", loginReturnUrl(redirect));
+    }
+
+    private String loginReturnUrl(String login) {
+        var outer = UriComponentsBuilder.fromUriString(login).build().getQueryParams();
+        return URLDecoder.decode(outer.getFirst("redirect"), StandardCharsets.UTF_8);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "POST"})
+    void loginRedirectUsesPublicHttpsOriginAndPreservesAuthorizationParameters(String method) {
+        service = serviceWithPublicOrigin("https://auth.example.org/");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client("none", "authorization_code", null, 1));
+        MockHttpServletRequest request = new MockHttpServletRequest(method, "/oauth2/authorize");
+        request.setServerName("internal");
+        request.setServerPort(8080);
+        LoginTicketRequest params = new LoginTicketRequest("code", "client-1", REDIRECT_URI, "user.read",
+                "a+b&c=d", OAuthUtil.pkceS256(VERIFIER), "S256");
+        request.addParameter("response_type", params.responseType());
+        request.addParameter("client_id", params.clientId());
+        request.addParameter("redirect_uri", params.redirectUri());
+        request.addParameter("scope", params.scope());
+        request.addParameter("state", params.state());
+        request.addParameter("code_challenge", params.codeChallenge());
+        request.addParameter("code_challenge_method", params.codeChallengeMethod());
+
+        String redirect = loginReturnUrl(authorize(params, request));
+        var back = UriComponentsBuilder.fromUriString(redirect).build();
+        assertEquals("https://auth.example.org/oauth2/authorize", redirect.split("\\?", 2)[0]);
+        assertEquals(request.getParameterMap().keySet(), back.getQueryParams().keySet());
+        back.getQueryParams().forEach((key, values) -> assertEquals(List.of(request.getParameter(key)),
+                values.stream().map(v -> URLDecoder.decode(v, StandardCharsets.UTF_8)).toList()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://auth.example.org", "https://name@auth.example.org", "/relative",
+            "https://auth.example.org/login", "https://auth.example.org?x=1", "https://auth.example.org/#fragment",
+            "https://auth.example.org:0", "https://auth.example.org:65536"})
+    void invalidPublicOriginIsRejectedAtConfigurationTime(String origin) {
+        assertThrows(IllegalArgumentException.class, () -> new OAuthProperties("", "", "", origin));
     }
 
     @Test

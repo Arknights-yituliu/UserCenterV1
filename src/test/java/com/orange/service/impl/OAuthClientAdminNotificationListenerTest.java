@@ -17,7 +17,7 @@ class OAuthClientAdminNotificationListenerTest {
     @Test
     void sendsClientDetailsToConfiguredAdmin() {
         MailService mailService = mock(MailService.class);
-        OAuthProperties oauthProperties = new OAuthProperties("admin@example.com", "", "");
+        OAuthProperties oauthProperties = new OAuthProperties("admin@example.com", "", "", "");
         OAuthClientAdminNotificationListener listener =
                 new OAuthClientAdminNotificationListener(mailService, oauthProperties);
 
@@ -36,7 +36,7 @@ class OAuthClientAdminNotificationListenerTest {
     @Test
     void skipsNotificationWhenAdminEmailIsBlank() {
         MailService mailService = mock(MailService.class);
-        OAuthProperties oauthProperties = new OAuthProperties(" ", "", "");
+        OAuthProperties oauthProperties = new OAuthProperties(" ", "", "", "");
         OAuthClientAdminNotificationListener listener =
                 new OAuthClientAdminNotificationListener(mailService, oauthProperties);
 

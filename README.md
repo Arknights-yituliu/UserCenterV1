@@ -42,3 +42,9 @@ java -jar target/user-center-backend.jar
 ```
 
 构建完成后的后端产物名称为 `user-center-backend.jar`。
+
+### 反向代理后的 OAuth 登录回跳
+
+如果代理终止 TLS，容器可能将外部 HTTPS 请求识别为 HTTP。此时可为授权服务配置固定的公网源地址，例如 `oauth.public-origin=https://auth.example.org`。该值只包含 HTTPS 协议、主机和可选端口，应与登录页认可的授权服务源地址一致。
+
+配置后，未登录用户跳转到登录页时，`redirect` 指向 `https://auth.example.org/oauth2/authorize` 并携带原授权参数。登录页地址和第三方客户端登记的 `redirect_uri` 保持不变。未配置或留空时，服务继续使用当前请求地址。

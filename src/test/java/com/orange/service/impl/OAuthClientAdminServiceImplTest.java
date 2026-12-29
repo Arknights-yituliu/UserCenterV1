@@ -66,7 +66,7 @@ class OAuthClientAdminServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new OAuthClientAdminServiceImpl(oauthClientMapper, oauthClientOriginMapper,
-                redisTemplate, new ObjectMapper(), eventPublisher, new OAuthProperties("", "", ""));
+                redisTemplate, new ObjectMapper(), eventPublisher, new OAuthProperties("", "", "", ""));
         lenient().when(oauthClientMapper.selectCount(any())).thenReturn(0L);
     }
 
