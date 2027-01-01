@@ -2,6 +2,8 @@ package com.orange.interceptor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
+import com.orange.common.context.PatContext;
+import com.orange.service.PatPrincipal;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.controller.oauth.OAuthAkAccountController;
@@ -102,7 +104,22 @@ class GameUploadMvcTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
         when(user.preHandle(any(), any(), any())).thenReturn(true);
         when(oauth.preHandle(any(), any(), any())).thenReturn(true);
-        when(pat.preHandle(any(), any(), any())).thenReturn(true);
+        when(pat.preHandle(any(), any(), any())).thenAnswer(call -> {
+            jakarta.servlet.http.HttpServletRequest req = call.getArgument(0);
+            boolean ak = req.getRequestURI().endsWith(AK_SAVE);
+            var payload = new com.orange.entity.dto.pat.PatPayload();
+            payload.setGameCode(ak ? "Arknights" : "Arknights:Endfield");
+            payload.setGameUid(ak ? "ak" : "r");
+            if (ak) payload.setSource("skland");
+            else payload.setServerId("1");
+            PatContext.set(new PatPrincipal(1L, null, "gama-data.write", payload, true, () -> true));
+            return true;
+        });
+        org.mockito.Mockito.doAnswer(call -> {
+            PatContext.clear();
+            return null;
+        }).when(pat).afterCompletion(any(), any(), any(), any());
+        when(bindings.lockBindingId("r", "1", 1L)).thenReturn(1L);
         when(redis.opsForValue()).thenReturn(values);
         when(values.setIfAbsent(anyString(), eq("1"), any(Duration.class))).thenReturn(true);
         UserContext.set(1L, null, "gama-data.write");
@@ -110,6 +127,7 @@ class GameUploadMvcTest {
 
     @AfterEach
     void clearContext() {
+        PatContext.clear();
         UserContext.clear();
     }
 

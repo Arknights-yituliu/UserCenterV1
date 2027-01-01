@@ -60,7 +60,8 @@ class PatServiceImplTest {
     @BeforeEach
     void setUp() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), TlcPat.class);
-        service = new PatServiceImpl(tlcPatMapper, oauthTokenService, objectMapper);
+        service = new PatServiceImpl(tlcPatMapper, oauthTokenService, objectMapper,
+                org.mockito.Mockito.mock(com.orange.service.impl.PatProfileVerifier.class));
     }
 
     @Test
@@ -409,8 +410,13 @@ class PatServiceImplTest {
         when(oauthTokenService.resolveSelfIssuedScope("gama-data.write"))
                 .thenReturn("gama-data.write");
 
-        PatIssueVO vo = service.issueByRefreshToken(
-                refreshRequest("refresh-raw", "ci", 3600L, "gama-data.write"));
+        var request = refreshRequest("refresh-raw", "ci", 3600L, "gama-data.write");
+        var target = payload("123");
+        target.setGameCode("Arknights");
+        target.setSource("skland");
+        request.setPayload(target);
+        when(tlcPatMapper.lockOwner(UID)).thenReturn(UID);
+        PatIssueVO vo = service.issueByRefreshToken(request);
 
         assertThat(vo.getScope()).isEqualTo("gama-data.write");
         assertThat(captureInserted().getScope()).isEqualTo("gama-data.write");

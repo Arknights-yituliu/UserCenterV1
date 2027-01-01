@@ -117,8 +117,8 @@ class PatAkUploadMvcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"gama-data.write", "all"})
-    void acceptsWriteScopeWithoutRequiringPayload(String scope) throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(scope, null, true));
+    void acceptsWriteScopeForAuthorizedAccount(String scope) throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal(scope, target("other-account", "skland"), true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 2, 3));
 
         mockMvc.perform(post(PATH).header("Authorization", "Bearer " + PAT)
@@ -143,11 +143,8 @@ class PatAkUploadMvcTest {
     }
 
     @Test
-    void uploadsOtherAccountAndUsesPatUserRegardlessOfPayloadOrCallerUid() throws Exception {
-        PatPayload payload = new PatPayload();
-        payload.setGameUid("pat-read-account");
-        payload.setSource("custom");
-        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", payload, true));
+    void matchingUploadUsesPatUserRegardlessOfCallerUid() throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", target("other-account", "skland"), true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
 
         mockMvc.perform(post(PATH).param("uid", "9999").param("akUid", "query-account")
@@ -173,15 +170,13 @@ class PatAkUploadMvcTest {
     }
 
     @Test
-    void acceptsLegacyPatThroughTclTokenHeader() throws Exception {
+    void rejectsLegacyPatWithoutTargetThroughTclTokenHeader() throws Exception {
         String legacy = "0123456789abcdef".repeat(4);
         when(patService.resolve(legacy)).thenReturn(principal("gama-data.write", null, false));
-        when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
         mockMvc.perform(post(PATH).header("TCL-Token", legacy)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200));
-        verify(akAccountService).saveOperators(eq(UID), any());
+                .andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(akAccountService);
     }
 
     @ParameterizedTest
@@ -215,7 +210,7 @@ class PatAkUploadMvcTest {
     @ParameterizedTest
     @ValueSource(strings = {"custom", "third_party"})
     void acceptsCustomProfileTargetWithoutPlayerInfo(String source) throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", null, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", target("7001_1", source), true));
         when(akAccountService.saveOperators(eq(UID), any())).thenReturn(new OperatorSaveResultVO(1, 0, 0));
         String body = """
                 {"source":"%s","subaccountInfo":{"subaccountUid":"7001_1"},"operators":[{"id":"amiya"}]}
@@ -234,7 +229,7 @@ class PatAkUploadMvcTest {
 
     @Test
     void propagatesExistingSaveBusinessErrors() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", null, true));
+        when(patService.resolve(PAT)).thenReturn(principal("gama-data.write", target("other-account", "skland"), true));
         when(akAccountService.saveOperators(eq(UID), any()))
                 .thenThrow(new BusinessException(ResultCode.OPERATOR_SAVE_CONFLICT));
         mockMvc.perform(post(PATH).header("Authorization", "Bearer " + PAT)
@@ -243,8 +238,16 @@ class PatAkUploadMvcTest {
                 .andExpect(jsonPath("$.code").value(ResultCode.OPERATOR_SAVE_CONFLICT.getCode()));
     }
 
+    private PatPayload target(String uid, String source) {
+        var payload = new PatPayload();
+        payload.setGameCode("Arknights");
+        payload.setGameUid(uid);
+        payload.setSource(source);
+        return payload;
+    }
+
     private PatPrincipal principal(String scope, PatPayload payload, boolean prefixed) {
-        return new PatPrincipal(UID, "this_land_cloud", scope, payload, prefixed);
+        return new PatPrincipal(UID, "this_land_cloud", scope, payload, prefixed, () -> true);
     }
 
     @Configuration
@@ -278,7 +281,7 @@ class PatAkUploadMvcTest {
 
         @Bean
         PatAkAccountController patAkAccountController(AkAccountService akAccountService) {
-            return new PatAkAccountController(akAccountService, mock(AkOperatorStateCustomService.class));
+            return new PatAkAccountController(akAccountService);
         }
 
         @Bean

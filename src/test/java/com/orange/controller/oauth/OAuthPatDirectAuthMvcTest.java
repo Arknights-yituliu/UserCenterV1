@@ -119,7 +119,8 @@ class OAuthPatDirectAuthMvcTest {
 
         @Bean
         PatService patService(OAuthTokenService service, TlcPatMapper mapper) {
-            return new PatServiceImpl(mapper, service, new ObjectMapper());
+            return new PatServiceImpl(mapper, service, new ObjectMapper(),
+                org.mockito.Mockito.mock(com.orange.service.impl.PatProfileVerifier.class));
         }
 
         @Bean

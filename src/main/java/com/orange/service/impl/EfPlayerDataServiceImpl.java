@@ -3,10 +3,12 @@ package com.orange.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.context.PatContext;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.PatGameTarget;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.efplayer.EfPlayerDataSaveRequest;
@@ -99,7 +101,13 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
      * @return 已绑定角色列表（不含玩家数据正文），无绑定关系时返回空列表
      */
     @Override
+    @Transactional
     public List<EfAccountVO> listBoundAccounts(Long uid) {
+        if (PatContext.readsLatest(PatGameTarget.EF)) {
+            var latest = latestPatBinding(uid);
+            return latest == null ? List.of() : List.of(toAccountVO(latest));
+        }
+        PatContext.verifyBinding(PatGameTarget.EF, target -> bindingMapper.lockBindingId(target.gameUid(), target.qualifier(), uid));
         List<EfAccountBinding> bindings = bindingMapper.selectByOwnerOrderByUpdateTime(uid);
         List<EfAccountVO> accounts = new ArrayList<>(bindings.size());
         for (EfAccountBinding binding : bindings) {
@@ -166,7 +174,35 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
      * @return 玩家数据；绑定存在但数据行缺失时返回 null
      */
     @Override
+    @Transactional
     public EfPlayerDataVO getPlayerData(Long uid, String roleId, String serverId) {
+        if (PatContext.readsLatest(PatGameTarget.EF)) {
+            var latest = latestPatBinding(uid);
+            if (latest == null) {
+                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "当前用户暂无可用的终末地玩家数据");
+            }
+            var selected = new PatGameTarget(PatGameTarget.EF, latest.getRoleId(), latest.getServerId());
+            selected.checkRequest(roleId, serverId);
+            return readPlayerData(uid, selected.gameUid(), selected.qualifier());
+        }
+        PatContext.verifyBinding(PatGameTarget.EF, target -> {
+            target.requireMatch(roleId, serverId);
+            validateIdentity(roleId, serverId);
+            return bindingMapper.lockBindingId(roleId, serverId, uid);
+        });
+        return readPlayerData(uid, roleId, serverId);
+    }
+
+    private EfAccountBinding latestPatBinding(Long uid) {
+        var latest = bindingMapper.selectLatestPatBinding(uid);
+        if (latest == null) return null;
+        validateIdentity(latest.getRoleId(), latest.getServerId());
+        PatContext.verifySelectedBinding(latest.getId(),
+                bindingMapper.lockBindingId(latest.getRoleId(), latest.getServerId(), uid));
+        return latest;
+    }
+
+    private EfPlayerDataVO readPlayerData(Long uid, String roleId, String serverId) {
         String normalizedServerId = normalizeServerId(serverId);
         if (roleId == null || roleId.isEmpty()) {
             if (!normalizedServerId.isEmpty()) {
@@ -257,6 +293,10 @@ public class EfPlayerDataServiceImpl implements EfPlayerDataService {
         }
         validateIdentity(roleId, serverId);
         String playerData = serializePlayerData(request.getPlayerData(), roleId, serverId);
+        PatContext.verifyBinding(PatGameTarget.EF, target -> {
+            target.requireMatch(roleId, serverId);
+            return bindingMapper.lockBindingId(roleId, serverId, uid);
+        });
 
         // 参数与数据校验通过后才占用限流名额，非法请求不挤占他人的上传名额
         acquireSaveQuota(roleId, serverId);

@@ -13,16 +13,17 @@ import com.orange.entity.po.AkOperatorStateCustom;
 import com.orange.entity.vo.akoperator.AkProfileCreateResultVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.OperatorVO;
-import com.orange.mapper.ak.AkOperatorStateCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
+import com.orange.mapper.ak.AkOperatorStateCustomMapper;
+import com.orange.service.AkOperatorStateCustomService;
+import com.orange.service.PatService;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import com.orange.service.AkOperatorStateCustomService;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.HashSet;
@@ -40,6 +41,8 @@ import java.util.List;
  */
 @Service
 public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomService {
+
+    private final PatService patService;
 
     private static final String CREATE_RATE_LIMIT_BIZ = "ak-profile-create";
     private static final Duration CREATE_RATE_LIMIT_WINDOW = Duration.ofSeconds(10);
@@ -59,7 +62,8 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     public AkOperatorStateCustomServiceImpl(AkOperatorStateCustomMapper customOperatorMapper,
                                             AkOperatorStateCustomSaveExecutor saveExecutor,
                                             AkAccountBindingCustomMapper customBindingMapper, AkDefaultSourceMapper defaults,
-                                            StringRedisTemplate stringRedisTemplate) {
+                                            StringRedisTemplate stringRedisTemplate, PatService patService) {
+        this.patService = patService;
         this.customBindingMapper = customBindingMapper;
         this.defaults = defaults;
         this.customOperatorMapper = customOperatorMapper;
@@ -144,12 +148,12 @@ public class AkOperatorStateCustomServiceImpl implements AkOperatorStateCustomSe
     public void deleteProfile(Long uid, String subaccountUid, String source) {
         AkSubaccountUid.validate(uid, subaccountUid);
         long id = AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, subaccountUid));
-        if (source != null) {
-            AkSubaccountUid.requireMatchingSource(source, customBindingMapper.lockSource(uid, subaccountUid));
-        }
+        String stored = customBindingMapper.lockSource(uid, subaccountUid);
+        if (source != null) AkSubaccountUid.requireMatchingSource(source, stored);
         customOperatorMapper.deleteBySubaccountUid(subaccountUid);
         defaults.deleteByTarget(uid, AkAccountSource.CUSTOM.getValue(), subaccountUid);
         customBindingMapper.deleteById(id);
+        patService.revokeAkProfile(uid, subaccountUid, AkAccountSource.customProfileSource(stored));
     }
 
     /**

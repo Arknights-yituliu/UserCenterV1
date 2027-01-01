@@ -9,6 +9,9 @@ import com.orange.controller.user.UserPatController;
 import com.orange.entity.dto.pat.PatIssueByRefreshRequest;
 import com.orange.entity.dto.pat.PatIssueRequest;
 import com.orange.entity.dto.pat.PatPayload;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
+import com.orange.mapper.ak.AkAccountBindingMapper;
+import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.entity.vo.pat.PatIssueVO;
 import com.orange.mapper.pat.TlcPatMapper;
 import com.orange.service.OAuthTokenService;
@@ -53,6 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PatLifecycleDatabaseTest {
     private static final String READ = "gama-data.read";
     @Autowired private PatService service;
+    @Autowired private SqlSessionTemplate session;
     @Autowired private DataSource source;
     private JdbcTemplate db;
 
@@ -60,6 +64,16 @@ class PatLifecycleDatabaseTest {
     void prepare() {
         db = new JdbcTemplate(source);
         db.execute("DROP TABLE IF EXISTS tlc_pat");
+        db.execute("DROP TABLE IF EXISTS ak_account_binding, ak_account_binding_custom, ef_account_binding");
+        db.execute("CREATE TABLE ak_account_binding (id BIGINT, owner_uid BIGINT, ak_uid VARCHAR(64))");
+        db.execute("CREATE TABLE ak_account_binding_custom (id BIGINT, owner_uid BIGINT, subaccount_uid VARCHAR(64), source VARCHAR(64))");
+        db.execute("CREATE TABLE ef_account_binding (id BIGINT, owner_uid BIGINT, role_id VARCHAR(64), server_id VARCHAR(64))");
+        db.execute("INSERT INTO ak_account_binding VALUES (1,1,'1_2')");
+        db.execute("INSERT INTO ak_account_binding_custom VALUES (7,1,'same','custom'),(8,1,'1_2','manual')");
+        db.execute("""
+                INSERT INTO ef_account_binding VALUES (1,1,'role','1'), (2,1,'Role','1'),
+                (3,1,'Role','2'), (4,2,'Role','1'), (5,1,'same','custom')
+                """);
         db.execute("CREATE TABLE IF NOT EXISTS user_info (uid BIGINT PRIMARY KEY)");
         db.execute("MERGE INTO user_info KEY(uid) VALUES (1), (2)");
         db.execute("""
@@ -85,13 +99,15 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
-    void limitsOnlySameActiveGamePreset() {
+    void sameProfileAndScopeCanHaveIndependentTokens() {
         PatIssueVO first = service.issue(1L, request(READ, "Role", "1"));
         var duplicate = request(READ, " Role ", " 1 ");
         duplicate.setName("不同名称");
         duplicate.setExpiresIn(600L);
-        assertThatThrownBy(() -> service.issue(1L, duplicate)).isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", 90018);
+        var another = service.issue(1L, duplicate);
+        assertThat(another.getId()).isNotEqualTo(first.getId());
+        assertThat(another.getToken()).isNotEqualTo(first.getToken());
+        assertThat(another.getPayload().getGameUid()).isEqualTo("Role");
         service.issue(1L, request(READ, "Role", "2"));
         service.issue(1L, request(READ, "role", "1"));
         service.issue(1L, request("gama-data.write", "Role", "1"));
@@ -100,8 +116,9 @@ class PatLifecycleDatabaseTest {
             service.issue(1L, request(READ + ",gama-data.write", "Role", "1"));
             var generic = request(READ, "Role", "1");
             generic.getPayload().setGameCode(null);
-            service.issue(1L, generic);
-            service.issue(1L, request(READ, null, null));
+            assertThatThrownBy(() -> service.issue(1L, generic)).hasFieldOrPropertyWithValue("code", 10002);
+            assertThatThrownBy(() -> service.issue(1L, request(READ, null, null)))
+                    .hasFieldOrPropertyWithValue("code", 10002);
         }
         db.update("UPDATE tlc_pat SET expire_time=? WHERE id=?", LocalDateTime.now().minusDays(1), first.getId());
         assertThatThrownBy(() -> service.reset(1L, first.getId())).hasFieldOrPropertyWithValue("code", 90019);
@@ -115,8 +132,8 @@ class PatLifecycleDatabaseTest {
         service.issue(1L, request(READ, "same", "custom"));
         var ak = request(READ, "same", null);
         ak.getPayload().setGameCode("Arknights");
+        ak.getPayload().setSource("custom");
         service.issue(1L, ak);
-        assertThatThrownBy(() -> service.issue(1L, ak)).hasFieldOrPropertyWithValue("code", 90018);
         for (String invalid : List.of("arknights", "Arknights:Endfield ", "Arknights:Other", "")) {
             ak.getPayload().setGameCode(invalid);
             assertThatThrownBy(() -> service.issue(1L, ak)).hasFieldOrPropertyWithValue("code", 10002);
@@ -126,20 +143,41 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
-    void arknightsPersonalSourceAliasesDoNotCreateExtraSlots() {
+    void newGameTokensRequireCompleteTarget() {
         var request = request("gama-data.write", "1_2", null);
         request.getPayload().setGameCode("Arknights");
         request.getPayload().setSource("manual");
         service.issue(1L, request);
         request.getPayload().setSource(null);
-        assertThatThrownBy(() -> service.issue(1L, request)).hasFieldOrPropertyWithValue("code", 90018);
+        assertThatThrownBy(() -> service.issue(1L, request)).hasFieldOrPropertyWithValue("code", 10002);
+        assertThatThrownBy(() -> service.issue(1L, request(READ + ",gama-data.write", "role", " ")))
+                .hasFieldOrPropertyWithValue("code", 10002);
         request.getPayload().setSource("skland");
         service.issue(1L, request);
     }
 
     @Test
-    void applicationHasIndependentQuotaAndResetPreservesOriginalConfiguration() {
-        var personal = request(READ, "role", null);
+    void rejectsMissingForeignAndMismatchedProfilesBeforeInsert() {
+        db.execute("INSERT INTO user_info VALUES (3)");
+        var ef = request(READ, "role", "1");
+        assertThatThrownBy(() -> service.issue(3L, ef)).hasFieldOrPropertyWithValue("code", 10002);
+        assertThatThrownBy(() -> service.issue(2L, ef)).hasFieldOrPropertyWithValue("code", 10002);
+        assertThatThrownBy(() -> service.issue(1L, request(READ, "role", "2")))
+                .hasFieldOrPropertyWithValue("code", 10002);
+        var ak = request("gama-data.write", "1_2", null);
+        ak.getPayload().setGameCode("Arknights");
+        for (String source : List.of("skland", "manual")) {
+            ak.getPayload().setSource(source);
+            assertThatThrownBy(() -> service.issue(2L, ak)).hasFieldOrPropertyWithValue("code", 10002);
+        }
+        ak.getPayload().setSource("other");
+        assertThatThrownBy(() -> service.issue(1L, ak)).hasFieldOrPropertyWithValue("code", 10002);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM tlc_pat", Long.class)).isZero();
+    }
+
+    @Test
+    void directIssuesIndependentTokensAndResetPreservesLegacyConfiguration() {
+        var personal = request(READ, "role", "1");
         service.issue(1L, personal);
         var direct = new PatIssueByRefreshRequest();
         direct.setRefreshToken("refresh");
@@ -148,15 +186,20 @@ class PatLifecycleDatabaseTest {
         direct.setScope(READ);
         direct.setPayload(personal.getPayload());
         PatIssueVO old = service.issueByRefreshToken(direct);
+        var extra = service.issueByRefreshToken(direct);
+        assertThat(extra.getId()).isNotEqualTo(old.getId());
+        assertThat(old.getToken()).matches("tlc_pat_[0-9a-f]{64}");
+        service.revoke(1L, extra.getId());
         direct.getPayload().setServerId("");
-        assertThatThrownBy(() -> service.issueByRefreshToken(direct)).hasFieldOrPropertyWithValue("code", 90018);
+        assertThatThrownBy(() -> service.issueByRefreshToken(direct)).hasFieldOrPropertyWithValue("code", 10002);
         assertThatThrownBy(() -> service.reset(2L, old.getId())).hasFieldOrPropertyWithValue("code", 90019);
-        String raw = "{\"game_uid\":\"role\",\"game_code\":\"Arknights:Endfield\",\"extra\":true}";
+        String raw = "{\"game_uid\":\"role\",\"game_code\":\"Arknights:Endfield\",\"server_id\":\"1\",\"extra\":true}";
         db.update("UPDATE tlc_pat SET payload=?, expire_time=? WHERE id=?", raw,
                 LocalDateTime.now().plusSeconds(60), old.getId());
         PatIssueVO next = service.reset(1L, old.getId());
         assertThat(next.getId()).isNotEqualTo(old.getId());
         assertThat(next.getToken()).isNotEqualTo(old.getToken());
+        assertThat(next.getPayload().getServerId()).isEqualTo("1");
         assertThat(next.getClientId()).isEqualTo("app-alpha");
         assertThat(next.getName()).isEqualTo("app");
         assertThat(next.getScope()).isEqualTo(READ);
@@ -172,15 +215,93 @@ class PatLifecycleDatabaseTest {
     @Test
     void resetOnlyReplacesSelectedRecordWhenDuplicatesAlreadyExist() {
         var first = service.issue(1L, request(READ, "role", "1"));
-        var second = service.issue(1L, request(READ, "role", "2"));
-        db.update("UPDATE tlc_pat SET payload=? WHERE id=?", "{\"game_uid\":\"role\",\"server_id\":\"1\"}",
-                second.getId());
-        assertThatThrownBy(() -> service.issue(1L, request(READ, "role", "1")))
-                .hasFieldOrPropertyWithValue("code", 90018);
+        var second = service.issue(1L, request(READ, "role", "1"));
+        var combined = service.issue(1L, request(READ + ",gama-data.write", "role", "1"));
         var next = service.reset(1L, first.getId());
+        assertThat(service.resolve(first.getToken())).isNull();
+        assertThat(next.getPayload().getGameUid()).isEqualTo("role");
+        assertThat(service.list(1L)).allMatch(item -> "role".equals(item.getPayload().getGameUid()));
+        service.revoke(1L, combined.getId());
+        assertThat(service.resolve(combined.getToken())).isNull();
         assertThat(service.resolve(second.getToken())).isNotNull();
         assertThat(service.resolve(next.getToken())).isNotNull();
         assertThat(service.list(1L)).hasSize(2);
+    }
+
+    @Test
+    void issueAndResetPreserveOnlyExistingPayloadFieldsAndRecheckRevocation() throws Exception {
+        var mapper = new ObjectMapper();
+        var input = request(READ, "Role", "1");
+        var token = service.issue(1L, input);
+        var active = service.resolve(token.getToken());
+        assertThat(active.lockActiveToken()).isTrue();
+        assertThat(token.getToken()).matches("tlc_pat_[0-9a-f]{64}");
+        var next = service.reset(1L, token.getId());
+        assertThat(active.lockActiveToken()).isFalse();
+        assertThat(next.getToken()).matches("tlc_pat_[0-9a-f]{64}");
+        String stored = db.queryForObject("SELECT payload FROM tlc_pat WHERE id=?", String.class, next.getId());
+        assertThat(mapper.readTree(stored)).isEqualTo(mapper.readTree("""
+                {"game_uid":"Role","server_id":"1","game_code":"Arknights:Endfield"}
+                """));
+        var inFlight = service.resolve(next.getToken());
+        service.revokeEfProfile(1L, "Role", "1");
+        assertThat(inFlight.lockActiveToken()).isFalse();
+    }
+
+    @Test
+    void unassignedGameTokensRemainUnchangedAndCannotBeResetOrUsedForUpload() {
+        var token = service.issue(1L, request(READ + ",gama-data.write", "Role", "1"));
+        for (String raw : new String[]{null, "{}", "{\"game_name\":\"展示名\"}", "{\"game_code\":\"Arknights\"}"}) {
+            db.update("UPDATE tlc_pat SET payload=? WHERE id=?", raw, token.getId());
+            var payload = service.resolve(token.getToken()).getPayload();
+            assertThat(com.orange.common.util.PatGameTarget.forRead(payload, "Arknights")).isNull();
+            assertThatThrownBy(() -> com.orange.common.util.PatGameTarget.require(payload, "Arknights"))
+                    .hasFieldOrPropertyWithValue("code", 90020);
+            assertThatThrownBy(() -> service.reset(1L, token.getId())).hasFieldOrPropertyWithValue("code", 90019);
+            assertThat(db.queryForObject("SELECT payload FROM tlc_pat WHERE id=?", String.class, token.getId()))
+                    .isEqualTo(raw);
+        }
+    }
+
+    @Test
+    void incompleteHistoricalTargetsCannotBeUsedOrResetButCanBeRevoked() {
+        var token = service.issue(1L, request(READ, "Role", "1"));
+        for (String raw : new String[]{"bad", "[]", "null", "{} {}", "{\"game_code\":\"Other\"}", """
+                {"game_code":"Arknights:Endfield","game_uid":"Role"}
+                """, """
+                {"game_uid":"Role","server_id":"1"}
+                """, """
+                {"game_code":"Arknights","game_uid":"Role"}
+                """}) {
+            db.update("UPDATE tlc_pat SET payload=? WHERE id=?", raw, token.getId());
+            assertThatThrownBy(() -> service.resolve(token.getToken())).hasFieldOrPropertyWithValue("code", 90020);
+            assertThatThrownBy(() -> service.reset(1L, token.getId())).hasFieldOrPropertyWithValue("code", 90019);
+            assertThat(service.list(1L)).hasSize(1);
+        }
+        service.revoke(1L, token.getId());
+        assertThat(service.list(1L)).isEmpty();
+    }
+
+    @Test
+    void deletingOneProfileRevokesItsCombinedScopesOnlyForThatOwner() {
+        String both = READ + ",gama-data.write";
+        var token = service.issue(1L, request(both, "Role", "1"));
+        var other = service.issue(1L, request(both, "Role", "2"));
+        var anotherOwner = service.issue(2L, request(both, "Role", "1"));
+        service.revokeEfProfile(1L, "Role", "1");
+        assertThat(service.resolve(token.getToken())).isNull();
+        assertThat(service.resolve(other.getToken())).isNotNull();
+        assertThat(service.resolve(anotherOwner.getToken())).isNotNull();
+
+        var ak = request(both, "1_2", null);
+        ak.getPayload().setGameCode("Arknights");
+        ak.getPayload().setSource("manual");
+        var manual = service.issue(1L, ak);
+        ak.getPayload().setSource("skland");
+        var imported = service.issue(1L, ak);
+        service.revokeAkProfile(1L, "1_2", "manual");
+        assertThat(service.resolve(manual.getToken())).isNull();
+        assertThat(service.resolve(imported.getToken())).isNotNull();
     }
 
     @Test
@@ -195,29 +316,28 @@ class PatLifecycleDatabaseTest {
     @Test
     void resetOfUnmigratedPatDoesNotDestroyOriginal() {
         var original = service.issue(1L, request(READ, "role", "1"));
-        db.update("UPDATE tlc_pat SET scope='endfield-data.read' WHERE id=?", original.getId());
+        db.update("UPDATE tlc_pat SET payload=NULL,scope='endfield-data.read' WHERE id=?", original.getId());
         assertThatThrownBy(() -> service.reset(1L, original.getId())).hasFieldOrPropertyWithValue("code", 90003);
         assertThat(service.resolve(original.getToken())).isNotNull();
     }
 
     @Test
-    void onlyOneConcurrentRequestCanIssueOrReset() throws Exception {
-        assertThat(race(() -> service.issue(1L, request(READ, "role", "1"))))
-                .containsExactlyInAnyOrder(200, 90018);
+    void concurrentIssuesAreIndependentButOnlyOneResetCanSucceed() throws Exception {
+        assertThat(race(() -> { service.issue(1L, request(READ, "role", "1")); return 200; }))
+                .containsExactlyInAnyOrder(200, 200);
         long id = service.list(1L).get(0).getId();
-        assertThat(race(() -> service.reset(1L, id))).containsExactlyInAnyOrder(200, 90019);
-        assertThat(service.list(1L)).hasSize(1);
+        assertThat(race(() -> { service.reset(1L, id); return 200; })).containsExactlyInAnyOrder(200, 90019);
+        assertThat(service.list(1L)).hasSize(2);
     }
 
-    private List<Integer> race(Supplier<PatIssueVO> action) throws Exception {
+    private List<Integer> race(Supplier<Integer> action) throws Exception {
         var pool = Executors.newFixedThreadPool(2);
         var ready = new CountDownLatch(2);
         Callable<Integer> attempt = () -> {
             ready.countDown();
             assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
             try {
-                action.get();
-                return 200;
+                return action.get();
             } catch (BusinessException e) {
                 return e.getCode();
             }
@@ -228,6 +348,21 @@ class PatLifecycleDatabaseTest {
             return List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void listReturnsArrayWithOnlyExistingPayloadFields() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new UserPatController(service)).build();
+        try {
+            UserContext.set(1L, "this_land_cloud", null);
+            var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/user/pat/list");
+            mvc.perform(get).andExpect(jsonPath("$.data").isArray());
+            service.issue(1L, request(READ, "role", "1"));
+            mvc.perform(get).andExpect(jsonPath("$.data[0].gameAccess").doesNotExist())
+                    .andExpect(jsonPath("$.data[0].payload.game_uid").value("role"));
+        } finally {
+            UserContext.clear();
         }
     }
 
@@ -261,16 +396,25 @@ class PatLifecycleDatabaseTest {
             return new DataSourceTransactionManager(source);
         }
 
-        @Bean PatService service(DataSource source) throws Exception {
+        @Bean SqlSessionTemplate session(DataSource source) throws Exception {
             var factory = new MybatisSqlSessionFactoryBean();
             factory.setDataSource(source);
             var session = new SqlSessionTemplate(factory.getObject());
             session.getConfiguration().addMapper(TlcPatMapper.class);
-            var oauth = mock(OAuthTokenService.class);
+            return session;
+        }
+
+        @Bean PatService service(SqlSessionTemplate session) {
+            OAuthTokenService oauth = mock(OAuthTokenService.class);
             when(oauth.resolveSelfIssuedScope(anyString())).thenAnswer(returnsFirstArg());
             when(oauth.resolveRefreshToken("refresh"))
                     .thenReturn(new OAuthTokenService.RefreshTokenPrincipal(1L, "app-alpha", READ, "family"));
-            return new PatServiceImpl(session.getMapper(TlcPatMapper.class), oauth, new ObjectMapper());
+            session.getConfiguration().addMapper(AkAccountBindingMapper.class);
+            session.getConfiguration().addMapper(AkAccountBindingCustomMapper.class);
+            session.getConfiguration().addMapper(EfAccountBindingMapper.class);
+            var profiles = new PatProfileVerifier(session.getMapper(AkAccountBindingMapper.class),
+                    session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(EfAccountBindingMapper.class));
+            return new PatServiceImpl(session.getMapper(TlcPatMapper.class), oauth, new ObjectMapper(), profiles);
         }
     }
 }

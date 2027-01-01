@@ -1,9 +1,12 @@
 package com.orange.service.impl;
 
+import com.orange.common.context.PatContext;
+import com.orange.common.enums.AkAccountSource;
+import com.orange.common.util.PatGameTarget;
 import com.orange.entity.po.AkOperatorStateCustom;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
-import com.orange.mapper.ak.AkOperatorStateCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingCustomMapper;
+import com.orange.mapper.ak.AkOperatorStateCustomMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,7 +48,13 @@ public class AkOperatorStateCustomSaveExecutor {
      */
     @Transactional(rollbackFor = Exception.class)
     public OperatorSaveResultVO save(Long uid, String subaccountUid, List<AkOperatorStateCustom> submitted) {
-        long profileId = AkSubaccountUid.requireExisting(customBindingMapper.lockId(uid, subaccountUid));
+        Long current = customBindingMapper.lockId(uid, subaccountUid);
+        PatContext.verifyBinding(PatGameTarget.AK, target -> {
+            String stored = customBindingMapper.lockSource(uid, subaccountUid);
+            target.requireMatch(subaccountUid, AkAccountSource.customProfileSource(stored));
+            return current;
+        });
+        long profileId = AkSubaccountUid.requireExisting(current);
         List<AkOperatorStateCustom> rows = submitted.size() >= AkOperatorBatch.FULL_SCAN_THRESHOLD
                 ? customOperatorMapper.selectBySubaccountUid(subaccountUid)
                 : customOperatorMapper.selectBySubaccountUidAndIds(subaccountUid, AkOperatorBatch.ids(submitted));

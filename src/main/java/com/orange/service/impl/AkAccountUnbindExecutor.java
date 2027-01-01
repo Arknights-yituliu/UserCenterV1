@@ -3,6 +3,7 @@ package com.orange.service.impl;
 import com.orange.common.enums.AkAccountSource;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
+import com.orange.service.PatService;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class AkAccountUnbindExecutor {
 
+    private final PatService patService;
+
     private final AkAccountBindingMapper bindingMapper;
     private final AkDefaultSourceMapper defaultSourceMapper;
 
@@ -29,7 +32,8 @@ public class AkAccountUnbindExecutor {
      * @param defaultSourceMapper 默认数据来源偏好 Mapper
      */
     public AkAccountUnbindExecutor(AkAccountBindingMapper bindingMapper,
-                                   AkDefaultSourceMapper defaultSourceMapper) {
+                                   AkDefaultSourceMapper defaultSourceMapper, PatService patService) {
+        this.patService = patService;
         this.bindingMapper = bindingMapper;
         this.defaultSourceMapper = defaultSourceMapper;
     }
@@ -42,7 +46,9 @@ public class AkAccountUnbindExecutor {
      */
     @Transactional(rollbackFor = Exception.class)
     public void unbind(Long uid, String akUid) {
-        bindingMapper.deleteBinding(akUid, uid);
+        if (bindingMapper.deleteBinding(akUid, uid) == 1) {
+            patService.revokeAkProfile(uid, akUid, AkAccountSource.SKLAND.getValue());
+        }
         defaultSourceMapper.deleteByTarget(uid, AkAccountSource.SKLAND.getValue(), akUid);
     }
 }

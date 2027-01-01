@@ -121,62 +121,40 @@ class PatAkAccountMvcTest {
     }
 
     @ParameterizedTest
-    @NullAndEmptySource
     @ValueSource(strings = {"custom", "manual", "third_party", "script", "SKLAND", " skland "})
-    void nonSklandPayloadReadsItsBoundProfile(String source) throws Exception {
-        String subaccountUid = UID + "_1";
-        PatPayload payload = payload(subaccountUid, source);
-        when(patService.resolve(PAT)).thenReturn(principal("gama-data.read", payload));
-        when(customOperatorService.listCustomOperators(UID, subaccountUid, null)).thenReturn(List.of());
-
-        mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .header("Authorization", "Bearer " + PAT))
-                .andExpect(status().isOk())
+    void nonSklandPayloadReadsItsExactBoundProfile(String source) throws Exception {
+        String uid = UID + "_1";
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload(uid, source)));
+        when(akAccountService.listOperators(UID, uid, source)).thenReturn(new OperatorListVO(uid, List.of()));
+        mockMvc.perform(get("/pat/ak-accounts/operators").header("TCL-Token", PAT))
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.akUid").value(subaccountUid));
-
-        verify(customOperatorService).listCustomOperators(UID, subaccountUid, null);
-        verify(akAccountService, never()).listOperators(any(), any(), any());
+                .andExpect(jsonPath("$.data.akUid").value(uid));
+        verify(akAccountService).listOperators(UID, uid, source);
     }
 
-    @Test
-    void payloadWithoutGameUidIsRejectedWith10002() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, new PatPayload()));
-
-        mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .header("Authorization", "Bearer " + PAT))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()))
-                .andExpect(jsonPath("$.msg").value("PAT 未配置 game_uid"));
-    }
-
-    @Test
-    void blankGameUidIsRejectedInsteadOfFallingBackToDefaultSource() throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("   ")));
-
-        mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .header("Authorization", "Bearer " + PAT))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()));
-
-        verify(akAccountService, never()).listOperators(any(), any(), any());
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void missingTargetFieldsCannotBeReplacedWithQueryParameters(String value) throws Exception {
+        for (var target : List.of(payload(value, "skland"), payload("999", value), payload(null, "custom"))) {
+            when(patService.resolve(PAT)).thenReturn(principal(SCOPE, target));
+            mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", "999").param("source", "skland")
+                            .header("TCL-Token", PAT))
+                    .andExpect(jsonPath("$.code").value(90020));
+        }
+        verifyNoInteractions(akAccountService);
     }
 
     @ParameterizedTest
     @CsvSource({"999,skland", "7001_2,third_party"})
-    void explicitTargetOverridesPayloadAndUsesPatIdentity(String akUid, String source) throws Exception {
-        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
+    void explicitMatchingTargetUsesPatIdentity(String akUid, String source) throws Exception {
+        when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload(akUid, source)));
         when(akAccountService.listOperators(UID, akUid, source)).thenReturn(new OperatorListVO(akUid, List.of()));
-
         mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", akUid).param("source", source)
                         .param("uid", "9000").header("Authorization", "Bearer " + PAT))
-                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.akUid").value(akUid));
-
         verify(akAccountService).listOperators(UID, akUid, source);
-        verifyNoMoreInteractions(akAccountService);
-        verifyNoInteractions(customOperatorService);
     }
 
     @ParameterizedTest
@@ -194,42 +172,37 @@ class PatAkAccountMvcTest {
 
         mockMvc.perform(request)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(ResultCode.PARAM_VALID_ERROR.getCode()));
+                .andExpect(jsonPath("$.code").value(ResultCode.PAT_PROFILE_DENIED.getCode()));
         verifyNoInteractions(akAccountService, customOperatorService);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void missingPayloadFallsBackToDefaultSource(boolean prefixed) throws Exception {
+    void missingPayloadDelegatesLatestSelectionToService(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : "0123456789abcdef".repeat(4);
-        when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud", SCOPE, null, prefixed));
-        when(akAccountService.listOperators(UID, null, null))
-                .thenReturn(new OperatorListVO("123456789", List.of()));
-
-        mockMvc.perform(get("/pat/ak-accounts/operators")
-                        .header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "private, no-cache"))
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.akUid").value("123456789"));
+        when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud", SCOPE, null, prefixed, () -> true));
+        when(akAccountService.listOperators(UID, null, null)).thenReturn(new OperatorListVO("latest", List.of()));
+        mockMvc.perform(get("/pat/ak-accounts/operators").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.akUid").value("latest"));
+        verify(akAccountService).listOperators(UID, null, null);
     }
 
     @Test
-    void ignoresEndfieldDefaultWhenReadingArknights() throws Exception {
-        PatPayload other = new PatPayload();
+    void rejectsEndfieldTargetWhenReadingArknights() throws Exception {
+        PatPayload other = payload("wrong-role", "skland");
         other.setGameCode("Arknights:Endfield");
-        other.setGameUid("wrong-role");
+        other.setServerId("1");
         when(patService.resolve(PAT)).thenReturn(principal(SCOPE, other));
-        when(akAccountService.listOperators(UID, null, null)).thenReturn(new OperatorListVO("default", List.of()));
         mockMvc.perform(get("/pat/ak-accounts/operators").header("Authorization", "Bearer " + PAT))
-                .andExpect(jsonPath("$.data.akUid").value("default"));
+                .andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(akAccountService);
     }
 
     @Test
     void legacyTokenWithStoredPayloadUsesThatTarget() throws Exception {
         String legacy = "0123456789abcdef".repeat(4);
         when(patService.resolve(legacy)).thenReturn(
-                new PatPrincipal(UID, "this_land_cloud", SCOPE, payload("999", "skland"), false));
+                new PatPrincipal(UID, "this_land_cloud", SCOPE, payload("999", "skland"), false, () -> true));
         when(akAccountService.listOperators(UID, "999", "skland")).thenReturn(new OperatorListVO("999", List.of()));
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
@@ -251,17 +224,10 @@ class PatAkAccountMvcTest {
     @Test
     void explicitUnboundAccountIsRejectedWithoutFallingBackToPayload() throws Exception {
         when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload("123456789", "skland")));
-        when(akAccountService.listOperators(UID, "999", "skland"))
-                .thenThrow(new BusinessException(ResultCode.FORBIDDEN));
-
         mockMvc.perform(get("/pat/ak-accounts/operators").param("akUid", "999").param("source", "skland")
                         .header("Authorization", "Bearer " + PAT))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
-
-        verify(akAccountService).listOperators(UID, "999", "skland");
-        verifyNoMoreInteractions(akAccountService);
-        verifyNoInteractions(customOperatorService);
+                .andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(akAccountService);
     }
 
     @Test
@@ -280,7 +246,7 @@ class PatAkAccountMvcTest {
     void nonSklandPatCannotReadAnotherUsersProfile() throws Exception {
         String subaccountUid = "9000_1";
         when(patService.resolve(PAT)).thenReturn(principal(SCOPE, payload(subaccountUid, "third_party")));
-        when(customOperatorService.listCustomOperators(UID, subaccountUid, null))
+        when(akAccountService.listOperators(UID, subaccountUid, "third_party"))
                 .thenThrow(new BusinessException(ResultCode.FORBIDDEN));
 
         mockMvc.perform(get("/pat/ak-accounts/operators")
@@ -288,11 +254,11 @@ class PatAkAccountMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(ResultCode.FORBIDDEN.getCode()));
 
-        verify(akAccountService, never()).listOperators(any(), any(), any());
+        verify(akAccountService).listOperators(UID, subaccountUid, "third_party");
     }
 
     private PatPrincipal principal(String scope, PatPayload payload) {
-        return new PatPrincipal(UID, "this_land_cloud", scope, payload, true);
+        return new PatPrincipal(UID, "this_land_cloud", scope, payload, true, () -> true);
     }
 
     private PatPayload payload(String gameUid) {
@@ -301,6 +267,7 @@ class PatAkAccountMvcTest {
 
     private PatPayload payload(String gameUid, String source) {
         PatPayload payload = new PatPayload();
+        payload.setGameCode("Arknights");
         payload.setGameUid(gameUid);
         payload.setSource(source);
         return payload;
@@ -331,9 +298,8 @@ class PatAkAccountMvcTest {
         }
 
         @Bean
-        PatAkAccountController patAkAccountController(AkAccountService akAccountService,
-                                                      AkOperatorStateCustomService customOperatorService) {
-            return new PatAkAccountController(akAccountService, customOperatorService);
+        PatAkAccountController patAkAccountController(AkAccountService akAccountService) {
+            return new PatAkAccountController(akAccountService);
         }
 
         @Bean

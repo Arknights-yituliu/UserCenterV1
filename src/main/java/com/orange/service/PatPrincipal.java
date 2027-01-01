@@ -2,6 +2,8 @@ package com.orange.service;
 
 import com.orange.entity.dto.pat.PatPayload;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * PAT 令牌主体：消费端 {@code /pat/**} 的解析结果
  *
@@ -33,6 +35,7 @@ public class PatPrincipal {
 
     /** 明文是否带 {@code tlc_pat_} 前缀：false 表示迁移进来的旧令牌 */
     private final boolean prefixed;
+    private final BooleanSupplier activeCheck;
 
     /**
      * 构造令牌主体
@@ -42,14 +45,21 @@ public class PatPrincipal {
      * @param scope    权限快照
      * @param payload  自定义 payload，未配置时传 null
      * @param prefixed 明文是否带 {@code tlc_pat_} 前缀
+     * @param activeCheck 在业务事务内锁定当前令牌并确认其仍有效
      */
     public PatPrincipal(Long uid, String clientId, String scope, PatPayload payload,
-                        boolean prefixed) {
+                        boolean prefixed, BooleanSupplier activeCheck) {
+        this.activeCheck = activeCheck;
         this.uid = uid;
         this.clientId = clientId;
         this.scope = scope;
         this.payload = payload;
         this.prefixed = prefixed;
+    }
+
+    /** 在档案事务内复查 PAT 记录，防止撤销前已通过拦截器的请求访问重建后的同名档案。 */
+    public boolean lockActiveToken() {
+        return activeCheck.getAsBoolean();
     }
 
     public Long getUid() {

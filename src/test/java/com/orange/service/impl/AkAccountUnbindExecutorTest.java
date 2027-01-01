@@ -31,6 +31,9 @@ class AkAccountUnbindExecutorTest {
     @Mock
     private AkDefaultSourceMapper defaultSourceMapper;
 
+    @Mock
+    private com.orange.service.PatService patService;
+
     @InjectMocks
     private AkAccountUnbindExecutor executor;
 
@@ -43,6 +46,7 @@ class AkAccountUnbindExecutorTest {
 
         executor.unbind(UID, AK_UID);
 
+        verify(patService).revokeAkProfile(UID, AK_UID, "skland");
         verify(bindingMapper).deleteBinding(AK_UID, UID);
         verify(defaultSourceMapper).deleteByTarget(UID, "skland", AK_UID);
     }

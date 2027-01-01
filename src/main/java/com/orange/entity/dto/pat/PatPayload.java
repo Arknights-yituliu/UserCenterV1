@@ -10,8 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * PAT payload 的自定义结构（请求入参 / 列表响应 / 消费端解析共用）
  *
  * <p>DB 侧仍是 {@code tlc_pat.payload TEXT}，只存序列化后的 JSON 文本；本类是「用的时候」
- * 反序列化的目标类型。<strong>所有字段都可为空</strong>：调用方可以完全不传 payload、
- * 传 {@code {}}、或只填其中几个字段，缺失字段保持 {@code null}。</p>
+ * 反序列化的目标类型。游戏读写须提供完整档案。非游戏用途可省略 payload。</p>
  *
  * <p><strong>宽松反序列化</strong>：{@code @JsonIgnoreProperties(ignoreUnknown = true)} 让
  * DB 里历史数据或更新版本写入的、本类尚未定义的键被静默忽略；本类已定义但 JSON 里没有的
@@ -20,8 +19,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  *
  * <p>字段都是 {@code String}。注意 Jackson 对 String 字段默认允许标量强转：JSON 里写
  * 整型数字会转成十进制字符串，布尔与浮点也会分别转成 {@code "true"} / {@code "1.5"}，
- * 对象与数组则在绑定阶段直接报错。{@link com.orange.common.util.PatPayloadUtil} 负责
- * trim 与「绝不返回空串」，账号归属最终仍由业务层的绑定校验把关。</p>
+ * 对象与数组则在绑定阶段直接报错。{@link com.orange.common.util.PatGameTarget} 负责校验档案标识，账号归属最终仍由业务层的绑定校验把关。</p>
  *
  * <p><strong>扩展方式</strong>：加字段时同步更新 {@link #isEmpty()} 即可；DB 列、Mapper、
  * 序列化代码都不用动，历史行里缺失的字段自动为 {@code null}。</p>
@@ -35,7 +33,7 @@ public class PatPayload {
     /** 游戏账号 UID 在 JSON 里的字段名（DB 文本与对外接口统一用蛇形） */
     public static final String FIELD_GAME_UID = "game_uid";
 
-    /** 默认档案的游戏标识，不能用于授予或限制权限。 */
+    /** 游戏授权所属游戏。 */
     @JsonProperty("game_code")
     @JsonAlias("gameCode")
     private String gameCode;
@@ -71,7 +69,7 @@ public class PatPayload {
     @JsonAlias("gameName")
     private String gameName;
 
-    /** 终末地服务器 ID，可空；读取终末地数据时与 game_uid 一起定位角色，缺省按空串处理 */
+    /** 终末地服务器 ID，可空；读取终末地数据时与 game_uid 一起定位角色，终末地读写必填 */
     @JsonProperty(FIELD_SERVER_ID)
     @JsonAlias("serverId")
     private String serverId;
@@ -79,7 +77,7 @@ public class PatPayload {
     /**
      * 令牌来源标识，可空。
      *
-     * <p>读取明日方舟干员时，精确等于 {@code skland} 表示森空岛游戏账号。其他值或省略时读取个人存档，
+     * <p>读取明日方舟干员时，精确等于 {@code skland} 表示森空岛游戏账号。其他非空来源按账号列表原值读取个人存档，
      * 此时 {@code game_uid} 为完整存档 UID。</p>
      */
     @JsonProperty(FIELD_SOURCE)

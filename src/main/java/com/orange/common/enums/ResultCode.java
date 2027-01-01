@@ -115,7 +115,8 @@ public enum ResultCode {
     OAUTH_MIGRATE_REPLAY(90017, "迁移请求已过期或已被使用"),
 
     PAT_GAME_DUPLICATE(90018, "该档案已有相同权限的有效令牌，请查看或重置已有令牌"),
-    PAT_RESET_INVALID(90019, "令牌不存在、已失效或已重置，请刷新列表");
+    PAT_RESET_INVALID(90019, "令牌不存在、已失效或已重置，请刷新列表"),
+    PAT_PROFILE_DENIED(90020, "该 Token 无权访问此档案");
 
     /** 状态码 */
     private final int code;

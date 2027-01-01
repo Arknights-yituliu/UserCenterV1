@@ -1,12 +1,15 @@
 package com.orange.service.impl;
 
+import com.orange.common.context.PatContext;
+import com.orange.common.enums.AkAccountSource;
+import com.orange.common.util.PatGameTarget;
 import com.orange.entity.po.AkOperatorState;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
-import com.orange.mapper.ak.AkPlayerInfoSnapshotMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
+import com.orange.mapper.ak.AkPlayerInfoSnapshotMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,6 +87,10 @@ public class AkOperatorSaveExecutor {
                                      String channelName,
                                      String channelMasterId,
                                      String nickName) {
+        PatContext.verifyBinding(PatGameTarget.AK, target -> {
+            target.requireMatch(akUid, AkAccountSource.SKLAND.getValue());
+            return bindingMapper.lockBindingId(akUid, uid);
+        });
         ensureBinding(akUid, uid, channelName, channelMasterId, nickName);
         saveItems(akUid, itemData);
         saveSkins(akUid, submittedSkins);

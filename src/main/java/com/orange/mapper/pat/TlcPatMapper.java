@@ -18,6 +18,10 @@ public interface TlcPatMapper extends BaseMapper<TlcPat> {
     @Select("SELECT uid FROM user_info WHERE uid = #{uid} FOR UPDATE")
     Long lockOwner(@Param("uid") Long uid);
 
+    /** 档案事务仅按原记录 ID 核验令牌仍有效，无需读取明文。 */
+    @Select("SELECT id FROM tlc_pat WHERE uid = #{uid} AND id = #{id} AND expire_time > CURRENT_TIMESTAMP FOR UPDATE")
+    Long lockActive(@Param("uid") Long uid, @Param("id") Long id);
+
     /** 锁住原记录，防止与撤销并发时重新签发已失效的令牌。无需读取旧令牌明文。 */
     @Select("SELECT id, uid, client_id, name, scope, expires_in, expire_time, payload FROM tlc_pat "
             + "WHERE id = #{id} AND uid = #{uid} FOR UPDATE")

@@ -10,7 +10,7 @@ import jakarta.validation.constraints.Size;
 /**
  * 签发个人访问令牌（PAT）的请求参数
  *
- * <p>{@code payload} 可选，序列化后不超过 4KB。单项游戏读写权限按其中的目标档案判重。
+ * <p>游戏权限须提供完整档案，其他权限的 {@code payload} 可选。允许同一档案有多枚相同权限的令牌。
  * 读取时可显式选择本人其他档案，省略查询参数时才使用 payload 中的目标。</p>
  *
  * @author UserCenter

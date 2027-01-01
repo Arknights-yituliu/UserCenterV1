@@ -191,6 +191,6 @@ class AkOperatorStateCustomServiceImplTest {
 
     private AkOperatorStateCustomServiceImpl service() {
         return new AkOperatorStateCustomServiceImpl(customOperatorMapper, saveExecutor, customBindingMapper, defaults,
-                redis);
+                redis, org.mockito.Mockito.mock(com.orange.service.PatService.class));
     }
 }

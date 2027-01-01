@@ -95,9 +95,14 @@ class EfProfileDeletionDatabaseTest {
     }
 
     @Test void retainsSharedDataUntilLastOwnerAndRevokesOnlyMatchingPresets() throws Exception {
+        db.update("""
+                INSERT INTO tlc_pat (id,uid,scope,payload) VALUES
+                (10,1,'gama-data.read,gama-data.write',
+                 '{"game_code":"Arknights:Endfield","game_uid":"R","server_id":"1"}')
+                """);
         remove("1", 200);
         assertShared(1);
-        assertThat(tokens()).containsExactly(3L, 4L, 5L, 6L, 7L, 8L, 9L);
+        assertThat(tokens()).containsExactly(3L, 4L, 6L, 7L, 8L, 9L);
         assertThat(db.queryForList("SELECT note FROM ef_account_binding", String.class))
                 .containsExactlyInAnyOrder("other", "empty");
         remove("1", 80008);
@@ -116,7 +121,7 @@ class EfProfileDeletionDatabaseTest {
         remove("2", 80008);
         remove("", 200);
         assertShared(1);
-        assertThat(tokens()).hasSize(8).doesNotContain(3L);
+        assertThat(tokens()).hasSize(9).contains(3L);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM ef_player_data", Integer.class)).isEqualTo(2);
         for (String table : List.of("ef_character_pool_record", "ef_weapon_pool_record")) {
             assertThat(db.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class)).isEqualTo(3);

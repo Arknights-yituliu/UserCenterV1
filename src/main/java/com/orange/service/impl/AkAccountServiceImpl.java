@@ -3,11 +3,13 @@ package com.orange.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.context.PatContext;
 import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.RateLimitedException;
 import com.orange.common.util.LogUtil;
+import com.orange.common.util.PatGameTarget;
 import com.orange.common.util.RedisKeyUtil;
 import com.orange.common.util.SignUtil;
 import com.orange.entity.dto.akoperator.AkPlayerInfoRequest;
@@ -15,10 +17,10 @@ import com.orange.entity.dto.akoperator.ItemEntryRequest;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
 import com.orange.entity.dto.akoperator.SkinEntryRequest;
 import com.orange.entity.po.AkAccountBinding;
+import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkDefaultSource;
 import com.orange.entity.po.AkItemData;
 import com.orange.entity.po.AkOperatorState;
-import com.orange.entity.po.AkAccountBindingCustom;
 import com.orange.entity.po.AkSkinState;
 import com.orange.entity.vo.akoperator.AkAccountNoteVO;
 import com.orange.entity.vo.akoperator.AkAccountVO;
@@ -28,10 +30,10 @@ import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.entity.vo.akoperator.SkinListVO;
 import com.orange.entity.vo.akoperator.SkinVO;
+import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ak.AkDefaultSourceMapper;
 import com.orange.mapper.ak.AkItemDataMapper;
-import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkOperatorStateMapper;
 import com.orange.mapper.ak.AkSkinStateMapper;
 import com.orange.service.AkAccountService;
@@ -50,6 +52,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * 游戏账号与干员数据服务实现
@@ -159,7 +162,17 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @return 数据来源列表（含来源、默认标记、创建时间与最近变更时间），默认项在前，无数据时返回空列表
      */
     @Override
+    @Transactional
     public List<AkAccountVO> listBoundAccounts(Long uid) {
+        if (PatContext.readsLatest(PatGameTarget.AK)) {
+            AkAccountVO latest = latestPatAccount(uid);
+            if (latest == null) return List.of();
+            AkAccountSource type = AkAccountSource.SKLAND.matches(latest.getSource())
+                    ? AkAccountSource.SKLAND : AkAccountSource.CUSTOM;
+            latest.setDefaultFlag(matchesDefault(defaultSourceMapper.selectByUid(uid), type, latest.getAkUid()));
+            return List.of(latest);
+        }
+        PatContext.verifyBinding(PatGameTarget.AK, target -> lockPatBinding(uid, target));
         AkDefaultSource defaultSource = defaultSourceMapper.selectByUid(uid);
         List<AkAccountBinding> bindings = bindingMapper.selectByOwnerOrderByUpdateTime(uid);
         List<AkAccountVO> accounts = new ArrayList<>(bindings.size() + 1);
@@ -191,7 +204,25 @@ public class AkAccountServiceImpl implements AkAccountService {
      * @return 对应来源的全部已持有干员数据，无数据时 items 为空数组
      */
     @Override
+    @Transactional
     public OperatorListVO listOperators(Long uid, String akUid, String source) {
+        if (PatContext.readsLatest(PatGameTarget.AK)) {
+            AkAccountVO latest = latestPatAccount(uid);
+            if (latest == null) {
+                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "当前用户暂无可用的明日方舟数据来源");
+            }
+            PatGameTarget selected = new PatGameTarget(PatGameTarget.AK, latest.getAkUid(), latest.getSource());
+            selected.checkRequest(akUid, source);
+            return readOperators(uid, selected.gameUid(), selected.qualifier());
+        }
+        PatContext.verifyBinding(PatGameTarget.AK, target -> {
+            target.requireMatch(akUid, source);
+            return lockPatBinding(uid, target);
+        });
+        return readOperators(uid, akUid, source);
+    }
+
+    private OperatorListVO readOperators(Long uid, String akUid, String source) {
         if (akUid == null || akUid.isEmpty()) {
             return listDefaultOperators(uid, source);
         }
@@ -201,6 +232,35 @@ public class AkAccountServiceImpl implements AkAccountService {
         validateAkUid(akUid);
         requireBinding(akUid, uid);
         return new OperatorListVO(akUid, AkOperatorConverter.ownedOperators(operatorMapper.selectByAkUid(akUid)));
+    }
+
+    /** 账号列表会置顶用户默认档案，PAT 动态读取只比较更新时间和稳定的次序键。 */
+    private AkAccountVO latestPatAccount(Long uid) {
+        record Candidate(Long id, AkAccountVO account) {}
+        Stream<Candidate> imported = bindingMapper.selectByOwnerOrderByUpdateTime(uid).stream()
+                .map(row -> new Candidate(row.getId(), toAccountVO(row)));
+        Stream<Candidate> custom = customBindingMapper.listByOwner(uid).stream()
+                .map(row -> new Candidate(row.getId(), toCustomAccountVO(row)));
+        Comparator<AkAccountVO> order = Comparator
+                .comparing(AkAccountVO::getUpdateTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(AkAccountVO::getAkUid).thenComparing(AkAccountVO::getSource);
+        Candidate selected = Stream.concat(imported, custom)
+                .filter(c -> StringUtils.hasText(c.account().getAkUid()) && StringUtils.hasText(c.account().getSource()))
+                .min(Comparator.comparing(Candidate::account, order)).orElse(null);
+        if (selected == null) return null;
+        AkAccountVO account = selected.account();
+        PatGameTarget target = new PatGameTarget(PatGameTarget.AK, account.getAkUid(), account.getSource());
+        PatContext.verifySelectedBinding(selected.id(), lockPatBinding(uid, target));
+        return account;
+    }
+
+    private Long lockPatBinding(Long uid, PatGameTarget target) {
+        if (AkAccountSource.SKLAND.matches(target.qualifier())) {
+            return bindingMapper.lockBindingId(target.gameUid(), uid);
+        }
+        String stored = customBindingMapper.lockSource(uid, target.gameUid());
+        return target.qualifier().equals(AkAccountSource.customProfileSource(stored))
+                ? customBindingMapper.lockId(uid, target.gameUid()) : null;
     }
 
     /**

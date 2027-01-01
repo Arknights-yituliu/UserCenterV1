@@ -3,6 +3,9 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
+import com.orange.common.context.PatContext;
+import com.orange.entity.dto.pat.PatPayload;
+import com.orange.service.PatPrincipal;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.RedisKeyUtil;
@@ -102,6 +105,7 @@ class AkAccountBindingCustomDatabaseTest {
     @AfterEach
     void tearDown() {
         UserContext.clear();
+        PatContext.clear();
         context.close();
     }
 
@@ -511,6 +515,80 @@ class AkAccountBindingCustomDatabaseTest {
         }
     }
 
+    @Test
+    void unassignedPatChoosesLatestAcrossSourcesIgnoringPinnedDefault() {
+        var accounts = context.getBean(AkAccountService.class);
+        useProfile(null, null, () -> true);
+        assertThat(accounts.listBoundAccounts(OWNER)).isEmpty();
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, null, null))
+                .hasFieldOrPropertyWithValue("code", 10002);
+        PatContext.clear();
+        service.createProfile(OWNER, MAIN, "manual", null);
+        service.saveCustomOperators(OWNER, MAIN, List.of(operator(1)));
+        jdbc.update("UPDATE ak_account_binding_custom SET update_time='2026-02-01 00:00:00'");
+        jdbc.update("INSERT INTO ak_account_binding (ak_uid,owner_uid,update_time) VALUES "
+                + "('game',?,'2026-01-01 00:00:00'),('other',?,'2026-12-01 00:00:00')", OWNER, OWNER + 1);
+        defaults.upsert(OWNER, "skland", "game");
+        assertThat(accounts.listBoundAccounts(OWNER).get(0).getAkUid()).isEqualTo("game");
+        useProfile(null, null, () -> true);
+        assertThat(accounts.listBoundAccounts(OWNER)).hasSize(1);
+        assertThat(accounts.listBoundAccounts(OWNER).get(0).getSource()).isEqualTo("manual");
+        assertThat(accounts.listOperators(OWNER, null, null).getAkUid()).isEqualTo(MAIN);
+        assertThat(accounts.listOperators(OWNER, MAIN, "manual").getItems()).hasSize(1);
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, MAIN, "skland"))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, "game", "skland"))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        jdbc.update("UPDATE ak_account_binding SET update_time='2026-03-01 00:00:00' WHERE owner_uid=?", OWNER);
+        assertThat(accounts.listBoundAccounts(OWNER).get(0).getAkUid()).isEqualTo("game");
+        assertThat(accounts.listOperators(OWNER, null, null).getAkUid()).isEqualTo("game");
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, MAIN, "manual"))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        useProfile(null, null, () -> false);
+        assertThatThrownBy(() -> accounts.listBoundAccounts(OWNER)).hasFieldOrPropertyWithValue("code", 90020);
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, null, null)).hasFieldOrPropertyWithValue("code", 90020);
+    }
+
+    private void useProfile(String uid, String source, java.util.function.BooleanSupplier active) {
+        var payload = new PatPayload();
+        payload.setGameCode("Arknights");
+        payload.setGameUid(uid);
+        payload.setSource(source);
+        PatContext.set(new PatPrincipal(OWNER, "app", "gama-data.read,gama-data.write", payload, true, active));
+    }
+
+    @Test
+    void oldProfileCannotReadOrWriteAfterRecreatingTheSameManualUid() {
+        var accounts = context.getBean(AkAccountService.class);
+        service.createProfile(OWNER, MAIN, "manual", null);
+        var active = new java.util.concurrent.atomic.AtomicBoolean(true);
+        useProfile(MAIN, "manual", active::get);
+        service.saveCustomOperators(OWNER, MAIN, List.of(operator(1)));
+        assertThat(accounts.listOperators(OWNER, MAIN, "manual").getAkUid()).isEqualTo(MAIN);
+        service.deleteProfile(OWNER, MAIN, "manual");
+        active.set(false);
+        service.createProfile(OWNER, MAIN, "manual", null);
+        assertThatThrownBy(() -> accounts.listBoundAccounts(OWNER)).hasFieldOrPropertyWithValue("code", 90020);
+        assertThatThrownBy(() -> accounts.listOperators(OWNER, MAIN, "manual"))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        assertThatThrownBy(() -> service.saveCustomOperators(OWNER, MAIN, List.of(operator(2))))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_operator_state_custom", Integer.class)).isZero();
+    }
+
+    @Test
+    void staleSklandWriteCannotRebindOrWriteToReplacementAccount() {
+        var executor = context.getBean(AkOperatorSaveExecutor.class);
+        useProfile("game", "skland", () -> true);
+        assertThatThrownBy(() -> executor.save("game", OWNER, List.of(), null, null, null, null, null, null))
+                .hasFieldOrPropertyWithValue("code", 90020);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ak_account_binding", Integer.class)).isZero();
+        useProfile("game", "skland", () -> false);
+        jdbc.update("INSERT INTO ak_account_binding (id, ak_uid, owner_uid) VALUES (43, 'game', ?)", OWNER);
+        assertThatThrownBy(() -> executor.save("game", OWNER, List.of(), null, null, null, null, null, null))
+                .hasFieldOrPropertyWithValue("code", 90020);
+    }
+
     private OperatorItemRequest operator(int level) {
         var operator = new OperatorItemRequest();
         operator.setId("same-operator");
@@ -561,7 +639,7 @@ class AkAccountBindingCustomDatabaseTest {
                                                    StringRedisTemplate redis) {
             return new AkOperatorStateCustomServiceImpl(session.getMapper(AkOperatorStateCustomMapper.class), executor,
                     session.getMapper(AkAccountBindingCustomMapper.class), session.getMapper(AkDefaultSourceMapper.class),
-                    redis);
+                    redis, org.mockito.Mockito.mock(com.orange.service.PatService.class));
         }
 
         @Bean AkOperatorSaveExecutor sklandExecutor(SqlSessionTemplate session) {
@@ -572,7 +650,7 @@ class AkAccountBindingCustomDatabaseTest {
 
         @Bean AkAccountUnbindExecutor unbindExecutor(SqlSessionTemplate session) {
             return new AkAccountUnbindExecutor(session.getMapper(AkAccountBindingMapper.class),
-                    session.getMapper(AkDefaultSourceMapper.class));
+                    session.getMapper(AkDefaultSourceMapper.class), org.mockito.Mockito.mock(com.orange.service.PatService.class));
         }
 
         @Bean AkAccountService accounts(SqlSessionTemplate session, AkOperatorStateCustomService customService,

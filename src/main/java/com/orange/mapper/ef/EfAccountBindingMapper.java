@@ -113,6 +113,16 @@ public interface EfAccountBindingMapper extends BaseMapper<EfAccountBinding> {
             + "ORDER BY update_time DESC, role_id ASC, server_id ASC")
     List<EfAccountBinding> selectByOwnerOrderByUpdateTime(@Param("ownerUid") Long ownerUid);
 
+    /** PAT 取最近保存过玩家数据的有效角色，不受寻访导入时间影响。 */
+    @Select("""
+            SELECT b.* FROM ef_account_binding b
+            INNER JOIN ef_player_data d ON d.role_id = b.role_id AND d.server_id = b.server_id
+            WHERE b.owner_uid = #{ownerUid} AND b.owner_uid > 0 AND b.player_data_imported = 1
+              AND TRIM(b.server_id) <> '' AND TRIM(b.role_id) <> ''
+            ORDER BY d.update_time DESC, b.role_id ASC, b.server_id ASC LIMIT 1
+            """)
+    EfAccountBinding selectLatestPatBinding(@Param("ownerUid") Long ownerUid);
+
     /** 只锁定本人已有的绑定，重复保存相同备注也能区分未绑定与未发生变化。 */
     @Select("SELECT id FROM ef_account_binding WHERE role_id = #{roleId} AND server_id = #{serverId} "
             + "AND owner_uid = #{ownerUid} AND owner_uid > 0 FOR UPDATE")

@@ -2,26 +2,19 @@ package com.orange.controller.pat;
 
 import com.orange.common.context.PatContext;
 import com.orange.common.context.UserContext;
-import com.orange.common.enums.AkAccountSource;
 import com.orange.common.enums.OAuthScope;
-import com.orange.common.enums.ResultCode;
-import com.orange.common.exception.BusinessException;
 import com.orange.common.util.PatGameTarget;
-import com.orange.common.util.PatPayloadUtil;
 import com.orange.common.util.Result;
 import com.orange.controller.GameDataResponse;
 import com.orange.entity.dto.akoperator.OperatorSaveRequest;
-import com.orange.entity.dto.pat.PatPayload;
 import com.orange.entity.vo.akoperator.AkAccountVO;
 import com.orange.entity.vo.akoperator.OperatorListVO;
 import com.orange.entity.vo.akoperator.OperatorSaveResultVO;
 import com.orange.service.AkAccountService;
-import com.orange.service.AkOperatorStateCustomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -48,32 +41,25 @@ import java.util.List;
 public class PatAkAccountController {
 
     private final AkAccountService akAccountService;
-    private final AkOperatorStateCustomService customOperatorService;
 
-    public PatAkAccountController(AkAccountService akAccountService,
-                                  AkOperatorStateCustomService customOperatorService) {
+    public PatAkAccountController(AkAccountService akAccountService) {
         this.akAccountService = akAccountService;
-        this.customOperatorService = customOperatorService;
     }
 
     @Operation(summary = "查询已绑定的游戏账号列表（PAT）")
     @GetMapping
     public Result<List<AkAccountVO>> listAccounts() {
         UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
-        return Result.success(akAccountService.listBoundAccounts(UserContext.requireUid()));
+        PatGameTarget target = PatGameTarget.forRead(PatContext.require().getPayload(), PatGameTarget.AK);
+        List<AkAccountVO> accounts = akAccountService.listBoundAccounts(UserContext.requireUid());
+        if (target == null) return Result.success(accounts);
+        return Result.success(accounts.stream().filter(account -> target.matches(account.getAkUid(), account.getSource())).toList());
     }
 
     /**
      * 读取目标账号或个人存档的全部已持有干员。PAT 须具备 {@code gama-data.read} 或 all。
      *
-     * <ul>
-     *   <li>同时传入非空的 {@code akUid} 和 {@code source} 时，按账号列表返回的 UID 和来源查询。</li>
-     *   <li>省略两个参数且 PAT 配置了适用的 payload 时，从中读取 {@code game_uid}，去除首尾空白后必须有值。
-     *       {@code source} 精确等于 {@code skland} 时将它作为森空岛游戏账号 UID，其他值或省略时作为个人存档 UID。
-     *       服务按对应来源校验该条目与当前用户的绑定关系。</li>
-     *   <li>省略两个参数且 PAT 没有适用的 payload 时，由服务选取当前用户可用的默认来源。默认来源未设置或已失效时，
-     *       取最近变更的条目。没有可用来源时返回业务错误。</li>
-     * </ul>
+     * 省略参数时读取指定档案或当前游戏最新档案。显式参数必须与本次目标匹配。
      *
      * @param akUid 账号 UID 或完整存档 UID，可与 source 一起省略
      * @param source 数据来源，可与 akUid 一起省略
@@ -86,28 +72,14 @@ public class PatAkAccountController {
             @RequestParam(value = "akUid", required = false) String akUid,
             @RequestParam(value = "source", required = false) String source) {
         UserContext.requireScope(OAuthScope.GAMA_DATA_READ);
-
-        Long uid = UserContext.requireUid();
-        PatPayload payload = PatContext.require().getPayload();
-        OperatorListVO data;
-        if (akUid != null || source != null) {
-            if (!StringUtils.hasText(akUid) || !StringUtils.hasText(source)) {
-                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请同时提供非空的 akUid 和 source");
-            }
-            data = akAccountService.listOperators(uid, akUid, source);
-        } else if (PatGameTarget.usesPayload(payload, PatGameTarget.AK)) {
-            String targetAkUid = PatPayloadUtil.requireGameUid(payload);
-            String payloadSource = payload.getSource();
-            if (AkAccountSource.SKLAND.matches(payloadSource)) {
-                data = akAccountService.listOperators(uid, targetAkUid, payloadSource);
-            } else {
-                data = new OperatorListVO(
-                        targetAkUid, customOperatorService.listCustomOperators(uid, targetAkUid, null));
-            }
-        } else {
-            data = akAccountService.listOperators(uid, null, null);
+        PatGameTarget target = PatGameTarget.forRead(PatContext.require().getPayload(), PatGameTarget.AK);
+        if (target != null) {
+            target.checkRequest(akUid, source);
+            akUid = target.gameUid();
+            source = target.qualifier();
         }
-        return GameDataResponse.ok(data);
+        return GameDataResponse.ok(akAccountService.listOperators(
+                UserContext.requireUid(), akUid, source));
     }
 
     /**
@@ -123,6 +95,10 @@ public class PatAkAccountController {
     @PostMapping("/operators/save")
     public Result<OperatorSaveResultVO> saveOperators(@Valid @RequestBody OperatorSaveRequest request) {
         UserContext.requireScope(OAuthScope.GAMA_DATA_WRITE);
+        PatGameTarget target = PatGameTarget.require(PatContext.require().getPayload(), PatGameTarget.AK);
+        String actualUid = request.isSklandUpload() ? request.getPlayerInfo().getAkUid()
+                : request.getSubaccountInfo().getSubaccountUid();
+        target.requireMatch(actualUid, request.getSource());
         return Result.success(akAccountService.saveOperators(UserContext.requireUid(), request));
     }
 }

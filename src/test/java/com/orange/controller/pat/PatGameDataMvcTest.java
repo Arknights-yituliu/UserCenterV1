@@ -4,6 +4,12 @@ import com.orange.common.context.OAuthTokenResolver;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.common.util.PatUtil;
+import com.orange.entity.dto.pat.PatPayload;
+import com.orange.entity.vo.akoperator.AkAccountVO;
+import com.orange.entity.vo.efplayer.EfAccountVO;
+import java.util.List;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import com.orange.interceptor.OAuthAuthInterceptor;
 import com.orange.interceptor.PatAuthInterceptor;
 import com.orange.interceptor.UserAuthInterceptor;
@@ -79,6 +85,9 @@ class PatGameDataMvcTest {
                 context.getBean(AkOperatorStateCustomService.class), context.getBean(EfPlayerDataService.class));
 
         authorize(scope);
+        mvc.perform(request).andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data").isEmpty());
+        if (route.contains("明日方舟")) profile("Arknights", "7001_1", "manual", scope);
+        else profile("Arknights:Endfield", "Role", "1", scope);
         mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
         verifyNoInteractions(context.getBean(OAuthTokenResolver.class));
     }
@@ -101,8 +110,107 @@ class PatGameDataMvcTest {
                 "POST " + AK + "/profiles", "DELETE " + AK + "/profiles");
     }
 
+    private void profile(String game, String uid, String qualifier, String scope) {
+        var payload = new PatPayload();
+        payload.setGameCode(game);
+        payload.setGameUid(uid);
+        if ("Arknights".equals(game)) payload.setSource(qualifier);
+        else payload.setServerId(qualifier);
+        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "pat-app", scope, payload, true, () -> true));
+    }
+
+    private void check(MockHttpServletRequestBuilder request, int code) throws Exception {
+        mvc.perform(request.header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(code));
+    }
+
+    @Test
+    void restrictedListsAndReadsMatchExactGameUidAndSource() throws Exception {
+        var service = context.getBean(AkAccountService.class);
+        var selected = new AkAccountVO();
+        selected.setAkUid("7001_1");
+        selected.setSource("manual");
+        var other = new AkAccountVO();
+        other.setAkUid("7001_1");
+        other.setSource("skland");
+        when(service.listBoundAccounts(UID)).thenReturn(List.of(other, selected));
+        profile("Arknights", "7001_1", "manual", "gama-data.read");
+        mvc.perform(get(AK).header("TCL-Token", PAT)).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].source").value("manual"));
+        check(get(AK + "/operators"), 200);
+        verify(service).listOperators(UID, "7001_1", "manual");
+        check(get(AK + "/operators").param("akUid", "7001_1").param("source", "skland"), 90020);
+        check(get(AK + "/operators").param("akUid", "7001_2").param("source", "manual"), 90020);
+        check(get(AK + "/operators").param("source", "manual"), 90020);
+        check(get("/pat/ef-accounts"), 90020);
+        check(get("/pat/ef-accounts/player-data"), 90020);
+        verifyNoInteractions(context.getBean(EfPlayerDataService.class));
+    }
+
+    @Test
+    void endfieldListFiltersByServerAndRejectsOtherGame() throws Exception {
+        var service = context.getBean(EfPlayerDataService.class);
+        var selected = new EfAccountVO();
+        selected.setRoleId("Role");
+        selected.setServerId("1");
+        var other = new EfAccountVO();
+        other.setRoleId("Role");
+        other.setServerId("2");
+        when(service.listBoundAccounts(UID)).thenReturn(List.of(other, selected));
+        profile("Arknights:Endfield", "Role", "1", "gama-data.read");
+        mvc.perform(get("/pat/ef-accounts").header("TCL-Token", PAT))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].serverId").value("1"));
+        check(get(AK), 90020);
+        check(get(AK + "/operators"), 90020);
+        verifyNoInteractions(context.getBean(AkAccountService.class));
+    }
+
+    @Test
+    void uploadsUseActualDestinationAndStillRequireWriteScope() throws Exception {
+        String path = AK + "/operators/save";
+        String manual = """
+                {"source":"manual","subaccountInfo":{"subaccountUid":"7001_1"},"operators":[{"id":"amiya"}]}
+                """;
+        String skland = """
+                {"source":"skland","playerInfo":{"akUid":"7001_1"},"operators":[{"id":"amiya"}]}
+                """;
+        profile("Arknights", "7001_1", "manual", "gama-data.read");
+        check(post(path).contentType("application/json").content(manual), 80008);
+        profile("Arknights", "7001_1", "manual", "gama-data.write");
+        check(get(AK), 80008);
+        check(post(path).contentType("application/json").content(skland), 90020);
+        check(post(path).contentType("application/json").content(manual.replace("7001_1", "7001_2")), 90020);
+        check(post("/pat/ef-accounts/player-data/save").contentType("application/json")
+                .content("""
+                         {"roleId":"7001_1","serverId":"1","playerData":{}}
+                         """), 90020);
+        verifyNoInteractions(context.getBean(AkAccountService.class), context.getBean(EfPlayerDataService.class));
+        check(post(path).contentType("application/json").content(manual), 200);
+        profile("Arknights", "7001_1", "skland", "gama-data.read,gama-data.write");
+        check(post(path).contentType("application/json").content(skland.replace("7001_1", "7001_2")), 90020);
+        check(post(path).contentType("application/json").content(skland), 200);
+    }
+
+    @Test
+    void gameOnlyPayloadCannotReadOtherGameOrWriteEitherGame() throws Exception {
+        var payload = new PatPayload();
+        payload.setGameCode("Arknights");
+        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "app",
+                "gama-data.read,gama-data.write", payload, true, () -> true));
+        check(get("/pat/ef-accounts"), 90020);
+        check(get("/pat/ef-accounts/player-data"), 90020);
+        check(post(AK + "/operators/save").contentType("application/json").content("""
+                {"source":"skland","playerInfo":{"akUid":"42"},"operators":[{"id":"amiya"}]}
+                """), 90020);
+        check(post("/pat/ef-accounts/player-data/save").contentType("application/json").content("""
+                {"roleId":"42","serverId":"1","playerData":{}}
+                """), 90020);
+        verifyNoInteractions(context.getBean(AkAccountService.class), context.getBean(EfPlayerDataService.class));
+        check(get(AK), 200);
+    }
+
     private void authorize(String scope) {
-        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "pat-app", scope, null, true));
+        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "pat-app", scope, null, true, () -> true));
     }
 
     @Configuration

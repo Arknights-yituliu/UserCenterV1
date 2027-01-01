@@ -19,7 +19,7 @@ import java.util.List;
  * <p>语义基线：撤销 = 删行；{@code scope} 是签发时快照、只能收敛；{@code payload} 是
  * 自定义实体 {@code PatPayload}（DB 存 JSON 文本，读取时转对象、忽略未定义字段），默认不解读，
  * 消费端用 {@code game_uid} 定位账号，终末地另用 {@code server_id} 定位服务器；
- * {@code last_used_at} 消费端暂不回写；
+ * {@code last_used_at} 记录消费端身份验证通过时间，每枚令牌每 5 分钟最多更新一次；
  * <strong>全链路明文</strong>——不做摘要，库、Redis 预留键与列表接口都用令牌明文本身，
  * 这是明确的业务取舍，配套要求是日志/异常不落明文与存储侧最小权限。</p>
  *
@@ -81,8 +81,11 @@ public interface PatService {
      */
     void revoke(Long uid, Long id);
 
-    /** 删除档案时撤销本人所有应用中精确匹配该服角色的终末地单权限 PAT。 */
+    /** 删除档案时撤销本人所有应用中精确匹配该服角色的终末地游戏 PAT。 */
     void revokeEfProfile(Long uid, String roleId, String serverId);
+
+    /** 解绑或删除时，仅撤销此来源下的单档案 PAT。 */
+    void revokeAkProfile(Long uid, String akUid, String source);
 
     /**
      * 作废本人名下全部 PAT（用户自助）

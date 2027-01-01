@@ -3,6 +3,9 @@ package com.orange.common.context;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.service.PatPrincipal;
+import com.orange.common.util.PatGameTarget;
+
+import java.util.function.Function;
 
 /**
  * 当前 PAT 上下文（ThreadLocal）
@@ -43,6 +46,30 @@ public final class PatContext {
             throw new BusinessException(ResultCode.NOT_LOGIN, "缺少 PAT 上下文");
         }
         return principal;
+    }
+
+    /** 仅供读取路径使用，普通用户和 OAuth 继续使用原有选档规则。 */
+    public static boolean readsLatest(String game) {
+        PatPrincipal principal = HOLDER.get();
+        return principal != null && PatGameTarget.forRead(principal.getPayload(), game) == null;
+    }
+
+    /** 选档后在同一个事务中锁定本人绑定，防止等待期间解绑、重建或撤销。 */
+    public static void verifySelectedBinding(Long selected, Long locked) {
+        if (selected == null || selected <= 0 || !selected.equals(locked) || !require().lockActiveToken()) {
+            throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
+        }
+    }
+
+    /** PAT 请求先锁定本人当前绑定，再确认令牌没有在等待期间被撤销。 */
+    public static void verifyBinding(String game, Function<PatGameTarget, Long> lockBinding) {
+        PatPrincipal principal = HOLDER.get();
+        if (principal == null) return;
+        var target = PatGameTarget.require(principal.getPayload(), game);
+        Long binding = lockBinding.apply(target);
+        if (binding == null || binding <= 0 || !principal.lockActiveToken()) {
+            throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
+        }
     }
 
     /**

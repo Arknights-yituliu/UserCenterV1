@@ -157,63 +157,48 @@ class PatEfPlayerDataMvcTest {
     void missingGameUidNeverFallsBackToAnotherRole(String gameUid) throws Exception {
         authorize("gama-data.read", payload(gameUid, "1"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
-                .andExpect(jsonPath("$.code").value(10002));
+                .andExpect(jsonPath("$.code").value(90020));
         verifyNoInteractions(bindingMapper, playerDataMapper);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void explicitTargetOverridesPayloadForBothTokenGenerations(boolean prefixed) throws Exception {
+    void explicitTargetCannotOverridePayloadForEitherTokenGeneration(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "gama-data.read", payload("role-1", "1"), prefixed));
-        boundData("other-role", "2");
+                "gama-data.read", payload("role-1", "1"), prefixed, () -> true));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + token)
                         .param("roleId", "other-role").param("serverId", "2").param("uid", "9999"))
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.roleId").value("other-role"))
-                .andExpect(jsonPath("$.data.serverId").value("2"));
-        verify(bindingMapper).countBinding("other-role", "2", UID);
-        verify(playerDataMapper, never()).selectLatestByOwner(any());
+                .andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(bindingMapper, playerDataMapper);
     }
 
     @Test
     void incompleteTargetDoesNotFallBackToPayload() throws Exception {
         authorize("gama-data.read", payload("role-1", "1"));
         for (var request : List.of(get(PATH).param("roleId", "other-role"), get(PATH).param("serverId", "1"),
-                get(PATH).param("roleId", " ").param("serverId", "1"))) {
-            mockMvc.perform(request.header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(10002));
+                get(PATH).param("roleId", " ").param("serverId", "1"),
+                get(PATH).param("roleId", "role-1").param("serverId", ""))) {
+            mockMvc.perform(request.header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(90020));
         }
         verifyNoInteractions(bindingMapper, playerDataMapper);
-    }
-
-    @Test
-    void explicitEmptyServerCannotUseOtherBindingOrFallBack() throws Exception {
-        authorize("gama-data.read", payload("role-1", "1"));
-        mockMvc.perform(get(PATH).header("TCL-Token", PAT).param("roleId", "role-1").param("serverId", ""))
-                .andExpect(jsonPath("$.code").value(80008));
-        verify(bindingMapper).countBinding("role-1", "", UID);
-        verifyNoInteractions(playerDataMapper);
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   "})
-    void missingServerUsesExactEmptyServerBinding(String serverId) throws Exception {
+    void missingServerNeverGrantsAccess(String serverId) throws Exception {
         authorize("gama-data.read", payload("role-1", serverId));
-        boundData("role-1", "");
-        mockMvc.perform(get(PATH).header("TCL-Token", PAT))
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.serverId").value(""));
-        verify(bindingMapper).countBinding("role-1", "", UID);
+        mockMvc.perform(get(PATH).header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(bindingMapper, playerDataMapper);
     }
 
     @Test
     void unboundRoleOrServerCannotReadData() throws Exception {
         authorize("gama-data.read", payload("role-1", "2"));
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
-                .andExpect(jsonPath("$.code").value(80008));
-        verify(bindingMapper).countBinding("role-1", "2", UID);
+                .andExpect(jsonPath("$.code").value(90020));
+        verify(bindingMapper).lockBindingId("role-1", "2", UID);
         verifyNoInteractions(playerDataMapper);
     }
 
@@ -231,6 +216,7 @@ class PatEfPlayerDataMvcTest {
     @Test
     void boundRoleWithoutDataReturnsSuccessfulNull() throws Exception {
         authorize("gama-data.read", payload("role-1", "1"));
+        when(bindingMapper.lockBindingId("role-1", "1", UID)).thenReturn(1L);
         when(bindingMapper.countBinding("role-1", "1", UID)).thenReturn(1);
         mockMvc.perform(get(PATH).header("Authorization", "Bearer " + PAT))
                 .andExpect(jsonPath("$.code").value(200))
@@ -240,39 +226,39 @@ class PatEfPlayerDataMvcTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void noPayloadOrQueryReadsLatestOwnedData(boolean prefixed) throws Exception {
+    void noPayloadReadsOnlyLatestOwnedData(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "gama-data.read", null, prefixed));
-        when(playerDataMapper.selectLatestByOwner(UID)).thenReturn(data("latest-role", "2"));
-
+                "gama-data.read", null, prefixed, () -> true));
+        var latest = new com.orange.entity.po.EfAccountBinding();
+        latest.setId(123L);
+        latest.setRoleId("role-1");
+        latest.setServerId("2");
+        when(bindingMapper.selectLatestPatBinding(UID)).thenReturn(latest);
+        boundData("role-1", "2");
         mockMvc.perform(get(PATH).header("UC-Token", token).param("uid", "9999"))
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.roleId").value("latest-role"))
-                .andExpect(jsonPath("$.data.serverId").value("2"))
-                .andExpect(header().string("Cache-Control", "private, no-cache"));
-        verify(playerDataMapper).selectLatestByOwner(UID);
-        verifyNoInteractions(bindingMapper);
+                .andExpect(jsonPath("$.data.serverId").value("2"));
+        mockMvc.perform(get(PATH).header("UC-Token", token).param("roleId", "role-1").param("serverId", "2"))
+                .andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(get(PATH).header("UC-Token", token).param("roleId", "role-1").param("serverId", "1"))
+                .andExpect(jsonPath("$.code").value(90020));
+        mockMvc.perform(get(PATH).header("UC-Token", token).param("roleId", "role-1"))
+                .andExpect(jsonPath("$.code").value(90020));
+        verify(playerDataMapper, never()).selectLatestByOwner(any());
+        verify(playerDataMapper, never()).selectByRoleAndServer("role-1", "1");
+        when(bindingMapper.lockBindingId("role-1", "2", UID)).thenReturn(124L);
+        mockMvc.perform(get(PATH).header("UC-Token", token)).andExpect(jsonPath("$.code").value(90020));
     }
 
     @Test
-    void ignoresArknightsDefaultWhenReadingEndfield() throws Exception {
+    void rejectsArknightsTargetWhenReadingEndfield() throws Exception {
         PatPayload other = payload("wrong-role", "1");
         other.setGameCode("Arknights");
+        other.setSource("skland");
         authorize("gama-data.read", other);
-        when(playerDataMapper.selectLatestByOwner(UID)).thenReturn(data("latest-role", "2"));
-        mockMvc.perform(get(PATH).header("UC-Token", PAT))
-                .andExpect(jsonPath("$.data.roleId").value("latest-role"));
-        verifyNoInteractions(bindingMapper);
-    }
-
-    @Test
-    void legacyPatWithoutAvailableDataReturns10002() throws Exception {
-        when(patService.resolve(LEGACY_PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "gama-data.read", null, false));
-        mockMvc.perform(get(PATH).header("Authorization", "Bearer " + LEGACY_PAT))
-                .andExpect(jsonPath("$.code").value(10002));
-        verify(playerDataMapper).selectLatestByOwner(UID);
+        mockMvc.perform(get(PATH).header("UC-Token", PAT)).andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(bindingMapper, playerDataMapper);
     }
 
     @ParameterizedTest
@@ -297,8 +283,9 @@ class PatEfPlayerDataMvcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"gama-data.write", "all"})
-    void uploadAcceptsWriteScopesAndDoesNotRequirePayloadOrExistingBinding(String scope) throws Exception {
-        authorize(scope, null);
+    void uploadAcceptsWriteScopesForAuthorizedBinding(String scope) throws Exception {
+        authorize(scope, payload("other-role", "2"));
+        when(bindingMapper.lockBindingId("other-role", "2", UID)).thenReturn(1L);
         allowUpload();
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY))
@@ -327,19 +314,14 @@ class PatEfPlayerDataMvcTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void uploadUsesBodyRoleAndServerAndPatUserForBothTokenGenerations(boolean prefixed) throws Exception {
+    void uploadRejectsCrossTargetForBothTokenGenerations(boolean prefixed) throws Exception {
         String token = prefixed ? PAT : LEGACY_PAT;
         when(patService.resolve(token)).thenReturn(new PatPrincipal(UID, "this_land_cloud",
-                "gama-data.write", payload("pat-read-role", "1"), prefixed));
-        allowUpload();
+                "gama-data.write", payload("pat-read-role", "1"), prefixed, () -> true));
         mockMvc.perform(post(PATH + "/save").header("TCL-Token", token)
-                        .param("roleId", "query-role").param("serverId", "3").param("uid", "9999")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(SAVE_BODY.replace("\"roleId\":", "\"uid\":9999,\"roleId\":")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200));
-        verify(bindingMapper).upsertBinding("other-role", "2", UID, "official", "官服", "山桜");
-        verify(bindingMapper, never()).countBinding(anyString(), anyString(), any());
+                        .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY))
+                .andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(bindingMapper, playerDataMapper, stringRedisTemplate);
     }
 
     @Test
@@ -372,7 +354,8 @@ class PatEfPlayerDataMvcTest {
             "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":[]}",
             "{\"roleId\":\"role-1\",\"serverId\":\"1\",\"playerData\":\"text\"}"})
     void uploadRejectsInvalidIdentityOrNonObjectDataBeforeRateLimiting(String body) throws Exception {
-        authorize("gama-data.write", null);
+        var json = new ObjectMapper().readTree(body);
+        authorize("gama-data.write", payload(json.get("roleId").asText(), json.get("serverId").asText()));
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
@@ -382,14 +365,15 @@ class PatEfPlayerDataMvcTest {
 
     @Test
     void uploadPreservesRoleRateLimitAndDoesNotWriteWhenQuotaIsUsed() throws Exception {
-        authorize("gama-data.write", null);
+        authorize("gama-data.write", payload("other-role", "2"));
+        when(bindingMapper.lockBindingId("other-role", "2", UID)).thenReturn(1L);
         ValueOperations<String, String> operations = allowUpload();
         when(operations.setIfAbsent(anyString(), eq("1"), eq(Duration.ofSeconds(2)))).thenReturn(false);
         mockMvc.perform(post(PATH + "/save").header("Authorization", "Bearer " + PAT)
                         .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(30006));
-        verifyNoInteractions(bindingMapper, playerDataMapper);
+        verifyNoInteractions(playerDataMapper);
     }
 
     @SuppressWarnings("unchecked")
@@ -400,18 +384,45 @@ class PatEfPlayerDataMvcTest {
         return operations;
     }
 
+    @Test
+    void singleProfileChecksServerRoleAndCurrentBindingBeforeReadingOrSaving() throws Exception {
+        var target = payload("other-role", "2");
+        target.setGameCode("Arknights:Endfield");
+        authorize("gama-data.read,gama-data.write", target);
+        mockMvc.perform(get(PATH).header("TCL-Token", PAT).param("roleId", "other-role").param("serverId", "1"))
+                .andExpect(jsonPath("$.code").value(90020));
+        for (var body : new String[]{SAVE_BODY.replace("other-role", "another"), SAVE_BODY.replace("2", "1")}) {
+            mockMvc.perform(post(PATH + "/save").header("TCL-Token", PAT)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(jsonPath("$.code").value(90020));
+        }
+        verifyNoInteractions(bindingMapper, playerDataMapper, stringRedisTemplate);
+        when(bindingMapper.lockBindingId("other-role", "2", UID)).thenReturn(null, null, 123L);
+        mockMvc.perform(get(PATH).header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(90020));
+        mockMvc.perform(post(PATH + "/save").header("TCL-Token", PAT)
+                .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY)).andExpect(jsonPath("$.code").value(90020));
+        verifyNoInteractions(playerDataMapper, stringRedisTemplate);
+        boundData("other-role", "2");
+        allowUpload();
+        mockMvc.perform(get(PATH).header("TCL-Token", PAT)).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.roleId").value("other-role"));
+        mockMvc.perform(post(PATH + "/save").header("TCL-Token", PAT)
+                .contentType(MediaType.APPLICATION_JSON).content(SAVE_BODY)).andExpect(jsonPath("$.code").value(200));
+    }
+
     private void authorize(String scope, PatPayload payload) {
-        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud", scope, payload, true));
+        when(patService.resolve(PAT)).thenReturn(new PatPrincipal(UID, "this_land_cloud", scope, payload, true, () -> true));
     }
 
     private PatPayload payload(String roleId, String serverId) {
         PatPayload payload = new PatPayload();
+        payload.setGameCode("Arknights:Endfield");
         payload.setGameUid(roleId);
         payload.setServerId(serverId);
         return payload;
     }
 
     private void boundData(String roleId, String serverId) {
+        when(bindingMapper.lockBindingId(roleId, serverId, UID)).thenReturn(123L);
         when(bindingMapper.countBinding(roleId, serverId, UID)).thenReturn(1);
         when(playerDataMapper.selectByRoleAndServer(roleId, serverId)).thenReturn(data(roleId, serverId));
     }

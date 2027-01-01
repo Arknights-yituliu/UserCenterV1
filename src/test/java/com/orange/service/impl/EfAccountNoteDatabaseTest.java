@@ -3,6 +3,8 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
+import com.orange.common.context.PatContext;
+import com.orange.service.PatPrincipal;
 import com.orange.common.exception.AkAccountExceptionHandler;
 import com.orange.common.exception.GlobalExceptionHandler;
 import com.orange.controller.oauth.OAuthEfPlayerDataController;
@@ -63,6 +65,7 @@ class EfAccountNoteDatabaseTest {
         db = new JdbcTemplate(source);
         db.execute("SET MODE MySQL");
         db.execute("DROP TABLE IF EXISTS ef_account_binding");
+        db.execute("DROP TABLE IF EXISTS ef_player_data");
         String schema = Files.readString(Path.of("src/main/resources/db/schema-ef.sql"));
         int start = schema.indexOf("CREATE TABLE IF NOT EXISTS `ef_account_binding`");
         int end = schema.indexOf(") ENGINE", start);
@@ -84,6 +87,7 @@ class EfAccountNoteDatabaseTest {
 
     @AfterEach
     void clear() {
+        PatContext.clear();
         UserContext.clear();
     }
 
@@ -111,10 +115,16 @@ class EfAccountNoteDatabaseTest {
                 .andExpect(jsonPath("$.data[1].note").value("主号"));
         assertThat(bindings.selectByOwnerOrderByUpdateTime(1L).get(1).getUpdateTime()).isEqualTo(before.getUpdateTime());
         assertThat(bindings.selectByOwnerOrderByUpdateTime(2L).get(1).getNote()).isEqualTo("他人备注");
-        for (String path : List.of("/oauth2/ef-accounts", "/pat/ef-accounts")) {
-            mvc.perform(get(path)).andExpect(jsonPath("$.data.length()").value(2))
-                    .andExpect(jsonPath("$.data[1].note").doesNotHaveJsonPath());
-        }
+        mvc.perform(get("/oauth2/ef-accounts")).andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[1].note").doesNotHaveJsonPath());
+        var payload = new com.orange.entity.dto.pat.PatPayload();
+        payload.setGameCode("Arknights:Endfield");
+        payload.setGameUid("Role");
+        payload.setServerId("1");
+        PatContext.set(new PatPrincipal(1L, null, "gama-data.read", payload, true, () -> true));
+        mvc.perform(get("/pat/ef-accounts")).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].note").doesNotHaveJsonPath());
+        PatContext.clear();
         update("""
                 {"roleId":"Role","serverId":"1","note":""}
                 """).andExpect(jsonPath("$.data.note").value(nullValue()));
@@ -202,6 +212,39 @@ class EfAccountNoteDatabaseTest {
         mvc.perform(get(LIST))
                 .andExpect(jsonPath("$.data[?(@.serverId=='1')].playerDataImported", contains(true)))
                 .andExpect(jsonPath("$.data[?(@.serverId=='')].playerDataImported", contains(false)));
+    }
+
+    @Test
+    void unassignedPatReadAndListUseSnapshotOrderAndNeverSwitchGames() throws Exception {
+        db.execute("CREATE TABLE ef_player_data (role_id VARCHAR(32), server_id VARCHAR(16), "
+                + "player_data VARCHAR(255), update_time TIMESTAMP)");
+        db.update("UPDATE ef_account_binding SET player_data_imported=1");
+        db.update("INSERT INTO ef_player_data VALUES ('Role','','{}','2026-08-01 00:00:00'),"
+                + "('Role','2','{}','2026-08-01 00:00:00'),('Pool','1','{}','2026-09-01 00:00:00')");
+        bindings.upsertPoolRecordBinding("Pool", "1", 1L, null, null, null);
+        String path = "/pat/ef-accounts";
+        PatContext.set(new PatPrincipal(1L, "app", "gama-data.read", null, false, () -> true));
+        mvc.perform(get(path)).andExpect(jsonPath("$.data").isEmpty());
+        mvc.perform(get(path + "/player-data")).andExpect(jsonPath("$.code").value(10002));
+        bindings.upsertBinding("Role", "3", 1L, null, null, null);
+        db.update("INSERT INTO ef_player_data VALUES ('Role','1','{}','2026-02-01 00:00:00'),"
+                + "('Role','3','{}','2026-01-01 00:00:00')");
+        mvc.perform(get(path)).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].serverId").value("1"));
+        mvc.perform(get(path + "/player-data")).andExpect(jsonPath("$.data.serverId").value("1"));
+        db.update("UPDATE ef_player_data SET update_time='2026-05-01 00:00:00' WHERE server_id='3'");
+        mvc.perform(get(path)).andExpect(jsonPath("$.data[0].serverId").value("3"));
+        mvc.perform(get(path + "/player-data")).andExpect(jsonPath("$.data.serverId").value("3"));
+        mvc.perform(get(path + "/player-data").param("roleId", "Role").param("serverId", "1"))
+                .andExpect(jsonPath("$.code").value(90020));
+        var fixed = new com.orange.entity.dto.pat.PatPayload();
+        fixed.setGameCode("Arknights:Endfield");
+        fixed.setGameUid("Role");
+        fixed.setServerId("1");
+        PatContext.set(new PatPrincipal(1L, "app", "gama-data.read", fixed, true, () -> true));
+        mvc.perform(get(path + "/player-data")).andExpect(jsonPath("$.data.serverId").value("1"));
+        db.update("DELETE FROM ef_account_binding WHERE owner_uid=1 AND role_id='Role' AND server_id='1'");
+        mvc.perform(get(path + "/player-data")).andExpect(jsonPath("$.code").value(90020));
     }
 
     @Test
@@ -306,7 +349,8 @@ class EfAccountNoteDatabaseTest {
                                           SqlSessionTemplate session) {
             return new EfPlayerDataServiceImpl(bindings, players,
                     new ObjectMapper(), mock(StringRedisTemplate.class), session.getMapper(EfProfileDeletionMapper.class),
-                    new PatServiceImpl(session.getMapper(TlcPatMapper.class), null, new ObjectMapper()));
+                    new PatServiceImpl(session.getMapper(TlcPatMapper.class), null, new ObjectMapper(),
+                org.mockito.Mockito.mock(com.orange.service.impl.PatProfileVerifier.class)));
         }
     }
 }

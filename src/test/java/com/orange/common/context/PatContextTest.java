@@ -21,7 +21,7 @@ class PatContextTest {
     @Test
     void requireReturnsStoredPrincipal() {
         PatPrincipal principal = new PatPrincipal(7001L, "this_land_cloud", "gama-data.read",
-                new PatPayload(), true);
+                new PatPayload(), true, () -> true);
         PatContext.set(principal);
 
         assertSame(principal, PatContext.require());
@@ -37,7 +37,7 @@ class PatContextTest {
     @Test
     void clearRemovesPrincipal() {
         PatContext.set(new PatPrincipal(7001L, "this_land_cloud", "gama-data.read",
-                new PatPayload(), true));
+                new PatPayload(), true, () -> true));
 
         PatContext.clear();
 

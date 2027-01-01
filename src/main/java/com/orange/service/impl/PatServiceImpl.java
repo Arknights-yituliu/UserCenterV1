@@ -2,8 +2,8 @@ package com.orange.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
@@ -61,6 +61,7 @@ public class PatServiceImpl implements PatService {
     private final OAuthTokenService oauthTokenService;
 
     private final ObjectMapper objectMapper;
+    private final PatProfileVerifier profiles;
 
     /**
      * 构造器注入依赖
@@ -70,7 +71,8 @@ public class PatServiceImpl implements PatService {
      * @param objectMapper       JSON 序列化器（payload 存取）
      */
     public PatServiceImpl(TlcPatMapper tlcPatMapper, OAuthTokenService oauthTokenService,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper, PatProfileVerifier profiles) {
+        this.profiles = profiles;
         this.tlcPatMapper = tlcPatMapper;
         this.oauthTokenService = oauthTokenService;
         this.objectMapper = objectMapper;
@@ -141,12 +143,16 @@ public class PatServiceImpl implements PatService {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
         OAuthScopes.requireStoredScope(original.getScope(), ResultCode.OAUTH_SCOPE_INVALID);
+        PatPayload payload = parsePayload(original);
+        if (invalidProfile(original, payload)) {
+            throw new BusinessException(ResultCode.PAT_RESET_INVALID);
+        }
         if (tlcPatMapper.deleteById(id) != 1) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
-        // 一对一替换不增加名额，保留历史 payload 中当前 DTO 未定义的字段。
+        // 一对一替换，保留历史 payload 中当前 DTO 未定义的字段。
         original.setId(null);
-        return insertToken(original, parsePayload(original.getPayload()));
+        return insertToken(original, payload);
     }
 
     /**
@@ -271,8 +277,16 @@ public class PatServiceImpl implements PatService {
         if (row == null) {
             return null;
         }
-        return new PatPrincipal(row.getUid(), row.getClientId(), row.getScope(),
-                parseStoredPayload(row.getPayload()), prefixed);
+        PatPayload payload = parsePayload(row, true);
+        if (invalidProfile(row, payload) && !PatGameTarget.unassigned(payload)) {
+            throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
+        }
+        // 历史令牌区别未配置与已配置但没有已知字段两种状态。
+        if (payload == null && row.getPayload() != null) payload = new PatPayload();
+        Long owner = row.getUid();
+        Long id = row.getId();
+        return new PatPrincipal(owner, row.getClientId(), row.getScope(), payload, prefixed,
+                () -> tlcPatMapper.lockActive(owner, id) != null);
     }
 
     private void lockOwner(Long uid) {
@@ -284,16 +298,27 @@ public class PatServiceImpl implements PatService {
     @Override
     @Transactional
     public void revokeEfProfile(Long uid, String roleId, String serverId) {
+        revokeProfile(uid, PatGameTarget.endfield(roleId, serverId));
+    }
+
+    @Override
+    @Transactional
+    public void revokeAkProfile(Long uid, String akUid, String source) {
+        revokeProfile(uid, new PatGameTarget(PatGameTarget.AK, akUid, source));
+    }
+
+    private void revokeProfile(Long uid, PatGameTarget target) {
         Long owner = requireUid(uid);
         lockOwner(owner);
-        PatGameTarget target = PatGameTarget.endfield(roleId, serverId);
         var candidates = tlcPatMapper.selectList(Wrappers.<TlcPat>lambdaQuery()
                 .select(TlcPat::getId, TlcPat::getScope, TlcPat::getPayload)
                 .eq(TlcPat::getUid, owner)
-                .in(TlcPat::getScope, OAuthScope.GAMA_DATA_READ.getCode(), OAuthScope.GAMA_DATA_WRITE.getCode())
                 .isNotNull(TlcPat::getPayload));
         for (TlcPat candidate : candidates) {
-            if (target.equals(PatGameTarget.from(candidate.getScope(), parsePayload(candidate.getPayload())))) {
+            if (!PatGameTarget.hasGameScope(candidate.getScope())) continue;
+            PatPayload payload = parsePayload(candidate);
+            if (!PatGameTarget.complete(payload) || !target.gameCode().equals(payload.getGameCode())) continue;
+            if (target.equals(PatGameTarget.require(payload, target.gameCode()))) {
                 revoke(owner, candidate.getId());
             }
         }
@@ -310,21 +335,17 @@ public class PatServiceImpl implements PatService {
         pat.setName(name);
         pat.setScope(scope);
         pat.setExpiresIn(expiresIn);
-        pat.setPayload(normalizePayload(payload));
-        PatGameTarget target = PatGameTarget.from(scope, payload);
-        if (target != null) {
-            // 直连应用准入可能已查库。READ_COMMITTED 保证等到用户锁后能看到前一事务刚签发的记录。
-            lockOwner(uid);
-            List<TlcPat> candidates = tlcPatMapper.selectList(Wrappers.<TlcPat>lambdaQuery()
-                    .select(TlcPat::getPayload)
-                    .eq(TlcPat::getUid, uid).eq(TlcPat::getClientId, clientId).eq(TlcPat::getScope, scope)
-                    .gt(TlcPat::getExpireTime, LocalDateTime.now()).isNotNull(TlcPat::getPayload));
-            for (TlcPat candidate : candidates) {
-                if (target.equals(PatGameTarget.from(scope, parsePayload(candidate.getPayload())))) {
-                    throw new BusinessException(ResultCode.PAT_GAME_DUPLICATE);
-                }
+        if (PatGameTarget.hasGameScope(scope)) {
+            if (!PatGameTarget.complete(payload)) {
+                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请选择完整的游戏档案（明日方舟 UID 和来源，终末地角色和服务器）");
             }
+            payload.setGameUid(payload.getGameUid().trim());
+            if (PatGameTarget.EF.equals(payload.getGameCode())) payload.setServerId(payload.getServerId().trim());
+            profiles.requireOwned(uid, payload);
+            // 与重置、档案删除串行化。每次主动签发都创建独立记录，不能复用同权限的旧令牌。
+            lockOwner(uid);
         }
+        pat.setPayload(normalizePayload(payload));
         return insertToken(pat, payload);
     }
 
@@ -375,7 +396,7 @@ public class PatServiceImpl implements PatService {
             vo.setScope(row.getScope());
             vo.setExpiresIn(row.getExpiresIn());
             vo.setExpireTime(row.getExpireTime());
-            vo.setPayload(parsePayload(row.getPayload()));
+            vo.setPayload(parsePayload(row));
             vo.setLastUsedAt(row.getLastUsedAt());
             vo.setCreatedAt(row.getCreateTime());
             vo.setExpiresInSeconds(row.getExpireTime() == null
@@ -411,41 +432,29 @@ public class PatServiceImpl implements PatService {
         }
     }
 
-    /**
-     * 把库里的 JSON 文本转为自定义 payload 实体（解析失败按无 payload 处理）
-     *
-     * <p>{@link PatPayload} 带 {@code @JsonIgnoreProperties(ignoreUnknown = true)}：历史行里
-     * 的任意自定义键、或更新版本写入的新键都会被静默忽略，本类已定义但 JSON 里缺失的字段
-     * 保持 {@code null}。因此读到旧数据不会因字段对不上而报错，也不影响列表可用性。</p>
-     *
-     * @param json payload JSON 原文
-     * @return 解析后的实体；空、全空或解析失败返回 null
-     */
-    private PatPayload parsePayload(String json) {
-        if (!StringUtils.hasText(json)) {
-            return null;
-        }
-        try {
-            PatPayload payload = objectMapper.readValue(json, PatPayload.class);
-            return payload == null || payload.isEmpty() ? null : payload;
-        } catch (JsonProcessingException e) {
-            LogUtil.warn(PatServiceImpl.class, "[PAT] payload 解析失败，按空处理: {}", json, e);
-            return null;
-        }
+    private boolean invalidProfile(TlcPat row, PatPayload payload) {
+        return PatGameTarget.hasGameScope(row.getScope()) && !PatGameTarget.complete(payload);
     }
 
-    /**
-     * 解析消费端的 payload，保留数据库是否配置过 payload 的区别。
-     *
-     * @param json payload JSON 原文
-     * @return 数据库列为 null 时返回 null，已配置但解析失败或无有效字段时返回空对象
-     */
-    private PatPayload parseStoredPayload(String json) {
-        if (json == null) {
-            return null;
+    private PatPayload parsePayload(TlcPat row) {
+        return parsePayload(row, false);
+    }
+
+    /** 管理页仍可列出并撤销损坏记录。鉴权时不能把损坏的 JSON 当成未指定档案。 */
+    private PatPayload parsePayload(TlcPat row, boolean authenticating) {
+        if (row.getPayload() == null) return null;
+        try {
+            PatPayload payload = objectMapper.readerFor(PatPayload.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(row.getPayload());
+            if (payload != null) return payload.isEmpty() ? null : payload;
+        } catch (JsonProcessingException e) {
+            LogUtil.warn(PatServiceImpl.class, "[PAT] 无法解析档案信息");
         }
-        PatPayload payload = parsePayload(json);
-        return payload == null ? new PatPayload() : payload;
+        if (authenticating && PatGameTarget.hasGameScope(row.getScope())) {
+            throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
+        }
+        return null;
     }
 
     /**
