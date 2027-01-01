@@ -52,6 +52,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -284,6 +285,64 @@ class AkAccountBindingCustomDatabaseTest {
                         .content(body.formatted(source, MAIN, entries + ",{\"id\":\"extra\",\"owned\":1}")))
                 .andExpect(jsonPath("$.code").value(10002));
         assertThat(service.listCustomOperators(OWNER, MAIN, source)).hasSize(1000);
+    }
+
+    @Test
+    void manualImportUpdatesOnlyTheChosenProfileAndPreservesBothIdentities() throws Exception {
+        jdbc.execute("CREATE VIEW user_info AS SELECT " + OWNER + " AS uid");
+        UserContext.set(OWNER, null, null);
+        MockMvc mvc = accountMvc();
+        String path = "/user/ak-accounts/operators/save";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("""
+                {"source":"skland","playerInfo":{"akUid":"1001","nickName":"A"},
+                 "operators":[{"id":"same-operator","level":12}],"playerData":"original"}"""))
+                .andExpect(jsonPath("$.code").value(200));
+        service.createProfile(OWNER, MAIN, "custom", "B");
+        service.saveCustomOperators(OWNER, MAIN, List.of(operator(1)));
+        Map<String, Object> binding = jdbc.queryForMap("SELECT * FROM ak_account_binding");
+        Map<String, Object> state = jdbc.queryForMap("SELECT * FROM ak_operator_state");
+        Map<String, Object> snapshot = jdbc.queryForMap("SELECT * FROM ak_player_info_snapshot");
+        String identity = "SELECT id, owner_uid, subaccount_uid, source, note, create_time FROM ak_account_binding_custom";
+        Map<String, Object> profile = jdbc.queryForMap(identity);
+
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("""
+                {"source":"custom","subaccountInfo":{"subaccountUid":"12345_1"},
+                 "operators":[{"id":"same-operator","owned":1,"level":12},{"id":"new","owned":1,"level":5}]}"""))
+                .andExpect(jsonPath("$.data.updatedCount").value(1))
+                .andExpect(jsonPath("$.data.createdCount").value(1));
+
+        assertThat(service.listCustomOperators(OWNER, MAIN, "custom"))
+                .extracting(item -> item.getId(), item -> item.getLevel())
+                .containsExactlyInAnyOrder(tuple("same-operator", 12), tuple("new", 5));
+        assertThat(jdbc.queryForMap(identity)).isEqualTo(profile);
+        assertThat(jdbc.queryForMap("SELECT * FROM ak_account_binding")).isEqualTo(binding);
+        assertThat(jdbc.queryForMap("SELECT * FROM ak_operator_state")).isEqualTo(state);
+        assertThat(jdbc.queryForMap("SELECT * FROM ak_player_info_snapshot")).isEqualTo(snapshot);
+    }
+
+    @Test
+    void manualImportRejectsForeignAndDeletedTargetsWithoutCreatingOrChangingProfiles() throws Exception {
+        service.createProfile(OWNER, MAIN, "custom", "B");
+        service.saveCustomOperators(OWNER, MAIN, List.of(operator(1)));
+        service.createProfile(OWNER, ALT, "custom", null);
+        service.deleteProfile(OWNER, ALT, "custom");
+        Map<String, Object> profile = jdbc.queryForMap("SELECT * FROM ak_account_binding_custom");
+        Map<String, Object> state = jdbc.queryForMap("SELECT * FROM ak_operator_state_custom");
+        MockMvc mvc = accountMvc();
+        String path = "/user/ak-accounts/operators/save";
+        String body = """
+                {"source":"custom","subaccountInfo":{"subaccountUid":"%s"},
+                 "operators":[{"id":"same-operator","owned":1,"level":20}]}""";
+
+        UserContext.set(OWNER + 1, null, null);
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body.formatted(MAIN)))
+                .andExpect(jsonPath("$.code").value(80008));
+        UserContext.set(OWNER, null, null);
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body.formatted(ALT)))
+                .andExpect(jsonPath("$.code").value(10002));
+        assertThat(jdbc.queryForMap("SELECT * FROM ak_account_binding_custom")).isEqualTo(profile);
+        assertThat(jdbc.queryForMap("SELECT * FROM ak_operator_state_custom")).isEqualTo(state);
+        assertThat(jdbc.queryForList("SELECT * FROM ak_account_binding")).isEmpty();
     }
 
     @Test
