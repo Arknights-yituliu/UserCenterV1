@@ -142,6 +142,27 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
+    void retryingOnlyMissingWriteForManualProfileKeepsReadToken() {
+        db.update("INSERT INTO ak_account_binding_custom VALUES (9,1,'1_0','custom')");
+        var request = request(READ, "1_0", null);
+        request.getPayload().setGameCode("Arknights");
+        request.getPayload().setSource("custom");
+        var read = service.issue(1L, request);
+        request.setScope("gama-data.write");
+        request.getPayload().setSource("manual");
+        assertThatThrownBy(() -> service.issue(1L, request)).hasFieldOrPropertyWithValue("code", 10002);
+        request.getPayload().setSource("custom");
+        var write = service.issue(1L, request);
+        assertThat(service.list(1L)).extracting(vo -> vo.getToken())
+                .containsExactlyInAnyOrder(read.getToken(), write.getToken());
+        assertThat(service.list(1L)).allSatisfy(vo -> {
+            assertThat(vo.getPayload().getGameUid()).isEqualTo("1_0");
+            assertThat(vo.getPayload().getSource()).isEqualTo("custom");
+            assertThat(vo.getScope()).isEqualTo(vo.getId().equals(read.getId()) ? READ : "gama-data.write");
+        });
+    }
+
+    @Test
     void sameProfileAndScopeCanHaveIndependentTokens() {
         PatIssueVO first = service.issue(1L, request(READ, "Role", "1"));
         var duplicate = request(READ, " Role ", " 1 ");
