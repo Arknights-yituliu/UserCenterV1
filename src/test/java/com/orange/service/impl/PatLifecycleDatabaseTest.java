@@ -99,6 +99,49 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
+    void onlySuccessfulAuthenticationRecordsVerificationForBothFormats() {
+        PatIssueVO issued = service.issue(1L, request(READ, "role", "1"));
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNull();
+        assertThat(service.resolve(issued.getToken())).isNotNull();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNotNull();
+
+        String legacy = "a".repeat(64);
+        db.update("UPDATE tlc_pat SET token=?, payload=NULL, last_used_at=NULL WHERE id=?", legacy, issued.getId());
+        assertThat(service.resolve(issued.getToken())).isNull();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNull();
+        assertThat(service.resolve(legacy)).isNotNull();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNotNull();
+
+        db.update("UPDATE tlc_pat SET payload=?, last_used_at=NULL WHERE id=?", "{", issued.getId());
+        assertThatThrownBy(() -> service.resolve(legacy)).hasFieldOrPropertyWithValue("code", 90020);
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNull();
+        db.update("UPDATE tlc_pat SET payload=NULL, expire_time=? WHERE id=?", LocalDateTime.now().minusDays(1), issued.getId());
+        assertThat(service.resolve(legacy)).isNull();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNull();
+    }
+
+    @Test
+    void concurrentVerificationOnlyWritesOnceAndNeverTouchesAnotherOwnerOrReplacement() throws Exception {
+        TlcPatMapper mapper = session.getMapper(TlcPatMapper.class);
+        PatIssueVO issued = service.issue(1L, request(READ, "role", "1"));
+        Long id = issued.getId();
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        LocalDateTime first = now.minusMinutes(5);
+        assertThat(mapper.recordVerification(2L, id, first, first.minusMinutes(5))).isZero();
+        assertThat(race(() -> mapper.recordVerification(1L, id, first, first.minusMinutes(5))))
+                .containsExactlyInAnyOrder(0, 1);
+        assertThat(mapper.recordVerification(1L, id, now.minusSeconds(1), first.minusSeconds(1))).isZero();
+        assertThat(mapper.recordVerification(1L, id, now, first)).isOne();
+        assertThat(mapper.recordVerification(1L, id, first, first.minusMinutes(5))).isZero();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isEqualTo(now);
+        PatIssueVO replacement = service.reset(1L, id);
+        assertThat(mapper.recordVerification(1L, id, now.plusMinutes(5), now)).isZero();
+        assertThat(service.list(1L).get(0).getLastUsedAt()).isNull();
+        db.update("UPDATE tlc_pat SET expire_time=? WHERE id=?", now.minusMinutes(1), replacement.getId());
+        assertThat(mapper.recordVerification(1L, replacement.getId(), now, first)).isZero();
+    }
+
+    @Test
     void sameProfileAndScopeCanHaveIndependentTokens() {
         PatIssueVO first = service.issue(1L, request(READ, "Role", "1"));
         var duplicate = request(READ, " Role ", " 1 ");

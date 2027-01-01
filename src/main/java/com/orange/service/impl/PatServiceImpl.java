@@ -283,10 +283,26 @@ public class PatServiceImpl implements PatService {
         }
         // 历史令牌区别未配置与已配置但没有已知字段两种状态。
         if (payload == null && row.getPayload() != null) payload = new PatPayload();
+        recordVerification(row);
         Long owner = row.getUid();
         Long id = row.getId();
         return new PatPrincipal(owner, row.getClientId(), row.getScope(), payload, prefixed,
                 () -> tlcPatMapper.lockActive(owner, id) != null);
+    }
+
+    /** 记录身份验证通过的时间，后续业务仍需单独授权。频繁调用时避免发送更新语句。 */
+    private void recordVerification(TlcPat row) {
+        LocalDateTime verifiedAt = LocalDateTime.now().withNano(0);
+        LocalDateTime cutoff = verifiedAt.minusMinutes(5);
+        if (row.getLastUsedAt() != null && row.getLastUsedAt().isAfter(cutoff)) {
+            return;
+        }
+        try {
+            tlcPatMapper.recordVerification(row.getUid(), row.getId(), verifiedAt, cutoff);
+        } catch (RuntimeException ignored) {
+            // 统计失败不影响正常请求，避免记录带有参数的数据库异常。
+            LogUtil.warn(PatServiceImpl.class, "[PAT] 最近验证时间更新失败");
+        }
     }
 
     private void lockOwner(Long uid) {

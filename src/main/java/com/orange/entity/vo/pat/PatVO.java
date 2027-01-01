@@ -42,7 +42,7 @@ public class PatVO {
     /** 自定义 payload 结构（DB 文本反序列化后的对象；未知键被忽略，缺失字段为 null） */
     private PatPayload payload;
 
-    /** 最近一次使用时间（阶段一恒为 null） */
+    /** 最近验证时间（每 5 分钟最多更新一次，空值表示暂无记录） */
     private LocalDateTime lastUsedAt;
 
     /** 签发时间 */

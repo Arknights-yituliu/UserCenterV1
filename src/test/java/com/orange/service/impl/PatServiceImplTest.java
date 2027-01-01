@@ -581,6 +581,21 @@ class PatServiceImplTest {
     }
 
     @Test
+    void recentVerificationSkipsWriteAndFailedStatisticsDoNotBlockAuthentication() {
+        TlcPat row = oldToken();
+        when(tlcPatMapper.selectOne(any())).thenReturn(row);
+        row.setLastUsedAt(LocalDateTime.now().minusMinutes(4));
+        assertThat(service.resolve(PatUtil.generate())).isNotNull();
+        verify(tlcPatMapper, never()).recordVerification(any(), any(), any(), any());
+
+        row.setLastUsedAt(LocalDateTime.now().minusMinutes(6));
+        when(tlcPatMapper.recordVerification(any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("write failed"));
+        assertThat(service.resolve(PatUtil.generate()).getUid()).isEqualTo(UID);
+        verify(tlcPatMapper).recordVerification(any(), any(), any(), any());
+    }
+
+    @Test
     void resolveToleratesBrokenPayload() {
         TlcPat row = oldToken();
         row.setPayload("not-a-json");

@@ -57,7 +57,7 @@ public class TlcPat {
     /** 自定义 payload 结构的 JSON 文本（PatPayload 序列化结果），不参与鉴权 */
     private String payload;
 
-    /** 最近一次使用时间（阶段二启用） */
+    /** 最近验证时间（每 5 分钟最多更新一次） */
     private LocalDateTime lastUsedAt;
 
     /** 记录创建时间（本表无 UPDATE 路径，故不设 update_time） */
