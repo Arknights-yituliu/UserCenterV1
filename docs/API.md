@@ -80,7 +80,7 @@
 | `/user/ak-accounts` | GET | 是 | 用户会话 | 查询可用的游戏数据来源列表（森空岛账号和个人存档，含来源标识，不含干员正文）。 |
 | `/user/ak-accounts/note/update` | POST | 是 | 用户会话 | 更新本人游戏档案备注，传列表返回的 `akUid`、`source` 和新 `note`，空字符串清空。 |
 | `/user/ak-accounts/profiles` | POST | 是 | 用户会话 | 发送 `{}` 自动分配首个空闲档案位（0 至 9），满额返回 `10003`。超时先核对列表。兼容指定 `subaccountUid` 创建或获取存档。 |
-| `/user/ak-accounts/profiles` | DELETE | 是 | 用户会话 | 按 `akUid` 和 `source` 删除个人存档或解除森空岛绑定。 |
+| `/user/ak-accounts/profiles` | DELETE | 是 | 用户会话 | 按 `akUid` 和 `source` 删除个人存档或解除森空岛绑定，同时撤销对应单档案 PAT。 |
 | `/user/ak-accounts/operators` | GET | 是 | 用户会话 | 全量读取干员数据：`akUid` 和 `source` 可选，个人存档传列表返回的两项值；指定 `akUid` 时省略 `source` 会读取森空岛来源；两者均省略时读取默认来源。响应 Cache-Control 为 private, no-cache。 |
 | `/user/ak-accounts/operators/save` | POST | 是 | 用户会话 | 按请求体 `source` 保存干员。`skland` 按 `playerInfo.akUid` 保存森空岛账号数据，其他值按 `subaccountInfo.subaccountUid` 写入本人已有存档。 |
 
@@ -89,7 +89,7 @@
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
 | `/user/ef-accounts` | GET | 是 | 用户会话 | 按最近导入时间倒序列出本人绑定的终末地角色，含 `nickName`、`serverName`、`serverType`、`playerDataImported`、`source` 和本人备注 `note`，不含玩家数据正文。 |
-| `/user/ef-accounts/profiles` | DELETE | 是 | 用户会话 | 必传 `roleId` 和 `serverId`，解除本人绑定、清除本人对应的已完成寻访任务并撤销匹配的单权限 PAT。最后一名绑定用户删除时清除玩家快照和对应寻访明细。详见[删除游戏档案](user/终末地玩家数据接口文档.md#24-删除游戏档案)。 |
+| `/user/ef-accounts/profiles` | DELETE | 是 | 用户会话 | 必传 `roleId` 和 `serverId`，解除本人绑定、清除本人对应的已完成寻访任务并撤销匹配的游戏 PAT（含组合权限）。最后一名绑定用户删除时清除玩家快照和对应寻访明细。详见[删除游戏档案](user/终末地玩家数据接口文档.md#24-删除游戏档案)。 |
 | `/user/ef-accounts/note/update` | POST | 是 | 用户会话 | 提交列表中的 `roleId`、`serverId` 和 `note`，更新本人绑定的备注，最多 255 字符。传空字符串清空，返回 `note: null`。未绑定返回 `80008`。详见[终末地玩家数据接口](user/终末地玩家数据接口文档.md#23-更新档案备注)。 |
 | `/user/ef-accounts/player-data` | GET | 是 | 用户会话 | 不传参数默认读取已绑定角色中最新导入的玩家数据；也可传 `roleId`、可选 `serverId` 指定角色，须由当前用户导入过该角色的玩家数据；无可用默认数据返回 `10002`；响应 Cache-Control 为 private, no-cache。 |
 | `/user/ef-accounts/player-data/save` | POST | 是 | 用户会话 | 请求体顶层必填 `roleId` 和 `serverId`。整份保存终末地玩家数据，已有则覆盖，首次上传同时建立角色绑定。 |
@@ -119,7 +119,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。`payload` 可选。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_code`、`payload.game_uid` 和来源或服务器字段指定默认读取目标，权限覆盖全部游戏。重复签发同档案单项游戏权限返回 `90018`。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。游戏权限须提供本人已有档案的 `payload`，缺失或不匹配返回 `10002`。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_code`、`payload.game_uid` 和来源或服务器字段指定唯一授权档案。历史游戏 PAT 同样要求完整档案。同一档案允许多枚相同权限的令牌。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
 | `/user/pat/reset` | POST | 是 | 用户会话 | 提交 `{"id":123}` 原子重置本人有效 PAT，保留应用、名称、权限、payload 和原签发时长，返回新 ID 和新令牌。原记录失效或不属于本人返回 `90019`。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
@@ -217,7 +217,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，`payload` 可选。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。同一应用内的重复游戏预设返回 `90018`。 |
+| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，游戏权限须提供本人已有档案的 `payload`，缺失或不匹配返回 `10002`。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。同一档案允许多枚相同权限的令牌。 |
 | `/oauth2/pat/list` | GET | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 查询当前用户的全部 PAT（含完整令牌明文及已过期记录），按 uid 隔离，包含用户自助及其它应用签发的令牌；clientId 仅用于准入校验，未开通直连认证返回 `90014`。 |
 | `/oauth2/pat/revoke` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 按 `id` 撤销当前用户的一条 PAT（与 user 侧一致），也支持按 `token` 明文撤销；两者必须且只能提供一个。按 uid + id/token 精确匹配，跨应用、幂等，不能撤销其它用户的令牌。 |
 | `/oauth2/pat/revoke-all` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 与 user 侧一致，撤销当前用户跨应用的全部 PAT，仅按 access_token 的 uid 删除，幂等。 |
@@ -241,13 +241,15 @@
 
 > 本组是 PAT 的**消费面**：PAT 在此作为请求凭证，由 `PatAuthInterceptor` 独立校验，不经过 `OAuthAuthInterceptor`。凭证无效、格式不符或已过期统一返回 `80001`；scope 不足或账号不归属返回 `80008`；payload 非法返回 `10002`。
 
+游戏 PAT 指定了档案时只允许读取该档案。未指定时，按读取权限选取当前游戏下本人的最新档案。列表最多一条。无可用档案时动态列表为空，详情返回 `10002`。显式参数不匹配、定位信息残缺、指定档案失效或未指定档案却尝试写入时返回 `90020`。
+
 明日方舟账号列表和终末地角色列表也可以使用 `/pat` 路径和 PAT 凭证。详见 [PAT 接口文档第 7.7 节](pat/PAT接口文档.md#77-账号和角色列表)。
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/pat/ak-accounts/operators` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | 目标按显式 `akUid` 和 `source`、适用于当前游戏的 PAT payload、默认来源的顺序选择。两个查询参数须一起传入或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
+| `/pat/ak-accounts/operators` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | 指定档案或当前游戏最新档案。两个查询参数须同时匹配或一起省略。只读取 PAT 所属用户已绑定的账号或存档。响应 `Cache-Control: private, no-cache`，结构与 OAuth2 版一致。 |
 | `/pat/ak-accounts/operators/save` | POST | 是 | PAT + `gama-data.write` scope（或 `all`） | 按请求体 `source` 保存干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。请求和响应与 OAuth 上传接口一致。 |
-| `/pat/ef-accounts/player-data` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | 优先按成对传入的 `roleId` 和 `serverId` 读取，其次按适用于当前游戏的 payload，均未提供时读取本人最近保存的玩家数据。未导入该角色玩家数据返回 `80008`，不回退。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
-| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `gama-data.write` scope（或 `all`） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。请求体顶层必填 `roleId` 和 `serverId`，不受 PAT payload 限制，无需预先绑定；用户身份取自 PAT，首次上传自动绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
+| `/pat/ef-accounts/player-data` | GET | 是 | PAT + `gama-data.read` scope（或 `all`） | `roleId` 和 `serverId` 须与本次目标一致或同时省略。未指定档案时按玩家数据保存时间选取。未导入该角色玩家数据返回 `80008`，不回退。响应与 `/oauth2/ef-accounts/player-data` 一致，含 `Cache-Control: private, no-cache`。 |
+| `/pat/ef-accounts/player-data/save` | POST | 是 | PAT + `gama-data.write` scope（或 `all`） | 上传终末地玩家数据，请求及响应与 OAuth 上传接口一致。请求体顶层必填 `roleId` 和 `serverId`，令牌必须完整指定档案并匹配原绑定。新旧 PAT 均支持，复用同一保存服务、事务与按角色限流。 |
 
 > 已迁入 `tlc_pat` 的旧令牌继续走本组接口。一次性 PAT 迁移端点已下线，应用不再提供旧令牌搬迁入口。

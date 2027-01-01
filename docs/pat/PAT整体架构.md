@@ -56,7 +56,7 @@
 | `expires_in` | BIGINT | 签发时指定的秒数（回显用） |
 | `expire_time` | DATETIME | 到期时间 |
 | `payload` | TEXT NULL | `PatPayload` 序列化后的 JSON 文本，不参与鉴权 |
-| `last_used_at` | DATETIME NULL | 预留列，**当前没有写入点** |
+| `last_used_at` | DATETIME NULL | 最近记录的身份验证通过时间，空值表示暂无记录 |
 | `create_time` | DATETIME | 创建（签发）时间；本表无 UPDATE 路径，故不设 `update_time` |
 
 索引与约束：
@@ -67,12 +67,12 @@
 - `token` 列用 `utf8mb4_bin` 不是为了比摘要，而是**不让 `general_ci` 折叠 hex 大小写**。
 - 表本身是 `utf8mb4_general_ci`，符合项目「普通业务表用 general_ci、精确比较列列级用 bin」的约定。
 
-### 3.2 两代令牌形态
+### 3.2 令牌形态
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 新令牌 | `tlc_pat_` + 64 位小写 hex，共 72 字符 | `/user/pat`、`POST /oauth2/pat` | 可选 | 明日方舟按第 5.2 节选择来源，终末地按参数、payload、最近保存数据的顺序选择目标 |
-| 旧令牌 | 纯 64 位小写 hex，无前缀 | 由 `oauth_custom_token` 迁移而来 | 迁移时写入 `NULL` | 明日方舟按第 5.2 节选择来源，终末地支持显式选择已绑定角色，默认读取本人最近保存的数据 |
+| 带前缀 PAT | `tlc_pat_` + 64 位小写 hex，共 72 字符 | 两个签发入口及重置 | 新签发游戏权限必填 | 指定档案或未指定时读取当前游戏最新档案 |
+| 迁移旧令牌 | 纯 64 位小写 hex | 历史迁移 | 可能为空 | 未指定时可读最新档案，禁止写入 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
 
@@ -82,18 +82,18 @@
 
 | JSON 键 | 类型 | 作用 |
 | --- | --- | --- |
-| `game_code` | String（别名 `gameCode`） | 默认档案所属游戏，精确取值 `Arknights` 或 `Arknights:Endfield`。游戏不符时忽略该默认档案，未标注时沿用原有取数规则 |
+| `game_code` | String（别名 `gameCode`） | 档案所属游戏，精确取值 `Arknights` 或 `Arknights:Endfield`。新旧 PAT 均拒绝跨游戏访问 |
 | `game_uid` | String（别名 `gameUid`） | 决定读哪个明日方舟账号 / 终末地角色 |
 | `game_name` | String（别名 `gameName`） | 纯展示，不参与鉴权与取数 |
-| `server_id` | String（别名 `serverId`） | 终末地服务器 ID，与 game_uid 共同定位角色；缺省或空白按空串，明日方舟忽略 |
-| `source` | String | 读取明日方舟干员时，精确等于 `skland` 走森空岛路径。其他值或省略时走个人存档路径 |
+| `server_id` | String（别名 `serverId`） | 终末地服务器 ID，与 game_uid 共同定位角色；终末地必填，明日方舟忽略 |
+| `source` | String | 读取明日方舟干员时，精确等于 `skland` 走森空岛路径。个人存档须精确匹配非空来源 |
 
 规则：
 
-- 所有字段可空：不传、传 `{}`、只填其中任意几个都合法；全空等价于 `NULL`。
+- 非游戏权限可不传档案。游戏权限必须带完整档案。
 - 未知键静默忽略（`ignoreUnknown=true`），旧单游戏 PAT 合并权限前需按原 scope 补充档案标识；代价是列表不再回显任意 KV。
 - 序列化后 ≤ 4KB。
-- 取 `game_uid` 走 `PatPayloadUtil.requireGameUid`。空白或缺失返回 `10002`，避免选中的 payload 回退到默认账号。
+- `PatGameTarget` 统一匹配游戏、UID 和来源或服务器。
 - `game_uid` 声明为 `String` 后，JSON 里的整型数字、布尔、浮点会被 Jackson 强转成字符串；对象/数组在请求体绑定阶段直接 `10001`。
 
 ### 3.4 存储分布
@@ -166,29 +166,16 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 ### 5.2 消费面时序（以明日方舟为例）
 
-```
-调用方 ── Authorization: Bearer tlc_pat_xxx ──> GET /pat/ak-accounts/operators
-   │
-   ├─ PatAuthInterceptor：RequestUtil 取明文（trim）
-   ├─ PatUtil.isPat / isLegacyToken        格式不符 → 80001（不产生 SQL）
-   ├─ PatService#resolve                   单次查库：WHERE token = ? AND expire_time > now
-   │     未命中 / 已过期 → null            → 80001（不区分原因、不暴露令牌状态）
-   ├─ 写 UserContext(uid/clientId/scope) + PatContext(principal)
-   ├─ 控制器内 UserContext.requireScope(GAMA_DATA_READ)        不足 → 80008
-   ├─ 分流：
-   │     两个查询参数均非空 → listOperators(uid, akUid, source)
-   │     两个参数都省略、payload 适用于当前游戏 → 按 game_uid 和 payload.source 选择森空岛或个人存档
-   │     两个参数都省略、payload 为 SQL NULL → listOperators(uid, null, null) → 默认来源 → 最近变更
-   └─ AkAccountService：绑定关系不通过 → 80008；通过 → 200 + Cache-Control: private, no-cache
-```
+新旧令牌共用同一授权规则。Token 格式、数据库表结构和 payload 字段均保持原样。
 
-要点：
+`PatServiceImpl.resolve` 在有效期和档案信息格式校验通过后尝试记录验证时间。优先使用已读取的时间跳过 5 分钟内的重复写入。更新时再核对用户、原记录 ID、有效期和时间间隔，避免并发覆盖、撤销后回写或误记到新令牌。统计写入失败仅记录通用警告。业务权限和档案归属仍由后续流程核验。
 
-- **不写缓存**：每次消费一次库查询。PAT 调用量远低于普通接口，缓存、负缓存、单飞都是「出现性能压力再加」的预案。
-- **不写 `last_used_at`**：当前没有回写点，列表里这一列恒为 `null`。
-- 个人存档逐次核对 `ak_account_binding_custom`，森空岛账号逐次核对 `ak_account_binding`。
+1. 按令牌查有效记录。区分完整档案、未指定档案和无效档案。仅前两种允许继续检查读取权限，写入始终要求完整档案。
+2. 控制器检查读写权限。明日方舟核对 `game_code`、`game_uid`、`source`，终末地核对 `game_code`、`game_uid`、`server_id`。
+3. 列表和详情使用同一选档规则。完整授权固定目标。未指定档案时，明日方舟按绑定或存档更新时间选择，终末地按已导入的玩家数据保存时间选择。若只有限定游戏的标识，不能读取另一款游戏。显式参数必须匹配本次选中的目标，不回填 payload。
+4. 读写事务锁定当前绑定，再按用户和原 PAT 记录 ID 核验令牌仍有效，避免等待时发生撤销。删除或解绑时在同一事务内撤销档案匹配的游戏 PAT。
 
-终末地共用同一认证链路，控制器检查 `GAMA_DATA_READ`。新旧令牌均优先采用显式 `roleId + serverId`，其次采用 payload，均未提供时才读取本人最近保存的数据。指定目标时按角色、服务器和 PAT 所属用户校验绑定。
+部署时先升级所有后端实例，再开放前端。回滚版本仍须保留单档案校验。
 
 ### 5.3 scope 判定
 
@@ -202,10 +189,8 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | --- | --- | --- |
 | 拦截器 | 没有/格式不对/已过期/已撤销的 PAT | `80001` |
 | scope | 令牌没有对应数据权限 | `80008` |
-| 目标校验 | 只传一个查询参数、参数为空白，或选用的 payload 缺少有效的 `game_uid` | `10002` |
-| 业务归属 | 目标账号或个人存档不属于该 uid | `80008` |
-
-查询参数和 payload 用于选择读取目标。身份取自 PAT，服务按该身份校验绑定。参数或 payload 已指定目标时，查询失败会直接返回业务错误。
+| 目标校验 | 定位信息残缺、参数不完整或跨档案访问 | `90020` |
+| 业务归属 | 未绑定该档案或等待期间授权失效 | `90020` |
 
 ## 6. 接口清单
 
@@ -213,13 +198,13 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 至少包含一个权限。`client_id` 和 `payload` 可选。`client_id` 只接受 `this_land_cloud` |
+| POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 至少包含一个权限。`client_id` 可选，游戏权限须提供本人档案 `payload`。`client_id` 只接受 `this_land_cloud` |
 | GET | `/user/pat/list` | 我的全部令牌（含明文、含已过期，`expiresInSeconds` 体现剩余时间） |
 | POST | `/user/pat/reset` | 按本人有效 PAT 的 ID 原子替换，沿用原签发时长和配置 |
 | POST | `/user/pat/revoke` | 按 `id` 删行，幂等 |
 | POST | `/user/pat/revoke-all` | 按 uid 删全部 |
 
-游戏预设按用户、应用、`game_code`、档案和单项游戏读写权限判重。未标注游戏的通用 PAT 和多权限 PAT 不占用档案名额。两种签发入口都先锁定所属用户，再以 READ_COMMITTED 隔离级别查询有效令牌并比较目标，重复返回 `90018`。重置依次锁定用户和原令牌，事务内删除旧记录并插入新记录。失败回滚，重置成功后再次使用旧 ID 返回 `90019`。
+两种签发入口均允许为相同档案创建多枚相同权限的令牌。游戏权限先锁定目标绑定，再锁定用户。重置依次锁定用户和原令牌，事务内一对一替换，保留原范围与绑定信息。失败回滚，再次使用旧 ID 返回 `90019`。
 
 ### 6.2 应用视角（access_token）
 
@@ -236,16 +221,16 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/pat/ak-accounts/operators` | 全量读取干员，目标按显式 `akUid` 和 `source`、payload、默认来源的顺序选择 |
+| GET | `/pat/ak-accounts/operators` | 全量读取干员，固定授权 UID 和来源，未指定档案时选取本人最新档案 |
 | POST | `/pat/ak-accounts/operators/save` | 按请求体 `source` 上传干员。`skland` 使用 `playerInfo.akUid`，其他值使用 PAT 用户本人的 `subaccountInfo.subaccountUid`。用户身份取自 PAT，复用 OAuth 保存服务及写权限校验 |
-| GET | `/pat/ef-accounts/player-data` | 成对传入 `roleId` 和 `serverId`，可选择本人其他已绑定角色。省略时先取 payload，无 payload 时取最新玩家数据 |
-| POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据。请求体顶层必填 `roleId` 和 `serverId`，不受 payload 限制。新旧 PAT 均可用，用户身份取自 PAT，首次上传自动建立绑定 |
+| GET | `/pat/ef-accounts/player-data` | 成对传入 `roleId` 和 `serverId`，须与本次目标匹配。未指定档案时选取最近保存过玩家数据的角色 |
+| POST | `/pat/ef-accounts/player-data/save` | 上传终末地玩家数据。请求体顶层必填 `roleId` 和 `serverId`，限本人已绑定的授权档案 |
 
 明日方舟账号列表和终末地角色列表也提供 `/pat` 路径。详见 [PAT 接口文档第 7.7 节](PAT接口文档.md#77-账号和角色列表)。
 
-终末地玩家数据读取需要 `gama-data.read`（或 `all`），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。选用 payload 时 game_uid 缺失不回退默认角色，server_id 缺省按空串精确定位；未绑定返回 `80008`。新增 payload 字段存入现有 JSON 文本，无需调整表结构。
+终末地玩家数据读取需要 `gama-data.read`（或 `all`），共用 `EfPlayerDataService#getPlayerData`，响应与 OAuth 版相同，缓存头为 `private, no-cache`。部分定位信息或目标不匹配时返回 `90020`。
 
-终末地上传需要 `gama-data.write`（或 `all`），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；目标由请求体决定，无需预先绑定，也无需 payload，不使用读取接口的选角色规则。
+终末地上传需要 `gama-data.write`（或 `all`），共用 `EfPlayerDataService#savePlayerData` 的请求、响应、事务与角色限流；请求体指定的角色和服务器须与授权完全匹配。
 
 ## 7. 生命周期语义
 
@@ -273,7 +258,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 一次性运维接口 `GET /internal/pat-migration/run` 已于 2026-11-19 下线。对应 Controller、服务接口及实现、结果对象、旧表实体/Mapper、迁移专用 `insertIgnoreBatch` 与测试均已删除，应用不再提供搬迁或清理旧 Redis 凭证的入口。
 
-已经存入 `tlc_pat` 的旧令牌仍按原有规则校验和消费：明文不变、`payload = NULL`，继续使用 `/pat/**`。无前缀旧令牌的格式识别、默认账号/角色取数与用户管理能力均保留。
+已迁移的旧令牌可继续查看和撤销。未指定档案时可按读取权限读取当前游戏最新档案。写入仍需指定档案。
 
 本次未操作已有数据库或 Redis 数据。
 
@@ -311,7 +296,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | 原子重置 | `POST /user/pat/reset` | 一次事务替换原令牌，保留权限和原签发时长 | 使用方需更新保存的令牌和 ID |
 | payload | 固定实体 `PatPayload`，DB 用 TEXT | 类型安全、加字段不迁移数据、旧行容错 | 不再回显任意 KV |
 | payload 列类型 | `TEXT` 而非 MySQL `JSON` | MyBatis 按 String 映射，`JSON` 列取值存在格式差异 | 无法用 DB 侧 JSON 函数查询 |
-| 消费端形态 | 独立 `/pat/**`，按明文查库 | `OAuthTokenResolver` 一行不改；PAT 调用量低，无需缓存 | 每次消费一次库查询 |
+| 消费端形态 | 独立 `/pat/**`，按明文查库 | `OAuthTokenResolver` 一行不改；PAT 调用量低，无需缓存 | 每次消费一次凭证查询，每枚令牌每 5 分钟至多一次成功的验证时间更新 |
 | 撤销语义 | 物理删行 | 没有缓存回写，不需要墓碑 | 无法追溯「曾签发过什么」 |
 | 安全事件联动 | 不联动 | 避免改密打断自动化脚本 | 改密后旧 PAT 仍可用（已知缺口） |
 | 迁移端点 | 无开关、随启动注册、用完删类 | 一次性运维，不需要长期开关 | 暴露面完全依赖内网限制 |
@@ -343,7 +328,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 | ~~1~~ | ~~旧 6 端点未 `410 Gone`~~ | **已下线（2026-11-19）**：`UserController` 3 个 + `OAuthController` 3 个端点连同专用服务方法、DTO/VO、拦截器路径一并删除，请求直接 404（不做 410 过渡） | — | 前端若仍调用会 404，须先切到 `/user/pat/**`、`/oauth2/pat/**` |
 | 2 | 前端未切换 | 用户侧/应用侧的「自定义令牌」页面仍调旧端点，而旧端点已删除 | 页面直接报错，新签发的 PAT 与旧令牌分散在两套界面 | 切到 `/user/pat/**`、`/oauth2/pat/**`；列表可直接复制明文，交互不用大改 |
 | 3 | 旧表未导出删除 | `oauth_custom_token` 明文常驻；写入方端点已于 2026-11-19 下线，一次性迁移端点与旧表访问代码也已下线，本次未操作已有表 | 库里长期保留一份可用的明文副本，且与 `tlc_pat` 双份共存 | 全量导出归档（加密）后再删表/清列 |
-| 4 | `last_used_at` 未回写 | 列存在，无写入点；列表恒为 `null` | 用户看不到「这把令牌最近用过吗」，异常令牌难发现 | 在 `resolve` 命中后按「距上次更新 > 5 分钟」节流更新，另起一批 |
+| ~~4~~ | `last_used_at` 回写 | 已在 `resolve` 身份验证通过后按 5 分钟间隔更新 | 仅反映有凭证通过验证，无法确认具体调用方或业务成功 | 上线后观察历史凭证依赖，空值不能作为撤销依据 |
 | 5 | 撤销应用授权不清 `tlc_pat` | `revokeClientAuthorization` 只清 OAuth 令牌，未接线 | 用户撤销某应用授权后，该应用名下旧长期令牌仍可用 | 加一句按 `uid + client_id` 删行；注意别误删个人自助 PAT（其 `client_id` 固定 `this_land_cloud`） |
 | 6 | 家族索引未处理 | 历史迁移只 `SREM uc:uid:oauth:{uid}`，未改写 PAT 侧或 `uc:oauth:family:*`；迁移逻辑现已下线 | 迁移来的旧令牌在刷新重放时不参与整族吊销 | 记录已有令牌的行为；如需家族吊销联动，单独设计 PAT 生命周期规则 |
 | 7 | 过期判定用应用本机时间 | `resolve` 用 `LocalDateTime.now()`，方案写的是 DB `NOW()` | 多实例时钟漂移时，同一令牌可能一个节点放行、一个拒绝 | 评估改用 DB 时间，或强制 NTP + 可接受漂移 |
