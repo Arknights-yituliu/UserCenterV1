@@ -169,11 +169,13 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/config/save` | POST | 是 | OAuth access_token | 保存用户配置（OAuth 版），client_id 由服务端令牌签发不可伪造，只能读写自己站点名下配置。 |
-| `/oauth2/config/save-if-match` | POST | 是 | OAuth access_token | 条件更新配置（save-if-match），hash 不匹配返回 409 与最新 hash，防并发覆盖。 |
-| `/oauth2/config/quota` | GET | 是 | OAuth access_token | 查询当前 OAuth 用户的配置配额使用情况（字节数）。 |
-| `/oauth2/config/list` | GET | 是 | OAuth access_token | 按分类查询令牌对应客户端名下的用户配置，可按版本、名称过滤。 |
-| `/oauth2/config/delete` | POST | 是 | OAuth access_token | 按 id 物理删除用户配置，归属按令牌用户校验。 |
+| `/oauth2/config/save` | POST | 是 | OAuth access_token + `config.write` | 新建或覆盖当前用户、当前客户端的配置。 |
+| `/oauth2/config/save-if-match` | POST | 是 | OAuth access_token + `config.write` | 条件更新配置，hash 不匹配返回 409 与最新 hash。 |
+| `/oauth2/config/quota` | GET | 是 | OAuth access_token + `config.read` | 查询当前用户的全局配置配额和占用字节数。 |
+| `/oauth2/config/list` | GET | 是 | OAuth access_token + `config.read` | 按分类查询令牌对应客户端名下的用户配置，可按版本、名称过滤。 |
+| `/oauth2/config/delete` | POST | 是 | OAuth access_token + `config.write` | 按 id 删除当前用户、当前客户端的配置。 |
+
+缺少相应权限返回业务码 `80008`。配置接口不接受 PAT。撤销应用授权使对应 OAuth 令牌失效，已保存的配置仍保留。
 
 ### 排班表（`/oauth2/schedule/**`）
 

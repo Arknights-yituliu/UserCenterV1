@@ -3,6 +3,7 @@ package com.orange.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.BadRequestException;
+import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.ConfigConflictException;
 import com.orange.entity.dto.userconfig.UserConfigSaveRequest;
 import com.orange.entity.po.UserConfig;
@@ -27,7 +28,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +60,23 @@ class UserConfigServiceImplTest {
     @AfterEach
     void tearDown() {
         UserContext.clear();
+    }
+
+    @Test
+    void otherClientCannotOverwriteOrDeleteAnExistingId() {
+        UserContext.set(UID, "client-b", "config.write");
+        UserConfigQuota quota = quota(10, 512000);
+        when(quotaMapper.selectForUpdate(UID)).thenReturn(quota);
+        // 该用户在 client-a 下有这条记录，按 client-b 查询应无结果。
+        assertThatThrownBy(() -> service.saveConfig(UID, updateRequest(9L, null)))
+                .isInstanceOf(ConfigConflictException.class);
+        assertThatThrownBy(() -> service.saveConfigIfMatch(UID, updateRequest(9L, "a".repeat(64))))
+                .isInstanceOf(ConfigConflictException.class);
+        assertThatThrownBy(() -> service.deleteConfig(UID, 9L)).isInstanceOf(BusinessException.class);
+        verify(userConfigMapper, times(2)).selectOwnedByIdForUpdate(9L, UID, "client-b");
+        verify(userConfigMapper).selectOwnedById(9L, UID, "client-b");
+        verifyNoMoreInteractions(userConfigMapper);
+        verify(quotaMapper, never()).updateById(any(UserConfigQuota.class));
     }
 
     @Test
