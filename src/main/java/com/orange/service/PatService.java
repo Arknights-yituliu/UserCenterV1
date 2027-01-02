@@ -33,9 +33,9 @@ public interface PatService {
     /**
      * 签发一枚 PAT
      *
-     * <p>{@code name}、{@code expires_in} 必填且有效期有上限；{@code scope} 只能在系统可自助
-     * 范围内收敛（元范围 {@code all} 不可自助签发）；{@code payload} 是结构固定的实体，
-     * 所有字段均可为空，序列化为 JSON 文本后 ≤ 4KB。明文原样入库，后续列表接口仍可回看。</p>
+     * <p>{@code name}、{@code expires_in} 必填且有效期有上限。{@code scope} 只允许
+     * {@code gama-data.read}、{@code gama-data.write} 或两者组合。{@code payload} 必须指定本人的
+     * 游戏档案，序列化为 JSON 文本后 ≤ 4KB。明文原样入库，后续列表接口仍可回看。</p>
      *
      * @param uid     登录用户 uid
      * @param request 签发参数
@@ -43,7 +43,7 @@ public interface PatService {
      */
     PatIssueVO issue(Long uid, PatIssueRequest request);
 
-    /** 在同一事务内替换本人有效 PAT，保留签发配置，从重置时起重新计算原有效期。 */
+    /** 在同一事务内替换本人有效 PAT，保留签发配置并重新计算原有效期。含非游戏权限时返回 90003，原令牌不变。 */
     PatIssueVO reset(Long uid, Long id);
 
     /**
@@ -54,8 +54,8 @@ public interface PatService {
      * refresh_token 记录，不接受调用方指定；签发侧与应用视角列表/吊销一样要求客户端已开通
      * 直连认证能力（{@code direct_auth_enabled=1}）。</p>
      *
-     * <p>直连应用作为用户侧管理入口，权限上限与 {@link #issue} 一致，为系统可自助范围，
-     * 不受 refresh_token 的 scope 限制。元范围 {@code all} 仍不可自助签发。
+     * <p>直连应用作为用户侧管理入口，与 {@link #issue} 一样只允许游戏读写权限，
+     * 不受 refresh_token 的 scope 限制。
      * 不消费、不轮转 refresh_token。</p>
      *
      * @param request 签发参数（含 refresh_token）

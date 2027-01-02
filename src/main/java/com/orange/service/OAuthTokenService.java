@@ -151,10 +151,10 @@ public interface OAuthTokenService {
     RefreshTokenPrincipal resolveRefreshToken(String refreshToken);
 
     /**
-     * 在凭证已有范围内计算「可自助签发」的权限范围（供 PAT 等自助凭证复用）。
+     * 在凭证已有范围内计算可自助签发的权限范围。
      *
      * <p>上限为系统可自助范围与凭证范围的<strong>交集</strong>：既不允许超出凭证已授予的权限，
-     * 也不允许把元范围 {@code all} 或非自助权限签进 PAT。请求携带 scope 时在该上限内做
+     * 也不允许签发元范围 {@code all} 或非自助权限。请求携带 scope 时在该上限内做
      * 「只减不增」收敛，超出即 90003；不传时取交集全集。</p>
      *
      * @param heldScope      凭证已有权限串
@@ -289,7 +289,7 @@ public interface OAuthTokenService {
     void revokeUserScopes(Long uid, String clientId, List<String> scopes);
 
     /**
-     * 校验 PAT 签发时明确选择的权限。
+     * 校验明确选择的通用自助权限。PAT 两个签发入口在此基础上由 {@link PatService} 限定游戏读写权限。
      *
      * @param requestedScope 必填，至少包含一个 {@link com.orange.common.enums.OAuthScope#selectable()} 中的标识，多个用英文逗号分隔
      * @return 去空白、去重后的权限串

@@ -36,11 +36,11 @@ public class PatIssueByRefreshRequest {
     @JsonAlias("expiresIn")
     private Long expiresIn;
 
-    /** 必填，至少一个系统可自助签发的权限标识，多个用英文逗号分隔。 */
+    /** 必填，仅允许 gama-data.read、gama-data.write，或用英文逗号分隔的两者组合。 */
     @Size(max = 256, message = "scope 长度不能超过 256")
     private String scope;
 
-    /** 自定义 payload 结构（可空，允许全空或部分为空） */
+    /** 必填，指定本人的游戏档案。 */
     private PatPayload payload;
 
     public String getRefreshToken() {

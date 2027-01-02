@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * PAT payload 的自定义结构（请求入参 / 列表响应 / 消费端解析共用）
  *
  * <p>DB 侧仍是 {@code tlc_pat.payload TEXT}，只存序列化后的 JSON 文本；本类是「用的时候」
- * 反序列化的目标类型。游戏读写须提供完整档案。非游戏用途可省略 payload。</p>
+ * 反序列化的目标类型。新签发必须指定完整游戏档案，历史令牌允许缺少 payload。</p>
  *
  * <p><strong>宽松反序列化</strong>：{@code @JsonIgnoreProperties(ignoreUnknown = true)} 让
  * DB 里历史数据或更新版本写入的、本类尚未定义的键被静默忽略；本类已定义但 JSON 里没有的
@@ -56,7 +56,7 @@ public class PatPayload {
     public static final String FIELD_SOURCE = "source";
 
     /**
-     * 读取目标 UID（明日方舟森空岛账号、个人存档或终末地角色 roleId），可空。
+     * 目标 UID（明日方舟森空岛账号、个人存档或终末地角色 roleId），新签发必填。
      *
      * <p>另接受驼峰写法 {@code gameUid} 作为反序列化别名；序列化输出固定为 {@code game_uid}。</p>
      */
@@ -75,7 +75,7 @@ public class PatPayload {
     private String serverId;
 
     /**
-     * 令牌来源标识，可空。
+     * 令牌来源标识，签发明日方舟游戏令牌时必填。
      *
      * <p>读取明日方舟干员时，精确等于 {@code skland} 表示森空岛游戏账号。其他非空来源按账号列表原值读取个人存档，
      * 此时 {@code game_uid} 为完整存档 UID。</p>

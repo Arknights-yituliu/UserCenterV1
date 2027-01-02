@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.context.UserContext;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.exception.GlobalExceptionHandler;
+import com.orange.controller.oauth.OAuthPatController;
 import com.orange.controller.user.UserPatController;
 import com.orange.entity.dto.pat.PatIssueByRefreshRequest;
 import com.orange.entity.dto.pat.PatIssueRequest;
@@ -431,16 +432,74 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
+    void bothIssueEndpointsAcceptOnlyGameScopes() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new UserPatController(service), new OAuthPatController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        var mapper = new ObjectMapper();
+        var direct = new PatIssueByRefreshRequest();
+        direct.setRefreshToken("refresh");
+        direct.setName("app");
+        direct.setExpiresIn(3600L);
+        try {
+            UserContext.set(1L, "this_land_cloud", null);
+            for (String scope : List.of("user.read", "user.profile", "config.read", "config.write", "all",
+                    "unknown", READ + ",user.read", "config.write,gama-data.write")) {
+                var personal = request(scope, "role", "1");
+                direct.setScope(scope);
+                direct.setPayload(personal.getPayload());
+                mvc.perform(post("/user/pat").contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsBytes(personal)))
+                        .andExpect(jsonPath("$.code").value(90003));
+                mvc.perform(post("/oauth2/pat").contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsBytes(direct)))
+                        .andExpect(jsonPath("$.code").value(90003));
+            }
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM tlc_pat", Long.class)).isZero();
+            for (String scope : List.of(READ, "gama-data.write", READ + ",gama-data.write")) {
+                var personal = request(scope, "role", "1");
+                direct.setScope(scope);
+                direct.setPayload(personal.getPayload());
+                mvc.perform(post("/user/pat").contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsBytes(personal)))
+                        .andExpect(jsonPath("$.data.scope").value(scope));
+                mvc.perform(post("/oauth2/pat").contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsBytes(direct)))
+                        .andExpect(jsonPath("$.data.scope").value(scope));
+            }
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM tlc_pat", Long.class)).isEqualTo(6);
+        } finally {
+            UserContext.clear();
+        }
+    }
+
+    @Test
+    void unsupportedHistoricalScopesCannotBeRenewedAndOriginalCanStillBeRevoked() {
+        for (String scope : List.of("user.read", "config.read", "all", READ + ",config.write")) {
+            var old = service.issue(1L, request(READ, "role", "1"));
+            db.update("UPDATE tlc_pat SET scope=? WHERE id=?", scope, old.getId());
+            assertThatThrownBy(() -> service.reset(1L, old.getId()))
+                    .hasFieldOrPropertyWithValue("code", 90003);
+            assertThat(service.list(1L)).singleElement().satisfies(row -> {
+                assertThat(row.getId()).isEqualTo(old.getId());
+                assertThat(row.getToken()).isEqualTo(old.getToken());
+                assertThat(row.getScope()).isEqualTo(scope);
+            });
+            service.revoke(1L, old.getId());
+            assertThat(service.list(1L)).isEmpty();
+        }
+    }
+
+    @Test
     void resetEndpointUsesSessionOwnerAndRejectsReplayedId() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new UserPatController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        var old = service.issue(1L, request("config.read", null, null));
+        var old = service.issue(1L, request(READ, "role", "1"));
         String body = "{\"id\":" + old.getId() + "}";
         try {
             UserContext.set(1L, "this_land_cloud", null);
             mvc.perform(post("/user/pat/reset").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.scope").value("config.read"))
+                    .andExpect(jsonPath("$.data.scope").value(READ))
                     .andExpect(jsonPath("$.data.token").isNotEmpty());
             mvc.perform(post("/user/pat/reset").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(jsonPath("$.code").value(90019));

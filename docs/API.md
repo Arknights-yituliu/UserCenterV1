@@ -120,9 +120,9 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔。缺失、空白或包含不可选的权限时返回 `90003`。游戏权限须提供本人已有档案的 `payload`，缺失或不匹配返回 `10002`。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文，`payload.game_code`、`payload.game_uid` 和来源或服务器字段指定唯一授权档案。历史游戏 PAT 同样要求完整档案。同一档案允许多枚相同权限的令牌。 |
+| `/user/pat` | POST | 是 | 用户会话 | 签发一枚 PAT。`name`、`expires_in`、`scope` 必填，有效期上限 10 年零 1 个月。`scope` 仅允许 `gama-data.read`、`gama-data.write` 或两者以英文逗号组合。未选或混入其他权限时返回 `90003`。`payload` 须指定本人已有的一个游戏档案，缺失或不匹配返回 `10002`。`client_id` 只能留空或填 `this_land_cloud`，传其他值返回 `10001`。响应返回令牌明文。历史令牌沿用原验证规则。同一档案允许多枚相同权限的令牌。 |
 | `/user/pat/list` | GET | 是 | 用户会话 | 查看我的 PAT 列表（含已过期记录），按签发时间倒序；返回完整 `token` 明文、`tokenPrefix`、`scope`、有效期、`payload` 与剩余秒数。响应含凭证，须走 TLS 且不得写入访问日志/前端埋点。 |
-| `/user/pat/reset` | POST | 是 | 用户会话 | 提交 `{"id":123}` 原子重置本人有效 PAT，保留应用、名称、权限、payload 和原签发时长，返回新 ID 和新令牌。原记录失效或不属于本人返回 `90019`。 |
+| `/user/pat/reset` | POST | 是 | 用户会话 | 提交 `{"id":123}` 原子重置本人有效 PAT，保留应用、名称、权限、payload 和原签发时长，返回新 ID 和新令牌。含游戏读写之外权限的有效历史令牌返回 `90003`，原记录不变，仍可查看和撤销。原记录失效、档案不完整或不属于本人返回 `90019`。 |
 | `/user/pat/revoke` | POST | 是 | 用户会话 | 按 `id` 撤销一条 PAT（物理删行），幂等；传他人 id 返回成功但不删任何行。 |
 | `/user/pat/revoke-all` | POST | 是 | 用户会话 | 作废本人名下全部 PAT。改密、删除应用等账号侧安全事件**不联动** PAT，需用户自助调用。 |
 
@@ -218,7 +218,7 @@
 
 | API 路径 | 方法 | 是否鉴权 | 鉴权方式 | 描述 |
 |---|---|---|---|---|
-| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，游戏权限须提供本人已有档案的 `payload`，缺失或不匹配返回 `10002`。`scope` 至少包含一个系统可自助签发的权限，多个以英文逗号分隔，取值与 `/user/pat` 一致。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。同一档案允许多枚相同权限的令牌。 |
+| `/oauth2/pat` | POST | 是（refresh_token） | 请求体 `refresh_token` 校验 + 直连认证开关（direct_auth_enabled=1） | 直连应用为当前用户签发 PAT。`name`、`expires_in`、`scope` 必填，须提供本人已有游戏档案的 `payload`，缺失或不匹配返回 `10002`。`scope` 与 `/user/pat` 一致，仅允许 `gama-data.read`、`gama-data.write` 或两者组合。`client_id` 取凭证所属应用。refresh_token 不消费、不轮转。凭证无效 `90009`，未开通直连 `90014`，缺失、空白或包含不可选的权限时返回 `90003`。同一档案允许多枚相同权限的令牌。 |
 | `/oauth2/pat/list` | GET | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 查询当前用户的全部 PAT（含完整令牌明文及已过期记录），按 uid 隔离，包含用户自助及其它应用签发的令牌；clientId 仅用于准入校验，未开通直连认证返回 `90014`。 |
 | `/oauth2/pat/revoke` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 按 `id` 撤销当前用户的一条 PAT（与 user 侧一致），也支持按 `token` 明文撤销；两者必须且只能提供一个。按 uid + id/token 精确匹配，跨应用、幂等，不能撤销其它用户的令牌。 |
 | `/oauth2/pat/revoke-all` | POST | 是 | OAuth access_token + 直连认证开关（direct_auth_enabled=1） | 与 user 侧一致，撤销当前用户跨应用的全部 PAT，仅按 access_token 的 uid 删除，幂等。 |

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orange.common.enums.OAuthScope;
 import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
@@ -27,8 +28,10 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 个人访问令牌服务实现
@@ -46,6 +49,9 @@ import java.util.List;
  */
 @Service
 public class PatServiceImpl implements PatService {
+
+    private static final Set<String> PAT_SCOPES = Set.of(
+            OAuthScope.GAMA_DATA_READ.getCode(), OAuthScope.GAMA_DATA_WRITE.getCode());
 
     /** 有效期上限：与直签 access_token 同口径（10 年零 1 个月），避免「无限期」与 plusSeconds 溢出 */
     private static final long MAX_TTL_SECONDS = (365L * 10 + 31) * 24 * 60 * 60;
@@ -104,7 +110,7 @@ public class PatServiceImpl implements PatService {
      *
      * <p>refresh_token 只作凭证，不消费、不轮转；uid/client_id 全部取自凭证记录，杜绝跨应用冒签。
      * 准入与 {@code /oauth2/pat/list}、{@code /oauth2/pat/revoke} 对齐（{@code direct_auth_enabled=1}），
-     * 权限上限与用户侧一致，为系统可自助范围；refresh_token 用于确认用户与直连应用身份。
+     * 与用户自助签发一样只允许游戏读写权限；refresh_token 用于确认用户与直连应用身份。
      * 日志只记元数据，绝不落令牌明文。</p>
      *
      * @param request 签发参数（含 refresh_token）
@@ -142,7 +148,7 @@ public class PatServiceImpl implements PatService {
         if (original == null || !original.getExpireTime().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
-        OAuthScopes.requireStoredScope(original.getScope(), ResultCode.OAUTH_SCOPE_INVALID);
+        requireGameScopes(original.getScope());
         PatPayload payload = parsePayload(original);
         if (invalidProfile(original, payload)) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
@@ -340,8 +346,18 @@ public class PatServiceImpl implements PatService {
         }
     }
 
+    /** 新签发和重置共享权限限制。历史令牌仍可照常查看、验证和撤销。 */
+    private void requireGameScopes(String scope) {
+        if (!StringUtils.hasText(scope) || Arrays.stream(scope.split(",", -1))
+                .anyMatch(code -> !PAT_SCOPES.contains(code.trim()))) {
+            throw new BusinessException(ResultCode.OAUTH_SCOPE_INVALID,
+                    "个人令牌仅支持 gama-data.read 和 gama-data.write 权限");
+        }
+    }
+
     private PatIssueVO issueToken(Long uid, String clientId, String name, long expiresIn,
                                   String scope, PatPayload payload) {
+        requireGameScopes(scope);
         if (payload != null && payload.getGameCode() != null && !PatGameTarget.isSupported(payload.getGameCode())) {
             throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "不支持的 game_code");
         }
@@ -351,16 +367,14 @@ public class PatServiceImpl implements PatService {
         pat.setName(name);
         pat.setScope(scope);
         pat.setExpiresIn(expiresIn);
-        if (PatGameTarget.hasGameScope(scope)) {
-            if (!PatGameTarget.complete(payload)) {
-                throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请选择完整的游戏档案（明日方舟 UID 和来源，终末地角色和服务器）");
-            }
-            payload.setGameUid(payload.getGameUid().trim());
-            if (PatGameTarget.EF.equals(payload.getGameCode())) payload.setServerId(payload.getServerId().trim());
-            profiles.requireOwned(uid, payload);
-            // 与重置、档案删除串行化。每次主动签发都创建独立记录，不能复用同权限的旧令牌。
-            lockOwner(uid);
+        if (!PatGameTarget.complete(payload)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "请选择完整的游戏档案（明日方舟 UID 和来源，终末地角色和服务器）");
         }
+        payload.setGameUid(payload.getGameUid().trim());
+        if (PatGameTarget.EF.equals(payload.getGameCode())) payload.setServerId(payload.getServerId().trim());
+        profiles.requireOwned(uid, payload);
+        // 与重置、档案删除串行化。每次主动签发都创建独立记录，不能复用同权限的旧令牌。
+        lockOwner(uid);
         pat.setPayload(normalizePayload(payload));
         return insertToken(pat, payload);
     }

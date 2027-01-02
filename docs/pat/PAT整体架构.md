@@ -6,7 +6,7 @@
 
 ## 1. PAT 是什么，不是什么
 
-**PAT（Personal Access Token）是「用户自签的长期凭证」，与用户会话、OAuth access_token 并列的第三类凭证。**
+**PAT（Personal Access Token）是「读写游戏数据的长期凭证」，与用户会话、OAuth access_token 并列的第三类凭证。**
 
 | 维度 | 结论 |
 | --- | --- |
@@ -71,7 +71,7 @@
 
 | 代际 | 形态 | 来源 | payload | 消费端取数口径 |
 | --- | --- | --- | --- | --- |
-| 带前缀 PAT | `tlc_pat_` + 64 位小写 hex，共 72 字符 | 两个签发入口及重置 | 新签发游戏权限必填 | 指定档案或未指定时读取当前游戏最新档案 |
+| 带前缀 PAT | `tlc_pat_` + 64 位小写 hex，共 72 字符 | 两个签发入口及重置 | 新签发与重置均必填 | 指定档案或未指定时读取当前游戏最新档案 |
 | 迁移旧令牌 | 纯 64 位小写 hex | 历史迁移 | 可能为空 | 未指定时可读最新档案，禁止写入 |
 
 判据是**明文形态**（`PatUtil.isPat` / `isLegacyToken`），不是任何数据库列——当初的 `tlc_pat.source` 已删除，来源可由前缀、`client_id`、`payload` 反推。
@@ -90,7 +90,7 @@
 
 规则：
 
-- 非游戏权限可不传档案。游戏权限必须带完整档案。
+- 新签发与重置均须指定本人已有的完整游戏档案。未指定档案的旧令牌沿用原读取规则。
 - 未知键静默忽略（`ignoreUnknown=true`），旧单游戏 PAT 合并权限前需按原 scope 补充档案标识；代价是列表不再回显任意 KV。
 - 序列化后 ≤ 4KB。
 - `PatGameTarget` 统一匹配游戏、UID 和来源或服务器。
@@ -140,7 +140,8 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 复用点 | 作用 |
 | --- | --- |
-| `OAuthTokenService#resolveSelfIssuedScope` | 用户侧和直连应用签发共用，至少选择一个系统可自助签发的权限。取值不受 refresh_token 自身 scope 限制 |
+| `OAuthTokenService#resolveSelfIssuedScope` | 两种入口复用通用权限校验与去重，不受 refresh_token 自身 scope 限制 |
+| `PatServiceImpl#requireGameScopes` | 两种签发入口和重置共用，仅允许 `gama-data.read`、`gama-data.write` 或两者组合，其他权限含混选返回 `90003` |
 | `OAuthTokenService#requireDirectAuthEnabledClient` | 应用侧四个接口的统一准入：客户端启用、已审批、`direct_auth_enabled=1` |
 | `OAuthTokenService#resolveRefreshToken` | 解析请求体 refresh_token（uid / clientId / scope / familyId），不消费、不轮转 |
 
@@ -180,7 +181,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 ### 5.3 scope 判定
 
 - 控制器调用 `UserContext.requireScope(OAuthScope)`；判定逻辑是 `OAuthScope.covers(granted, required)`，按标识精确匹配，`all` 可通配。
-- 元范围 `all` **不允许自助签发**，只能由管理员写库授予机密客户端。
+- 新签发的 PAT 只支持游戏读写，读写互不包含。历史令牌按原规则验证，仍可查看和撤销。含其他权限（包括 `all`）的有效令牌重置时返回 `90003`，原记录和有效期不变。
 - PAT 的 scope 是**签发时快照**：用户之后调整应用授权，已签发的 PAT 权限不变；要变更权限就撤销重签。
 
 ### 5.4 越权防线（四层）
@@ -198,9 +199,9 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 至少包含一个权限。`client_id` 可选，游戏权限须提供本人档案 `payload`。`client_id` 只接受 `this_land_cloud` |
+| POST | `/user/pat` | 签发。`name`、`expires_in`、`scope` 必填，`scope` 只可选择游戏读、写或两者组合。`client_id` 可选，须提供本人游戏档案 `payload`。`client_id` 只接受 `this_land_cloud` |
 | GET | `/user/pat/list` | 我的全部令牌（含明文、含已过期，`expiresInSeconds` 体现剩余时间） |
-| POST | `/user/pat/reset` | 按本人有效 PAT 的 ID 原子替换，沿用原签发时长和配置 |
+| POST | `/user/pat/reset` | 按本人有效且仅含游戏读写权限的 PAT 的 ID 原子替换，沿用原签发时长和配置 |
 | POST | `/user/pat/revoke` | 按 `id` 删行，幂等 |
 | POST | `/user/pat/revoke-all` | 按 uid 删全部 |
 
@@ -210,7 +211,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/oauth2/pat` | 凭请求体 refresh_token 签发，`client_id` 取凭证所属应用，至少选择一个权限，取值与用户侧一致 |
+| POST | `/oauth2/pat` | 凭请求体 refresh_token 签发，`client_id` 取凭证所属应用，游戏读写权限与档案要求同用户侧 |
 | GET | `/oauth2/pat/list` | 当前用户的全部令牌（仅按 uid 过滤，跨应用，含用户自助签发与已过期记录） |
 | POST | `/oauth2/pat/revoke` | 按 id 或 token 二选一撤销当前用户的 PAT（跨应用），按 uid + id/token 精确匹配 |
 | POST | `/oauth2/pat/revoke-all` | 与 user 侧一致，仅按 uid 撤销当前用户全部 PAT（跨应用） |
@@ -236,7 +237,7 @@ entity/vo/pat/PatIssueVO, PatVO     签发响应 / 列表项（都含明文）
 
 | 动作 | 实现 | 语义要点 |
 | --- | --- | --- |
-| 签发 | `INSERT tlc_pat` | 明文原样入库，`name` ≤ 50，`expires_in` ∈ (0, 10年1个月]，`scope` 至少包含一个可自助签发的权限，payload 序列化 ≤ 4KB |
+| 签发 | `INSERT tlc_pat` | 明文原样入库，`name` ≤ 50，`expires_in` ∈ (0, 10年1个月]，`scope` 仅含游戏读或写权限或两者组合，档案 payload 序列化 ≤ 4KB |
 | 使用 | `SELECT ... WHERE token=? AND expire_time>now` | 每次查库；过期与不存在返回同一结果 |
 | 列表 | 按 uid（或 uid+client_id）查，不筛过期 | 过期记录仍在列表里，靠 `expiresInSeconds` 表达 |
 | 撤销 | `DELETE` | **物理删行**，没有软删、墓碑或禁用态；生效即时 |

@@ -45,7 +45,8 @@ import static org.mockito.Mockito.when;
 class PatServiceImplTest {
 
     private static final long UID = 7001L;
-    private static final String SCOPE = "user.read,config.read";
+    private static final String SCOPE = "gama-data.read,gama-data.write";
+    private static final String LEGACY_SCOPE = "user.read,config.read";
 
     @Mock
     private TlcPatMapper tlcPatMapper;
@@ -74,7 +75,10 @@ class PatServiceImplTest {
             return 1;
         });
 
-        PatIssueVO vo = service.issue(UID, request("ci-token", 3600L, SCOPE));
+        when(tlcPatMapper.lockOwner(UID)).thenReturn(UID);
+        PatIssueRequest request = request("ci-token", 3600L, SCOPE);
+        request.setPayload(endfieldPayload("123456789"));
+        PatIssueVO vo = service.issue(UID, request);
 
         assertThat(vo.getToken()).hasSize(72).startsWith("tlc_pat_");
         assertThat(vo.getTokenPrefix()).isEqualTo(vo.getToken().substring(0, 12));
@@ -84,7 +88,7 @@ class PatServiceImplTest {
         TlcPat saved = captureInserted();
         assertThat(saved.getToken()).isEqualTo(vo.getToken());
         assertThat(saved.getTokenPrefix()).isEqualTo(vo.getTokenPrefix());
-        assertThat(saved.getPayload()).isNull();
+        assertThat(saved.getPayload()).contains("Arknights:Endfield");
         assertThat(saved.getExpireTime()).isAfter(LocalDateTime.now().plusSeconds(3500));
     }
 
@@ -141,7 +145,8 @@ class PatServiceImplTest {
     void issueRejectsPayloadLargerThan4Kb() {
         when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         PatIssueRequest request = request("ci", 3600L, SCOPE);
-        request.setPayload(payload("x".repeat(5000)));
+        when(tlcPatMapper.lockOwner(UID)).thenReturn(UID);
+        request.setPayload(endfieldPayload("x".repeat(5000)));
 
         assertThatThrownBy(() -> service.issue(UID, request))
                 .isInstanceOf(BusinessException.class)
@@ -150,15 +155,15 @@ class PatServiceImplTest {
     }
 
     @Test
-    void issueStoresEmptyPayloadAsNull() {
-        when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
+    void issueRejectsEmptyPayload() {
         when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         PatIssueRequest request = request("ci", 3600L, SCOPE);
         request.setPayload(new PatPayload());
 
-        service.issue(UID, request);
-
-        assertThat(captureInserted().getPayload()).isNull();
+        assertThatThrownBy(() -> service.issue(UID, request))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", 10002);
+        verify(tlcPatMapper, never()).insert(any(TlcPat.class));
     }
 
     @Test
@@ -166,8 +171,8 @@ class PatServiceImplTest {
         when(tlcPatMapper.insert(any(TlcPat.class))).thenReturn(1);
         when(oauthTokenService.resolveSelfIssuedScope(SCOPE)).thenReturn(SCOPE);
         PatIssueRequest request = request("ci", 3600L, SCOPE);
-        request.setPayload(payload("123456789"));
-        request.getPayload().setServerId("1");
+        when(tlcPatMapper.lockOwner(UID)).thenReturn(UID);
+        request.setPayload(endfieldPayload("123456789"));
 
         PatIssueVO vo = service.issue(UID, request);
 
@@ -383,8 +388,8 @@ class PatServiceImplTest {
         });
 
         PatIssueByRefreshRequest request = refreshRequest("refresh-raw", "ci-token", 3600L, SCOPE);
-        request.setPayload(payload("123456789"));
-        request.getPayload().setServerId("1");
+        when(tlcPatMapper.lockOwner(UID)).thenReturn(UID);
+        request.setPayload(endfieldPayload("123456789"));
         PatIssueVO vo = service.issueByRefreshToken(request);
 
         assertThat(vo.getClientId()).isEqualTo("app-alpha");
@@ -411,7 +416,8 @@ class PatServiceImplTest {
                 .thenReturn("gama-data.write");
 
         var request = refreshRequest("refresh-raw", "ci", 3600L, "gama-data.write");
-        var target = payload("123");
+        var target = new PatPayload();
+        target.setGameUid("123");
         target.setGameCode("Arknights");
         target.setSource("skland");
         request.setPayload(target);
@@ -482,8 +488,10 @@ class PatServiceImplTest {
         return new OAuthTokenService.RefreshTokenPrincipal(UID, clientId, scope, "family-1");
     }
 
-    private PatPayload payload(String gameUid) {
+    private PatPayload endfieldPayload(String gameUid) {
         PatPayload payload = new PatPayload();
+        payload.setGameCode("Arknights:Endfield");
+        payload.setServerId("1");
         payload.setGameUid(gameUid);
         return payload;
     }
@@ -520,7 +528,7 @@ class PatServiceImplTest {
         old.setName("old-name");
         old.setToken("old-token");
         old.setTokenPrefix("tlc_pat_old");
-        old.setScope(SCOPE);
+        old.setScope(LEGACY_SCOPE);
         old.setExpiresIn(86400L);
         old.setExpireTime(LocalDateTime.now().plusSeconds(86400));
         old.setPayload("{\"keep\":\"me\"}");
@@ -550,7 +558,7 @@ class PatServiceImplTest {
 
         assertThat(principal.getUid()).isEqualTo(UID);
         assertThat(principal.getClientId()).isEqualTo("this_land_cloud");
-        assertThat(principal.getScope()).isEqualTo(SCOPE);
+        assertThat(principal.getScope()).isEqualTo(LEGACY_SCOPE);
         assertThat(principal.getPayload().getGameUid()).isEqualTo("123456789");
         assertThat(principal.getPayload().getServerId()).isEqualTo("1");
         assertThat(principal.isPrefixed()).isTrue();

@@ -21,7 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** 客户端登记范围、用户自定义授权和 PAT 可选范围的计算与同步。 */
+/** 客户端登记范围、用户自定义授权和通用自助签发范围的计算与同步。 */
 final class OAuthScopes {
     private static final Set<String> SELECTABLE = Collections.unmodifiableSet(
             new LinkedHashSet<>(OAuthScope.selectable().stream().map(OAuthScope::getCode).toList()));
@@ -234,7 +234,7 @@ final class OAuthScopes {
         return String.join(",", scopes);
     }
 
-    /** PAT 只能从已有权限中选择，未指定时按枚举顺序列出所有可覆盖的权限。 */
+    /** 按凭证已有权限收窄自助范围，未指定时按枚举顺序列出所有可覆盖的权限。 */
     String resolveSelfIssuedScopeWithin(String heldScope, String requestedScope) {
         if (StringUtils.hasText(requestedScope)) {
             String narrowed = narrowScope(heldScope, requestedScope);
