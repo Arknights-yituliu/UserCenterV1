@@ -21,6 +21,7 @@ import com.orange.service.EmailCodeService;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.RevokeService;
 import jakarta.validation.Validator;
+import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -289,6 +290,27 @@ class OAuthLegacyLoginSecurityTest {
             verify(redisTemplate).expire(RedisKeyUtil.rate("direct-register-ip", ip), 600L, TimeUnit.SECONDS);
         }
         verifyNoInteractions(userInfoMapper, emailCodeService);
+    }
+
+    @Test
+    void directRegistrationChecksNicknameBeforeConsumingCodeOrChannel() {
+        var request = new RegisterRequest();
+        request.setEmail("demo@example.test");
+        request.setUserName("demo_01");
+        request.setVerificationCode("012345");
+        request.setPassword("demo1234");
+        request.setNickname("云".repeat(37));
+        when(valueOperations.get(RedisKeyUtil.directChannel("channel")))
+                .thenReturn("{\"clientId\":\"client-1\"}");
+        when(oauthClientMapper.selectById("client-1")).thenReturn(encryptedClient(true));
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            when(validator.validate(request)).thenReturn(factory.getValidator().validate(request));
+            var error = assertThrows(BusinessException.class,
+                    () -> service.directRegister("channel", request, "127.0.0.1"));
+            assertEquals("昵称长度不能超过 36 位", error.getMessage());
+        }
+        verifyNoInteractions(userInfoMapper, emailCodeService);
+        verify(redisTemplate, never()).delete(RedisKeyUtil.directChannel("channel"));
     }
 
     @Test
