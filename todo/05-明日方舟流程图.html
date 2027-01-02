@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>明日方舟 流程图 · UserCenterV1</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142b3e;--soft:#596d80;--line:#dce4eb;--teal:#00796e;--paper:#f7f9fc;--mono:Consolas,"Microsoft YaHei",monospace}
+body{margin:0;background:white;color:var(--ink);font:14px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}button,a{touch-action:manipulation}button{background:none;border:none;padding:0;cursor:pointer}a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #249acf;outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:.4px}svg{display:block}.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,nav,.row,.tool,.controls,.legend,.source,.go,.jump,.tag,.result{display:flex;align-items:center}
+header{padding:0 24px;gap:13px;min-height:68px;border-bottom:1px solid #edf1f5}
+.logo{background:#086d67;border-radius:11px;color:white;display:grid;place-items:center;width:36px;height:36px}.logo .i{width:24px;height:24px}
+.brand{font-size:13px;color:var(--soft);border-left:1px solid var(--line);padding-left:14px}.spacer{flex:1}
+.tool{justify-content:center;width:36px;height:36px;border-radius:7px;color:var(--soft);flex:none}.tool:hover,.tool[aria-pressed=true],.jump:hover,.result:hover,.result:focus{background:#eaf4f4;color:#006c64}
+.search{position:relative;display:flex;align-items:center;width:min(300px,32vw);color:var(--soft)}
+.search>.i{position:absolute;left:11px;pointer-events:none}.search kbd{position:absolute;right:10px;border:1px solid var(--line);border-radius:4px;padding:0 6px;background:white;font:12px/19px var(--mono)}
+input{border:1px solid var(--line);background:#f7f9fb;border-radius:9px;padding:8px 34px 8px 37px;font-size:13px;width:100%;height:37px}
+#matches{position:absolute;z-index:9;right:0;top:44px;background:white;border-radius:12px;box-shadow:0 9px 30px #182a4126;max-height:min(460px,65vh);overflow:auto;width:min(440px,94vw);border:1px solid var(--line);padding:6px}
+.result{text-align:left;padding:9px;gap:12px;border-radius:6px;width:100%}.result small{display:block;color:var(--soft);overflow-wrap:anywhere}.result>span:first-child{font-size:12px;color:var(--teal);width:75px;flex:none}
+nav{gap:clamp(12px,2vw,34px);padding:0 24px;min-height:49px;overflow:auto;flex:none;scrollbar-width:thin;border-bottom:1px solid var(--line)}
+nav button{height:48px;flex:none;border-bottom:3px solid transparent;padding:3px 1px 0;display:flex;align-items:center;gap:7px;color:var(--soft);font-weight:500}
+nav button:hover,nav button[aria-current]{color:var(--teal)}nav button[aria-current]{font-weight:700;border-color:currentColor}
+nav b{font:12px var(--mono);color:#778a99}nav button[aria-current] b{color:inherit}
+main{flex:1;min-height:0;display:flex}
+section{flex:1;min-width:0;min-height:0;background:var(--paper);display:flex;flex-direction:column}
+.row{min-height:54px;padding:0 20px;gap:10px;flex-wrap:wrap}h2{font-size:16px;font-weight:650}
+.legend{font-size:12px;gap:14px;color:var(--soft)}.legend span{display:flex;align-items:center;gap:5px}.legend .i{color:var(--tone);width:15px;height:15px}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(#cfd9e4 .95px,transparent 1px);background-size:19px 19px;user-select:none;min-height:0}
+#stage.drag{cursor:grabbing}#world{position:absolute;transform-origin:0 0}
+#world>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.in{--tone:#2659ae;--tint:#e9f1ff}.step{--tone:#08766d;--tint:#dff6f0}.check{--tone:#995509;--tint:#fff2d8}.db{--tone:#7148af;--tint:#f2ebff}.ok{--tone:#107350;--tint:#e0f6ed}.stop{--tone:#b0394b;--tint:#ffeaeb}
+.node{position:absolute;background:#fff;border:1.5px solid #cad6df;border-radius:13px;box-shadow:0 3px 6px #23365109;display:flex;flex-direction:column;justify-content:center;text-align:left;padding:0 15px;gap:6px}
+.node.stop{border-color:#ebc7cc;background:#fffafb}.node.ok{border-color:#a9dacf;background:#f7fffb}.node.check{border-color:#e5cea8;background:#fffdf8}
+.node:hover{border-color:var(--tone);box-shadow:0 3px 12px #244b6417}
+.node[aria-pressed=true]{border-color:var(--tone);box-shadow:0 0 0 1.5px var(--tone),0 0 0 6px var(--tint);z-index:1}
+.node strong{display:flex;gap:9px;align-items:center;font-size:16px;white-space:nowrap;letter-spacing:.2px}
+.sign{color:var(--tone);background:var(--tint);border-radius:8px;width:29px;height:29px;display:grid;place-items:center;flex:none}
+.node small{font:13px/1.5 var(--mono);color:#506478;white-space:nowrap}.node .more{position:absolute;right:11px;top:16px;width:14px;height:14px;color:#79909c}
+.edge{fill:none;stroke-width:1.85;stroke-linecap:round}.lbl{font-size:13px;fill:#516679;text-anchor:middle;paint-order:stroke;stroke:var(--paper);stroke-width:7;stroke-linejoin:round}
+footer{display:flex;align-items:center;padding:12px 20px 17px;gap:12px;font-size:12px;color:var(--soft)}
+.controls{padding:3px;background:white;box-shadow:0 2px 6px #22395009;border:1px solid var(--line);border-radius:10px;gap:1px}
+#zoom{font:14px var(--mono);width:59px;justify-content:center}
+.sep{margin:0 4px;border-left:1px solid var(--line);height:21px}
+aside{width:clamp(305px,26vw,398px);border-left:1px solid var(--line);display:flex;flex-direction:column}
+aside[hidden]{display:none}
+aside .row{border-bottom:1px solid #edf1f5;min-height:54px;color:var(--soft);font-size:13px;padding:0 14px 0 22px}
+#detail{overflow:auto;padding:22px 23px 30px;overflow-wrap:anywhere;scrollbar-width:thin}
+.tag{display:inline-flex;background:var(--tint);color:var(--tone);gap:5px;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600}.tag .i{width:15px;height:15px}
+h3{font-size:21px;margin:9px 0 1px}.sub{font:13px/1.6 var(--mono);color:var(--soft);margin-bottom:15px}
+p,li{line-height:1.85;color:#344b5f}ul{margin:12px 0 0;padding-left:18px}li+li{margin-top:7px}li::marker{color:#5b9d97}
+.go,.jump{width:100%;justify-content:space-between;border-radius:8px;padding:10px 12px;text-align:left}
+.go{background:#08786f;color:white;font-weight:600;margin:19px 0 0}.go:hover{background:#00675e}
+.jump{margin:5px 0;background:#f5f8fa;font-size:13px}.jump small{color:var(--soft)}
+.block{border-top:1px solid #e7edf2;padding-top:15px;margin-top:20px}.label{font-size:12px;font-weight:600;color:var(--soft);margin-bottom:8px;letter-spacing:1px}
+.source{font:12.5px/1.5 var(--mono);gap:8px;padding:5px 0}.source .i{width:15px;height:15px}.source span{min-width:0}
+.info{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
+@media(max-width:1120px){.legend{gap:9px}.hint{display:none}nav{gap:16px}.row{padding:0 13px}aside{width:295px}#detail{padding:18px}header{padding:0 16px}.legend span:nth-last-child(2){display:none}}
+@media(max-width:930px){.legend{display:none}.brand{display:none}}
+@media(max-width:790px){
+header{min-height:56px;gap:8px;padding:0 11px}h1{font-size:17px}.logo{width:30px;height:30px}.search{width:min(42vw,240px)}.search input{padding-right:8px}.search kbd{display:none}
+#matches{position:fixed;top:51px;right:3vw}nav{padding:0 12px;min-height:43px}nav button{height:42px}main{flex-direction:column}
+aside{height:35%;width:100%;border-left:0;border-top:1px solid var(--line)}aside .row{min-height:40px;padding:0 10px 0 15px}
+#detail{padding:11px 16px 22px}h3{font-size:18px;display:inline;margin:0 0 0 9px}.sub{margin:6px 0}footer{padding:6px 12px;justify-content:center;gap:0}
+.row{min-height:38px}h2{font-size:14px}.tool{height:34px}.controls .tool{width:40px}#zoom{width:55px}
+}
+@media(max-width:485px){#full{display:none}.search{flex:1}.search input{font-size:12px}.logo{display:none}header .spacer{display:none}.search input{padding-left:31px}footer .spacer{display:none}}
+@media(max-height:520px){header{min-height:44px}nav,nav button{height:36px;min-height:36px}.row{min-height:37px}footer{padding:2px 11px}.controls .tool{height:28px}main{flex-direction:row}aside{width:38%;height:100%}.legend,.hint{display:none}}
+.touchHint{display:none}
+@media(max-width:790px){.touchHint{display:inline;margin-left:12px;font-size:11px}}
+@media(max-width:340px){.touchHint{display:none}}
+.compact .node{padding:3px 6px;gap:4px;align-items:center;text-align:center}
+.compact .node strong{flex-direction:column;gap:4px;font-size:17px;line-height:1.26;letter-spacing:0;white-space:normal;text-wrap:balance}
+.compact .node small{max-width:100%;overflow-wrap:anywhere;white-space:normal;line-height:1.18}
+.compact .node .more{top:7px;right:7px}
+.compact .sign{width:25px;height:25px}
+[hidden]{display:none!important}
+#directory{background:#f1f7f7;border:1px solid #d8e7e6;border-radius:8px;max-width:200px;padding:7px 9px;color:#096861;font:inherit;font-size:13px;cursor:pointer}
+.endpoint{padding:5px 0;color:#1f5764;font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+@media(max-width:790px){#directory{max-width:125px}.logo{display:none}h1{font-size:15px}}
+@media(max-width:650px){header{flex-wrap:wrap;gap:6px;padding:7px 12px}header .spacer{display:none}#directory{margin-left:auto;max-width:48vw}#full{display:none}.search{width:100%;flex:auto}#matches{top:85px}input{height:32px}.search input{font-size:13px}}
+@media(max-width:375px){#directory{max-width:40vw}}
+</style>
+</head>
+<body>
+<header>
+<div class="logo" data-icon="flow"></div><h1>明日方舟 流程图</h1><select id="directory" aria-label="全部 28 张流程图" title="跳转到任意模块或流程"></select>
+<div class="spacer"></div>
+<div class="search"><span data-icon="search" style="position:absolute;left:11px;pointer-events:none"></span><input id="query" type="search" aria-label="搜索接口、节点、错误码或类名" placeholder="搜索全项目接口或本图内容" autocomplete="off"><kbd>/</kbd><div id="matches" hidden></div></div>
+<button class="tool" id="full" title="切换全屏" aria-label="切换全屏" data-icon="full"></button>
+</header>
+<nav aria-label="选择流程"></nav>
+<main>
+<section aria-label="流程画布">
+<div class="row"><h2 id="heading"></h2><div class="spacer"></div><div class="legend"></div>
+<button id="toggle" class="tool" aria-label="显示或隐藏详情" title="显示或隐藏详情" data-icon="panel" aria-pressed="true"></button></div>
+<div id="stage" aria-label="滚轮缩放，拖动画布，点击节点查看说明"><div id="world"></div></div>
+<footer><div class="controls">
+<button class="tool" id="minus" aria-label="缩小" title="缩小 (-)" data-icon="minus"></button><button id="zoom" class="tool" aria-label="恢复原始比例" title="恢复 100%">100%</button>
+<button class="tool" id="plus" aria-label="放大" title="放大 (+)" data-icon="plus"></button>
+<div class="sep"></div><button class="tool" id="fit" aria-label="适应画布" title="适应画布 (0)" data-icon="fit"></button>
+</div><span class="spacer"></span><span class="hint">滚轮缩放　·　拖动画布　·　点击节点查看详情</span><span class="touchHint">双指缩放 · 拖动平移</span></footer>
+</section>
+<aside><div class="row"><span data-icon="panel"></span>节点详情<div class="spacer"></div><button class="tool" id="close" aria-label="收起详情" title="收起详情" data-icon="close"></button></div><div id="detail" aria-live="polite"></div></aside>
+</main>
+<script>
+'use strict';
+const paths = {
+  "AkAccountController": "src/main/java/com/orange/controller/user/AkAccountController.java",
+  "OAuthAkAccountController": "src/main/java/com/orange/controller/oauth/OAuthAkAccountController.java",
+  "AkAccountServiceImpl": "src/main/java/com/orange/service/impl/AkAccountServiceImpl.java",
+  "AkOperatorSaveExecutor": "src/main/java/com/orange/service/impl/AkOperatorSaveExecutor.java",
+  "AkOperatorStateCustomServiceImpl": "src/main/java/com/orange/service/impl/AkOperatorStateCustomServiceImpl.java",
+  "AkAccountUnbindExecutor": "src/main/java/com/orange/service/impl/AkAccountUnbindExecutor.java",
+  "SklandController": "src/main/java/com/orange/controller/SklandController.java",
+  "SklandAuthServiceImpl": "src/main/java/com/orange/service/impl/SklandAuthServiceImpl.java",
+  "OperatorSaveRequest": "src/main/java/com/orange/entity/dto/akoperator/OperatorSaveRequest.java",
+  "AkOperatorStateCustomSaveExecutor": "src/main/java/com/orange/service/impl/AkOperatorStateCustomSaveExecutor.java",
+  "AkOperatorBatch": "src/main/java/com/orange/service/impl/AkOperatorBatch.java",
+  "AkOperatorConverter": "src/main/java/com/orange/service/impl/AkOperatorConverter.java",
+  "AkOperatorStateStatisticsScheduler": "src/main/java/com/orange/service/scheduler/AkOperatorStateStatisticsScheduler.java",
+  "AkSkinStatisticsScheduler": "src/main/java/com/orange/service/scheduler/AkSkinStatisticsScheduler.java",
+  "AkOperatorStateStatisticsServiceImpl": "src/main/java/com/orange/service/impl/AkOperatorStateStatisticsServiceImpl.java",
+  "AkOperatorStatistics": "src/main/java/com/orange/service/impl/AkOperatorStatistics.java",
+  "AkSkinStatisticsServiceImpl": "src/main/java/com/orange/service/impl/AkSkinStatisticsServiceImpl.java",
+  "AkOperatorStateStatisticsController": "src/main/java/com/orange/controller/open/AkOperatorStateStatisticsController.java",
+  "AkSkinStatisticsController": "src/main/java/com/orange/controller/open/AkSkinStatisticsController.java"
+};
+const raw = `@ak|档案管理|森空岛账号与个人存档|ak10
+ak10|10|in|管理本人档案|/user · /oauth2|读取列表后用 akUid 与 source 区分森空岛账号和个人存档。|OAuth 读取和修改分别要求 gama-data.read 和 gama-data.write。|AkAccountController.listAccounts OAuthAkAccountController.listAccounts AkAccountServiceImpl.listBoundAccounts|
+ak00|00|step|绑定森空岛|同步游戏数据|常规森空岛保存路径维护账号绑定。|PAT 需要事先有本人档案，不能靠上传建立新绑定。|AkOperatorSaveExecutor|saveAk10
+ak20|20|check|创建个人存档|POST profiles|未传存档 UID 时锁用户并分配空位，最多 10 个档案位。显式 UID 需符合本人存档规则。|检查建档频率，skland 是保留来源。已有指定存档可直接返回。|AkAccountController.createProfile OAuthAkAccountController.createProfile AkOperatorStateCustomServiceImpl.createProfile|
+ak11|11|db|合并两类来源|绑定表 + 自定义表|按用户读取两类绑定、附加备注和默认标记，再进行排序。|普通列表的默认偏好与历史 PAT 的动态最新选择相互独立。|AkAccountServiceImpl.listBoundAccounts|
+ak01|01|step|备注与默认|note / default|按来源和目标字段核验归属，更新备注或默认展示档案。|切换默认来源不会修改已签发 PAT 的绑定。|OAuthAkAccountController.updateAccountNote AkAccountController.updateAccountNote OAuthAkAccountController.setDefaultSource AkAccountController.setDefaultSource|
+ak12|12|check|读取干员|GET operators|会话可按默认来源取数。OAuth 需要同时提供非空 akUid 和 source。|按对应来源查已持有干员。PAT 额外按授权档案过滤。|AkAccountController.listOperators OAuthAkAccountController.listOperators AkAccountServiceImpl.listOperators|read
+ak02|02|ok|物品与皮肤|items / skins|物品查询使用已绑定游戏账号 UID，用户和 OAuth 均有入口。|已拥有皮肤的个人查询在用户会话侧提供。|OAuthAkAccountController.listItems AkAccountController.listItems AkAccountController.listSkins|
+ak21|21|check|删除或解绑|DELETE profiles|根据来源选择解绑森空岛或删除个人存档。另有按 akUid 解绑的入口。|核对所属用户与目标，避免影响同一用户的另一来源。|OAuthAkAccountController.unbindAccount AkAccountController.unbindAccount OAuthAkAccountController.deleteProfile AkAccountController.deleteProfile AkAccountServiceImpl.deleteProfile|
+ak22|22|db|清理关联授权|精确撤销该档案 PAT|解绑成功后清除指向目标的默认偏好，并按用户、游戏、UID 和来源撤销对应的固定 PAT。|个人存档删除另行清理其干员数据。|AkAccountUnbindExecutor AkOperatorStateCustomServiceImpl.deleteProfile|linked
+>ak10 ak00 同步,ak10 ak20 建档,ak10 ak11 列表,ak00 ak11,ak20 ak11,ak11 ak01 编辑,ak11 ak12 读取,ak11 ak21 移除,ak12 ak02 另查,ak21 ak22
+@sky|森空岛接入|扫码与通行证兑换|sky10
+sky10|10|in|选择接入方式|/skland|可以从扫码开始，也可以使用已有鹰角通行证凭证。|此流程用于获取外部凭证或明日方舟角色列表，本地数据保存需要单独调用。|SklandController|
+sky00|00|step|申请二维码|POST qr/create|请求上游创建扫码任务，返回 scanId 和二维码内容。|若上游未返回扫码地址，使用 scanId 构造对应的扫码链接。|SklandController.createQrLogin SklandAuthServiceImpl.createQrLogin|
+sky01|01|check|查询扫码结果|POST qr/check|按 scanId 查询状态。status 为 0 时要求响应提供一次性 scanCode。|未确认时返回状态与消息。已确认但缺少必要字段则报告上游异常。|SklandController.checkQrLogin SklandAuthServiceImpl.checkQrLogin|
+sky02|02|step|换取通行证|scanCode|用户确认后，服务使用一次性扫码结果换取鹰角通行证凭证。|后续与直接提供通行证的入口共享兑换逻辑。|SklandAuthServiceImpl.exchangeHgToken|
+sky20|20|in|已有通行证|hg/cred-token|调用凭证兑换接口可直接取得森空岛凭证。|另一条 player-binding 入口在兑换后继续查询绑定信息。|SklandController.getCredAndTokenByHgToken SklandController.getPlayerBindingsByHgToken SklandAuthServiceImpl|
+sky11|11|step|申请授权码|grant|使用通行证向外部服务申请一次性授权码。|检查上游状态并提取必要字段。|SklandAuthServiceImpl.grant|
+sky12|12|ok|获得森空岛凭证|cred 与签名令牌|用授权码换取森空岛凭证，扫码确认成功或单独兑换时均可返回。|上游需设备验证等情况会通过异常消息反馈。|SklandAuthServiceImpl.generateCredByCode|
+sky22|22|ok|查询绑定角色|hg/player-binding|需要角色信息时继续向上游查询绑定列表，提取明日方舟角色、昵称及渠道信息。|返回的外部绑定列表与用户中心已保存的本地档案分开管理。|SklandAuthServiceImpl.getPlayerBindingsByHgToken|ak10
+sky21|21|stop|上游异常|40005|上游请求、响应解析或凭证兑换失败时进入异常处理。|不写入用户中心的游戏档案。|SklandAuthServiceImpl.outerError|
+>sky10 sky00 扫码,sky10 sky20 已有,sky00 sky01,sky01 sky02 确认,sky02 sky11,sky20 sky11,sky11 sky12 成功,sky11 sky21 异常,sky12 sky22 选查
+@saveAk|干员上传|保存路径与增量变更|saveAk10
+saveAk10|10|in|接收干员上传|POST operators/save|用户会话、OAuth 和 PAT 三个保存入口共用请求体和保存服务。|完整请求体最多 10 MiB，干员、物品、皮肤上限分别为 1000、3000、2000 条。|OAuthAkAccountController.saveOperators AkAccountController.saveOperators OperatorSaveRequest|upload
+saveAk11|11|check|按来源分流|source + operators|要求非空来源和干员列表。来源为 skland 时读取 playerInfo.akUid，其他来源读取完整个人存档 UID。|PAT 在控制器和事务内分别核对实际档案。|AkAccountServiceImpl.saveOperators|
+saveAk01|01|step|森空岛数据|账号级限流|按游戏账号申请 2 秒上传名额。频率过高返回 30006，限流服务不可用返回 40003。|进入保存事务后维护绑定、物品、皮肤、玩家快照与干员。|AkOperatorSaveExecutor.save AkAccountServiceImpl.acquireSaveQuota|
+saveAk21|21|step|个人存档数据|已有存档 · 仅干员|检查本人已有存档、UID 与来源。|请求包含非空物品、皮肤或玩家数据时拒绝，不自动新建存档。|AkOperatorStateCustomSaveExecutor.save|
+saveAk02|02|db|同步附属数据|物品 · 皮肤 · 快照|在森空岛事务中按上传内容分别保存附属数据。|皮肤按完整集合处理，不宜拆分成多次独立提交。|AkOperatorSaveExecutor|
+saveAk22|22|db|锁定个人存档|subaccountUid|按用户和存档定位，在当前绑定下写干员。|上传只更新目标个人存档，不能以此证明原始外部数据的来源。|AkOperatorStateCustomSaveExecutor|
+saveAk12|12|check|比对干员状态|新增 / 更新 / 未变|按 ID 比较新旧数据。信赖缺省时保留旧值，新增默认 0，显式 0 可清零。|owned 缺省时森空岛按 1，个人存档按 0。|AkOperatorBatch AkOperatorConverter|
+saveAk13|13|ok|返回变更计数|OperatorSaveResultVO|返回新增、更新与未变数量。|后续常规干员查询只展示已持有记录。|AkOperatorBatch.save|
+saveAk23|23|stop|并发冲突|40004|可重试的保存冲突由批处理逻辑进行有限次重试。|耗尽次数后报告冲突，调用方可稍后重新提交。|AkOperatorBatch.retry|
+>saveAk10 saveAk11,saveAk11 saveAk01 同步,saveAk11 saveAk21 个人,saveAk01 saveAk02,saveAk21 saveAk22,saveAk02 saveAk12,saveAk22 saveAk12,saveAk12 saveAk13 成功,saveAk12 saveAk23 冲突
+@stats|公开统计|干员养成与皮肤持有统计|stats10
+stats10|10|in|每小时触发|Spring 调度|干员统计在每小时第 5 分钟，皮肤统计在第 10 分钟。|统计服务异步接管任务，通过实例内运行标志避免同类型任务重叠。|AkOperatorStateStatisticsScheduler AkSkinStatisticsScheduler|
+stats01|01|db|扫描干员数据|按主键分批|在长事务外分批查询干员数据，避免持有整个扫描周期的数据库快照。|累加已持有干员的属性分布，同时保留每个账号最近变更时间。|AkOperatorStateStatisticsServiceImpl.collectOperatorStatistics|
+stats02|02|step|计算有效样本|实装时间 · 最近变更|将账号最近一次干员数据变更时间与干员实装时间比较。|重复上传且属性无变化不会推进变更时间，统计样本可能较保守。|AkOperatorStatistics|
+stats21|21|db|扫描皮肤数据|按主键分批|按皮肤编码累计持有账号数，并归集出现过的不同游戏 UID。|同一账号同一皮肤只有一条记录，行数即可表示持有数。|AkSkinStatisticsServiceImpl.collectSkinStatistics|
+stats22|22|step|计算皮肤持有率|仅统计上报账号|分母取本轮出现过的不同账号数。|未上报皮肤的绑定账号不纳入分母，避免误计为没有皮肤。|AkSkinStatisticsServiceImpl|
+stats12|12|db|事务替换快照|两张结果表独立更新|每个任务分别在短事务中清空并重建对应结果，不将扫描纳入写事务。|查询接口读取已生成的快照，不触发全量扫描。|AkOperatorStateStatisticsServiceImpl.refreshOperatorStatistics AkSkinStatisticsServiceImpl.refreshSkinStatistics|
+stats03|03|ok|干员结果|普通 / V2|两个公开入口提供干员统计，V2 使用另一套字段命名。|两者共用最近一轮统计数据。|AkOperatorStateStatisticsController.list AkOperatorStateStatisticsController.listV2|
+stats23|23|ok|皮肤结果|请求参数 key|查询前核对 key，缺失或不符返回 80008。|通过后按皮肤编码返回统计结果。|AkSkinStatisticsController.list|
+>stats10 stats01 干员,stats10 stats21 皮肤,stats01 stats02,stats21 stats22,stats02 stats12,stats22 stats12,stats12 stats03 干员,stats12 stats23 皮肤`;
+const group=5, groups=["00-项目总览","01-账号与会话","02-OAuth授权","03-PAT","04-配置与排班","05-明日方舟","06-终末地"], labels=["项目总览","账号与会话","OAuth授权","PAT","配置与排班","明日方舟","终末地"];
+const directory=[[0,"map","项目总览","map10"],[0,"gate","请求分派","gate10"],[0,"ops","后台任务","ops10"],[1,"login","注册与登录","login10"],[1,"profile","资料与设备","profile10"],[1,"erase","账户注销","erase10"],[2,"client","客户端管理","client10"],[2,"authorize","授权码","authorize00"],[2,"exchange","换发与轮转","exchange00"],[2,"grants","授权管理","grants10"],[2,"directLogin","直连与迁移","directLogin00"],[3,"overview","全流程","issue"],[3,"create","签发","scope"],[3,"verify","请求鉴权","head"],[3,"target","档案判定","classify"],[3,"read","读取数据","read"],[3,"write","写入数据","upload"],[3,"manage","列表与重置","list"],[3,"revoke","撤销与失效","manual"],[4,"config","用户配置","config10"],[4,"schedule","个人排班","schedule10"],[5,"ak","档案管理","ak10"],[5,"sky","森空岛接入","sky10"],[5,"saveAk","干员上传","saveAk10"],[5,"stats","公开统计","stats10"],[6,"ef","角色与快照","ef10"],[6,"pool","寻访导入","pool00"],[6,"income","资源流水","income10"]], targets={"map00":[0,"公开与独立入口"],"login00":[1,"申请邮箱验证码"],"login01":[1,"创建注册用户"],"login11":[1,"验证登录凭证"],"login20":[1,"找回密码"],"login22":[1,"更新密码"],"login23":[1,"清理会话"],"profile01":[1,"查询资料"],"profile02":[1,"更新个人资料"],"profile11":[1,"是否已绑定邮箱？"],"profile12":[1,"验证双邮箱"],"profile21":[1,"设备列表"],"profile22":[1,"指定设备可下线？"],"erase00":[1,"会话申请"],"erase20":[1,"刷新令牌申请"],"client00":[2,"选择权限"],"client10":[2,"注册客户端"],"client12":[2,"管理本人客户端"],"client02":[2,"更新配置或密钥"],"client22":[2,"启用或停用"],"client23":[2,"删除客户端"],"authorize00":[2,"发起授权"],"authorize20":[2,"跳转登录页"],"authorize01":[2,"写入确认单"],"authorize02":[2,"确认还是拒绝？"],"exchange00":[2,"请求令牌"],"grants10":[2,"查看本人授权"],"grants01":[2,"展示授权项"],"grants02":[2,"追加权限"],"grants12":[2,"取消部分权限"],"grants21":[2,"撤销整个应用"],"grants20":[2,"客户端撤销单枚"],"directLogin00":[2,"直连发起"],"directLogin01":[2,"前端提交凭证"],"directLogin03":[2,"兑换账户与令牌"],"directLogin20":[2,"服务端迁移兑换"],"personal":[3,"用户自助签发"],"refresh":[3,"应用代签"],"read":[3,"请求列表或详情"],"akRead":[3,"明日方舟返回"],"efRead":[3,"终末地返回"],"upload":[3,"上传游戏数据"],"akSave":[3,"明日方舟上传"],"efSave":[3,"终末地上传"],"selfList":[3,"用户查看"],"clientList":[3,"直连应用查看"],"reset":[3,"用户申请重置"],"manual":[3,"用户主动撤销"],"clientDel":[3,"直连应用撤销"],"linked":[3,"关联目标匹配？"],"config00":[4,"查询列表与配额"],"config20":[4,"删除配置"],"config11":[4,"选择保存方式"],"schedule00":[4,"本人列表"],"schedule20":[4,"删除排班"],"schedule11":[4,"保存排班"],"schedule03":[4,"按编号公开查询"],"ef00":[6,"账号列表与备注"],"ef01":[6,"读取玩家数据"],"ef11":[6,"校验上传参数"],"ef20":[6,"删除本人档案"],"pool00":[6,"创建寻访任务"],"pool01":[6,"轮询任务"],"pool02":[6,"查询寻访数据"],"income00":[6,"读取已有键"],"income02":[6,"用户主动保存"],"income13":[6,"读取本人流水"],"income23":[6,"查询任务状态"]};
+const routes=[["GET /","map00"],["POST /skland/hg/cred-token","sky20"],["POST /skland/hg/player-binding","sky20"],["POST /skland/qr/create","sky00"],["POST /skland/qr/check","sky01"],["GET /oauth2/ak-accounts","ak10"],["POST /oauth2/ak-accounts/note/update","ak01"],["GET /oauth2/ak-accounts/operators","ak12"],["POST /oauth2/ak-accounts/default/update","ak01"],["DELETE /oauth2/ak-accounts","ak21"],["GET /oauth2/ak-accounts/items","ak02"],["POST /oauth2/ak-accounts/operators/save","saveAk10"],["POST /oauth2/ak-accounts/profiles","ak20"],["DELETE /oauth2/ak-accounts/profiles","ak21"],["POST /oauth2/config/save","config11"],["POST /oauth2/config/save-if-match","config11"],["GET /oauth2/config/quota","config00"],["GET /oauth2/config/list","config00"],["POST /oauth2/config/delete","config20"],["POST /oauth2/account/send-delete-code","erase20"],["POST /oauth2/account/delete","erase20"],["GET /oauth2/authorize","authorize00"],["POST /oauth2/authorize","authorize00"],["POST /oauth2/ticket","authorize20"],["GET /oauth2/consent/info","authorize01"],["POST /oauth2/consent","authorize02"],["POST /oauth2/token","exchange00"],["POST /oauth2/revoke","grants20"],["GET /oauth2/userinfo","profile01"],["GET /oauth2/ef-accounts","ef00"],["POST /oauth2/ef-accounts/note/update","ef00"],["GET /oauth2/ef-accounts/player-data","ef01"],["POST /oauth2/ef-accounts/player-data/save","ef11"],["POST /oauth2/ef-pool-records/create-task","pool00"],["GET /oauth2/ef-pool-records/check-task","pool01"],["GET /oauth2/ef-pool-records/accounts","pool02"],["GET /oauth2/ef-pool-records/record","pool02"],["POST /oauth2/internal/migrate-token","directLogin20"],["POST /oauth2/direct-session","directLogin00"],["POST /oauth2/direct-login","directLogin01"],["POST /oauth2/direct-register","directLogin01"],["POST /oauth2/direct-user","directLogin03"],["POST /oauth2/pat","refresh"],["GET /oauth2/pat/list","clientList"],["POST /oauth2/pat/revoke","clientDel"],["POST /oauth2/pat/revoke-all","clientDel"],["POST /oauth2/profile/nickname","profile02"],["POST /oauth2/profile/avatar","profile02"],["GET /oauth2/schedule/list","schedule00"],["POST /oauth2/schedule/save","schedule11"],["POST /oauth2/schedule/delete","schedule20"],["GET /open/ak-operator-statistics/result","stats03"],["GET /open/ak-operator-statistics/v2/result","stats03"],["GET /open/ak-skin-statistics/result","stats23"],["GET /open/oauth/scopes","client00"],["GET /open/schedule/{id}","schedule03"],["GET /pat/ak-accounts","akRead"],["GET /pat/ak-accounts/operators","akRead"],["POST /pat/ak-accounts/operators/save","akSave"],["GET /pat/ef-accounts","efRead"],["GET /pat/ef-accounts/player-data","efRead"],["POST /pat/ef-accounts/player-data/save","efSave"],["GET /user/ak-accounts","ak10"],["POST /user/ak-accounts/note/update","ak01"],["GET /user/ak-accounts/operators","ak12"],["POST /user/ak-accounts/default/update","ak01"],["DELETE /user/ak-accounts","ak21"],["GET /user/ak-accounts/items","ak02"],["GET /user/ak-accounts/skins","ak02"],["POST /user/ak-accounts/operators/save","saveAk10"],["POST /user/ak-accounts/profiles","ak20"],["DELETE /user/ak-accounts/profiles","ak21"],["POST /auth/send-code","login00"],["POST /auth/register","login01"],["POST /auth/login","login11"],["POST /auth/reset-code","login20"],["POST /auth/reset-password","login22"],["POST /auth/logout","login23"],["GET /user/ef-gacha-income/status","income23"],["POST /user/ef-gacha-income/save","income02"],["GET /user/ef-gacha-income/keys","income00"],["GET /user/ef-gacha-income","income13"],["GET /user/ef-accounts","ef00"],["DELETE /user/ef-accounts/profiles","ef20"],["POST /user/ef-accounts/note/update","ef00"],["GET /user/ef-accounts/player-data","ef01"],["POST /user/ef-accounts/player-data/save","ef11"],["POST /user/ef-pool-records/create-task","pool00"],["GET /user/ef-pool-records/check-task","pool01"],["GET /user/ef-pool-records/accounts","pool02"],["GET /user/ef-pool-records/record","pool02"],["GET /user/oauth/client/scopes","client00"],["POST /user/oauth/client/register","client10"],["GET /user/oauth/client/list","client12"],["GET /user/oauth/client/{clientId}","client12"],["POST /user/oauth/client/{clientId}/update","client02"],["POST /user/oauth/client/{clientId}/rotate-secret","client02"],["POST /user/oauth/client/{clientId}/disable","client22"],["POST /user/oauth/client/{clientId}/enable","client22"],["POST /user/oauth/client/{clientId}/delete","client23"],["POST /user/config/save","config11"],["POST /user/config/save-if-match","config11"],["GET /user/config/quota","config00"],["GET /user/config/list","config00"],["POST /user/config/delete","config20"],["POST /user/account/send-delete-code","erase00"],["POST /user/account/delete","erase00"],["GET /user/profile","profile01"],["GET /user/admin/check","profile01"],["POST /user/profile/update","profile02"],["POST /user/password","login22"],["POST /user/email/bind","profile11"],["POST /user/email/send-change-code","profile11"],["POST /user/email/change","profile12"],["GET /user/sessions","profile21"],["GET /user/oauth/grants","grants10"],["POST /user/oauth/grants/revoke","grants21"],["GET /user/oauth/grants/scopes","grants01"],["POST /user/oauth/grants/scopes/grant","grants02"],["POST /user/oauth/grants/scopes/revoke","grants12"],["POST /user/sessions/{sessionId}/kick","profile22"],["POST /user/pat","personal"],["POST /user/pat/reset","reset"],["GET /user/pat/list","selfList"],["POST /user/pat/revoke","manual"],["POST /user/pat/revoke-all","manual"],["POST /user/schedule/save","schedule11"],["GET /user/schedule/list","schedule00"],["POST /user/schedule/delete","schedule20"],["POST /user/email/send-new-code","profile12"]];
+const $=s=>document.querySelector(s), stage=$('#stage'),world=$('#world'),aside=$('aside'),detail=$('#detail'),query=$('#query'),matches=$('#matches');
+const icons={
+flow:'M5 9V5h5v5H5Z M14 15h5v5h-5z M5 15h5v5H5z M10 7.5h5a2 2 0 0 1 2 2V15 M7.5 10v5',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+full:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+panel:'M3 5h18v14H3zM14 5v14',close:'M6 6l12 12M6 18 18 6',
+minus:'M5 12h14',plus:'M5 12h14M12 5v14',
+fit:'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M8 9h8v6H8z',
+in:'M13 4h6v16h-6M3 12h12M10 7l5 5-5 5',
+step:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h5',
+check:'M12 2 22 12 12 22 2 12ZM9 12l2 2 4-4',
+db:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0',
+ok:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
+stop:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 6l12 12',
+arrow:'M4 12h16M14 6l6 6-6 6',more:'M6 18 18 6M8 6h10v10',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16'
+};
+function icon(k,extra=''){return '<svg class="i '+extra+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>'}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+const types={in:'入口',step:'处理',check:'判断',db:'数据',ok:'结果',stop:'异常'};
+$('.legend').innerHTML=Object.keys(types).map(k=>'<span class="'+k+'">'+icon(k)+types[k]+'</span>').join('');
+const pages=[], index=new Map();
+let W,H,DX,DY,BW,BH,compact;
+function layout(){
+ compact=stage.clientWidth<610;
+ stage.classList.toggle('compact',compact);
+ [W,H,DX,DY]=compact?[138,116,190,178]:[224,88,306,150];
+ BW=2*DX+W;BH=3*DY+H;
+ for(const n of index.values()){
+  n.x=DX*Number(n.pos[0])+W/2;n.y=DY*Number(n.pos[1])+H/2;
+ }
+}
+let current,selected,scale=1,x=0,y=0,fitted=true;
+for(const line of raw.split('\n')){
+ if(line.startsWith('@')){
+  const [id,title,heading,start]=line.slice(1).split('|');
+  pages.push({id,title,heading,start,nodes:[],edges:[]});continue;
+ }
+ const page=pages.at(-1);
+ if(line.startsWith('>')){page.edges=line.slice(1).split(',').map(s=>s.trim().split(' '));continue}
+ const [id,pos,type,title,sub,body,notes,refs,jump]=line.split('|');
+ const node={id,page,type,title,sub,body,notes,refs,jump,pos};
+ index.set(id,node);page.nodes.push(node);
+}
+function button(parent,cls,label,action){
+ const b=document.createElement('button');b.className=cls;b.innerHTML=label;b.onclick=action;parent.append(b);return b;
+}
+for(const [i,page] of pages.entries()){
+ page.tab=button($('nav'),'','<b>0'+(i+1)+'</b>'+page.title,()=>openNode(page.start,true));
+}
+function edge([a,b,label],active){
+ const A=index.get(a),B=index.get(b),sx=Math.sign(B.x-A.x),sy=Math.sign(B.y-A.y);
+ const hue=B.type==='stop'?'red':active?'teal':'gray',color=colors[hue];
+ let x1=A.x,y1=A.y,x2=B.x,y2=B.y,d,tx=(x1+x2)/2,ty=(y1+y2)/2;
+ if(!sy){
+  x1+=sx*(W/2+4);x2-=sx*(W/2+6);d='M'+x1+' '+y1+'H'+x2;ty-=9;
+ }else{
+  y1+=sy*(H/2+4);y2-=sy*(H/2+6);
+  if(!sx&&current.nodes.some(n=>n.x===x1&&n.y>Math.min(A.y,B.y)&&n.y<Math.max(A.y,B.y))){
+   const side=A.x>BW/2?1:-1,via=side===1?BW+25:x1-DX/2;
+   x1+=side*(W/2+4);x2+=side*(W/2+6);
+   d='M'+x1+' '+A.y+'H'+via+'V'+B.y+'H'+x2;
+   tx=via;ty+=4;
+  }else if(!sx){d='M'+x1+' '+y1+'V'+y2;tx+=label?(label.length*7+9)*(compact&&A.x<W&&label.length>1?-1:1):0;ty+=4}
+  else{
+   const r=11,mid=ty;
+   // 斜向分支独立进出节点，避免与同列的箭头或标签相叠。
+   if(a!=='manual'&&a!=='clientDel'){const port=compact?49:69;x1+=sx*port;x2-=sx*port}
+   d='M'+x1+' '+y1+'V'+(mid-sy*r)+'Q'+x1+' '+mid+' '+(x1+sx*r)+' '+mid+'H'+(x2-sx*r)+'Q'+x2+' '+mid+' '+x2+' '+(mid+sy*r)+'V'+y2;
+   ty-=8;
+  }
+ }
+ return '<path class="edge" stroke="'+color+'" d="'+d+'" marker-end="url(#'+hue+')" '+(hue==='red'?'stroke-dasharray="5 4"':'')+'/>'+(label?'<text class="lbl" x="'+tx+'" y="'+ty+'">'+label+'</text>':'');
+}
+const colors={gray:'#8498ac',teal:'#068779',red:'#c35c69'};
+function wires(){
+ const markers=Object.entries(colors).map(([key,c])=>'<marker id="'+key+'" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1L7 4L1 7Z" fill="'+c+'"/></marker>').join('');
+ const edges=current.edges.slice().sort((a,b)=>Number(a.slice(0,2).includes(selected.id))-Number(b.slice(0,2).includes(selected.id)));
+ $('#lines').innerHTML='<defs>'+markers+'</defs>'+edges.map(e=>edge(e,e.slice(0,2).includes(selected.id))).join('');
+}
+function draw(){
+ $('#heading').textContent=current.heading;
+ for(const p of pages){if(p===current)p.tab.setAttribute('aria-current','page');else p.tab.removeAttribute('aria-current')}
+ current.tab.scrollIntoView({block:'nearest',inline:'nearest'});
+ world.innerHTML='<svg id="lines" aria-hidden="true" width="'+BW+'" height="'+BH+'"></svg>';
+ for(const n of current.nodes){
+  const b=button(world,'node '+n.type,'<strong><span class="sign">'+icon(n.type)+'</span>'+n.title+'</strong><small>'+n.sub+'</small>'+(n.jump?icon('more','more'):''),()=>openNode(n.id));
+  Object.assign(b.style,{left:n.x-W/2+'px',top:n.y-H/2+'px',width:W+'px',height:H+'px'});
+  b.dataset.id=n.id;b.setAttribute('aria-label',types[n.type]+'，'+n.title+'，'+n.sub);
+  b.onfocus=()=>{if(b.matches(':focus-visible'))showSelected(n)};n.el=b;
+ }
+}
+function renderDetail(n){
+ detail.className=n.type;
+ detail.innerHTML='<div class="tag">'+icon(n.type)+types[n.type]+'</div><h3>'+n.title+'</h3><div class="sub">'+n.sub+'</div><p>'+n.body+'</p><ul>'+n.notes.split('~').map(t=>'<li>'+t+'</li>').join('')+'</ul>';
+ if(n.jump){
+  const next=index.get(n.jump);
+  if(!next){
+   const [groupId,t]=targets[n.jump];
+   button(detail,'go','打开'+labels[groupId]+' · '+t+icon('arrow'),()=>visit(groupId,n.jump))
+  }else
+  button(detail,'go','查看'+(next.page===n.page?next.title:next.page.title)+'详情'+icon('arrow'),()=>openNode(next.id,true));
+ }
+ const nexts=current.edges.filter(e=>e[0]===n.id);
+ if(nexts.length){
+  const box=document.createElement('div');box.className='block';box.innerHTML='<div class="label">下一步</div>';detail.append(box);
+  for(const [,to,label] of nexts)button(box,'jump','<span>'+(label?'<small>'+label+'　</small>':'')+index.get(to).title+'</span>'+icon('arrow'),()=>openNode(to));
+ }
+ const api=routes.filter(r=>r[1]===n.id);
+ if(api.length)detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">关联接口</div>'+api.map(([path])=>'<div class="endpoint">'+path+'</div>').join('')+'</div>');
+ const refs=n.refs.split(' ').map(ref=>{
+  const key=ref.split('.')[0];return '<a class="source" href="../'+paths[key]+'" title="'+paths[key]+'" target="_blank" rel="noopener">'+icon('code')+'<span>'+ref+'</span></a>'
+ }).join('');
+ detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">实现与依据</div>'+refs+'</div><div class="block info"><a target="_blank" rel="noopener" href="../docs/API.md">接口文档 ↗</a><a target="_blank" rel="noopener" href="../docs/错误码参考.md">错误码参考 ↗</a></div>');
+ detail.scrollTop=0;
+}
+function openNode(id,reset=false){
+ const n=index.get(id);if(!n)return;
+ const changed=n.page!==current;current=n.page;selected=n;
+ if(changed)draw();
+ $('#directory').value=current.start;
+ if(location.hash!=='#'+id)history.replaceState(null,'','#'+id);
+ for(const item of current.nodes)item.el.setAttribute('aria-pressed',item===n?'true':'false');
+ wires();renderDetail(n);
+ if(aside.hidden&&!reset)toggleDetail();
+ if(changed||reset)fit();else showSelected(n);
+}
+function transform(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ x=Math.max(55-BW*scale,Math.min(w-55,x));y=Math.max(45-BH*scale,Math.min(h-45,y));
+ world.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+ $('#zoom').textContent=Math.round(scale*100)+'%';
+}
+function fit(){
+ const padding=['exchange','login','grants','ef'].includes(current.id)?45:0;
+ const w=stage.clientWidth-padding*.92,h=stage.clientHeight;
+ scale=Math.max(.16,Math.min((w-38)/BW,(h-34)/BH,1.65));
+ x=(w+padding-BW*scale-padding*scale*.7)/2;y=(h-BH*scale)/2;fitted=true;transform();
+}
+function showSelected(n){
+ const cx=x+n.x*scale,cy=y+n.y*scale,w=stage.clientWidth,h=stage.clientHeight;
+ if(cx<W*scale/2||cy<H*scale/2||cx>w-W*scale/2||cy>h-H*scale/2){
+  x=w/2-n.x*scale;y=h/2-n.y*scale;fitted=false;transform()
+ }
+}
+function zoom(k,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+ const s=Math.max(.16,Math.min(3.5,k));x=cx-(cx-x)*s/scale;y=cy-(cy-y)*s/scale;scale=s;fitted=false;transform()
+}
+function toggleDetail(){
+ aside.hidden=!aside.hidden;$('#toggle').setAttribute('aria-pressed',String(!aside.hidden));
+ if(fitted)fit();else showSelected(selected);
+}
+$('#toggle').onclick=$('#close').onclick=toggleDetail;
+$('#plus').onclick=()=>zoom(scale*1.24);$('#minus').onclick=()=>zoom(scale/1.24);$('#zoom').onclick=()=>zoom(1);$('#fit').onclick=fit;
+$('#full').hidden=!document.fullscreenEnabled;
+$('#full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()};
+new ResizeObserver(()=>{
+ if(compact!==(stage.clientWidth<610)){layout();draw();openNode(selected.id,true)}
+ else if(fitted)fit();else transform()
+}).observe(stage);
+stage.ondblclick=e=>{const pos=point(e);if(!fitted)fit();else zoom(Math.max(1.15,scale*1.55),pos.x,pos.y)};
+stage.addEventListener('wheel',e=>{
+ e.preventDefault();const r=stage.getBoundingClientRect();zoom(scale*Math.exp(-Math.sign(e.deltaY)*.135),e.clientX-r.left,e.clientY-r.top)
+},{passive:false});
+const touches=new Map();let moved=false;
+function point(e){const r=stage.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+function gesture(){
+ const [a,b]=touches.values();
+ if(!b)return a;
+ return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}
+}
+stage.onpointerdown=e=>{
+ if(e.button!==0)return;
+ if(!touches.size)moved=false;else moved=true;
+ touches.set(e.pointerId,point(e));e.target.setPointerCapture(e.pointerId);
+};
+stage.onpointermove=e=>{
+ if(!touches.has(e.pointerId))return;
+ const a=gesture(),p=point(e);
+ if(!moved&&Math.hypot(p.x-a.x,p.y-a.y)<4)return;
+ moved=true;stage.classList.add('drag');touches.set(e.pointerId,p);
+ const b=gesture();
+ if(a.d&&b.d)zoom(scale*b.d/a.d,a.x,a.y);
+ x+=b.x-a.x;y+=b.y-a.y;fitted=false;transform();
+};
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
+ touches.delete(e.pointerId);if(!touches.size)stage.classList.remove('drag')
+};
+stage.addEventListener('click',e=>{if(moved&&e.detail){e.preventDefault();e.stopPropagation()}},true);
+function visit(g,id){
+  if(g!==group)location.href=groups[g]+'流程图.html#'+id;
+  else{if(aside.hidden)toggleDetail();openNode(id,true)}
+ }
+ for(const [g,name] of labels.entries()){
+  const set=document.createElement('optgroup');set.label=name;
+  for(const [,p,title,start] of directory.filter(r=>r[0]===g))set.append(new Option(title===name?'全部流程 · 28 张':name+' · '+title,start));
+  $('#directory').append(set);
+ }
+ $('#directory').onchange=e=>{const id=e.target.value;visit(directory.find(r=>r[3]===id)[0],id)};
+ function results(){
+ const q=query.value.trim().toLowerCase();matches.innerHTML='';matches.hidden=!q;
+ if(!q)return;
+ for(const [path,id] of routes.filter(([path])=>path.toLowerCase().includes(q))){
+  const g=index.has(id)?group:targets[id][0];
+  button(matches,'result','<span>'+labels[g]+'</span><span style="overflow-wrap:anywhere">'+path+'</span>',()=>{
+   matches.hidden=true;query.value='';query.blur();visit(g,id)
+  });
+ }
+ const found=[...index.values()].filter(n=>[n.page.title,n.title,n.sub,n.body,n.notes,n.refs].join(' ').toLowerCase().includes(q));
+ for(const n of found){
+  const b=button(matches,'result','<span>'+n.page.title+'</span><span>'+n.title+'<small>'+n.sub+'</small></span>',()=>{
+   matches.hidden=true;query.value='';query.blur();if(aside.hidden)toggleDetail();openNode(n.id);showSelected(n)
+  });
+  b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();(e.key==='ArrowDown'?b.nextElementSibling:b.previousElementSibling||query)?.focus()}}
+ }
+ if(!matches.children.length)matches.innerHTML='<div style="padding:12px">没有匹配的节点</div>';
+}
+matches.onkeydown=e=>{if(e.target.classList.contains('result')&&!e.target.onkeydown&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();(e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||query)?.focus()}};
+query.oninput=query.onfocus=results;
+query.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing)matches.querySelector('button')?.click();
+ if(e.key==='ArrowDown'){e.preventDefault();matches.querySelector('button')?.focus()}
+};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))matches.hidden=true});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){matches.hidden=true;query.blur();return}
+ if(e.ctrlKey||e.metaKey||e.altKey||e.target===query)return;
+ if(e.key==='/'){e.preventDefault();query.focus()}
+ if(e.key==='0')fit();
+ if(e.key==='+'||e.key==='=')zoom(scale*1.24);
+ if(e.key==='-')zoom(scale/1.24);
+});
+layout();const first=location.hash.slice(1);openNode(index.has(first)?first:'ak10');
+ window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(index.has(id))openNode(id,true)});
+</script>
+</body>
+</html>

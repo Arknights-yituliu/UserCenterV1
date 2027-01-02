@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>账号与会话 流程图 · UserCenterV1</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142b3e;--soft:#596d80;--line:#dce4eb;--teal:#00796e;--paper:#f7f9fc;--mono:Consolas,"Microsoft YaHei",monospace}
+body{margin:0;background:white;color:var(--ink);font:14px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}button,a{touch-action:manipulation}button{background:none;border:none;padding:0;cursor:pointer}a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #249acf;outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:.4px}svg{display:block}.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,nav,.row,.tool,.controls,.legend,.source,.go,.jump,.tag,.result{display:flex;align-items:center}
+header{padding:0 24px;gap:13px;min-height:68px;border-bottom:1px solid #edf1f5}
+.logo{background:#086d67;border-radius:11px;color:white;display:grid;place-items:center;width:36px;height:36px}.logo .i{width:24px;height:24px}
+.brand{font-size:13px;color:var(--soft);border-left:1px solid var(--line);padding-left:14px}.spacer{flex:1}
+.tool{justify-content:center;width:36px;height:36px;border-radius:7px;color:var(--soft);flex:none}.tool:hover,.tool[aria-pressed=true],.jump:hover,.result:hover,.result:focus{background:#eaf4f4;color:#006c64}
+.search{position:relative;display:flex;align-items:center;width:min(300px,32vw);color:var(--soft)}
+.search>.i{position:absolute;left:11px;pointer-events:none}.search kbd{position:absolute;right:10px;border:1px solid var(--line);border-radius:4px;padding:0 6px;background:white;font:12px/19px var(--mono)}
+input{border:1px solid var(--line);background:#f7f9fb;border-radius:9px;padding:8px 34px 8px 37px;font-size:13px;width:100%;height:37px}
+#matches{position:absolute;z-index:9;right:0;top:44px;background:white;border-radius:12px;box-shadow:0 9px 30px #182a4126;max-height:min(460px,65vh);overflow:auto;width:min(440px,94vw);border:1px solid var(--line);padding:6px}
+.result{text-align:left;padding:9px;gap:12px;border-radius:6px;width:100%}.result small{display:block;color:var(--soft);overflow-wrap:anywhere}.result>span:first-child{font-size:12px;color:var(--teal);width:75px;flex:none}
+nav{gap:clamp(12px,2vw,34px);padding:0 24px;min-height:49px;overflow:auto;flex:none;scrollbar-width:thin;border-bottom:1px solid var(--line)}
+nav button{height:48px;flex:none;border-bottom:3px solid transparent;padding:3px 1px 0;display:flex;align-items:center;gap:7px;color:var(--soft);font-weight:500}
+nav button:hover,nav button[aria-current]{color:var(--teal)}nav button[aria-current]{font-weight:700;border-color:currentColor}
+nav b{font:12px var(--mono);color:#778a99}nav button[aria-current] b{color:inherit}
+main{flex:1;min-height:0;display:flex}
+section{flex:1;min-width:0;min-height:0;background:var(--paper);display:flex;flex-direction:column}
+.row{min-height:54px;padding:0 20px;gap:10px;flex-wrap:wrap}h2{font-size:16px;font-weight:650}
+.legend{font-size:12px;gap:14px;color:var(--soft)}.legend span{display:flex;align-items:center;gap:5px}.legend .i{color:var(--tone);width:15px;height:15px}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(#cfd9e4 .95px,transparent 1px);background-size:19px 19px;user-select:none;min-height:0}
+#stage.drag{cursor:grabbing}#world{position:absolute;transform-origin:0 0}
+#world>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.in{--tone:#2659ae;--tint:#e9f1ff}.step{--tone:#08766d;--tint:#dff6f0}.check{--tone:#995509;--tint:#fff2d8}.db{--tone:#7148af;--tint:#f2ebff}.ok{--tone:#107350;--tint:#e0f6ed}.stop{--tone:#b0394b;--tint:#ffeaeb}
+.node{position:absolute;background:#fff;border:1.5px solid #cad6df;border-radius:13px;box-shadow:0 3px 6px #23365109;display:flex;flex-direction:column;justify-content:center;text-align:left;padding:0 15px;gap:6px}
+.node.stop{border-color:#ebc7cc;background:#fffafb}.node.ok{border-color:#a9dacf;background:#f7fffb}.node.check{border-color:#e5cea8;background:#fffdf8}
+.node:hover{border-color:var(--tone);box-shadow:0 3px 12px #244b6417}
+.node[aria-pressed=true]{border-color:var(--tone);box-shadow:0 0 0 1.5px var(--tone),0 0 0 6px var(--tint);z-index:1}
+.node strong{display:flex;gap:9px;align-items:center;font-size:16px;white-space:nowrap;letter-spacing:.2px}
+.sign{color:var(--tone);background:var(--tint);border-radius:8px;width:29px;height:29px;display:grid;place-items:center;flex:none}
+.node small{font:13px/1.5 var(--mono);color:#506478;white-space:nowrap}.node .more{position:absolute;right:11px;top:16px;width:14px;height:14px;color:#79909c}
+.edge{fill:none;stroke-width:1.85;stroke-linecap:round}.lbl{font-size:13px;fill:#516679;text-anchor:middle;paint-order:stroke;stroke:var(--paper);stroke-width:7;stroke-linejoin:round}
+footer{display:flex;align-items:center;padding:12px 20px 17px;gap:12px;font-size:12px;color:var(--soft)}
+.controls{padding:3px;background:white;box-shadow:0 2px 6px #22395009;border:1px solid var(--line);border-radius:10px;gap:1px}
+#zoom{font:14px var(--mono);width:59px;justify-content:center}
+.sep{margin:0 4px;border-left:1px solid var(--line);height:21px}
+aside{width:clamp(305px,26vw,398px);border-left:1px solid var(--line);display:flex;flex-direction:column}
+aside[hidden]{display:none}
+aside .row{border-bottom:1px solid #edf1f5;min-height:54px;color:var(--soft);font-size:13px;padding:0 14px 0 22px}
+#detail{overflow:auto;padding:22px 23px 30px;overflow-wrap:anywhere;scrollbar-width:thin}
+.tag{display:inline-flex;background:var(--tint);color:var(--tone);gap:5px;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600}.tag .i{width:15px;height:15px}
+h3{font-size:21px;margin:9px 0 1px}.sub{font:13px/1.6 var(--mono);color:var(--soft);margin-bottom:15px}
+p,li{line-height:1.85;color:#344b5f}ul{margin:12px 0 0;padding-left:18px}li+li{margin-top:7px}li::marker{color:#5b9d97}
+.go,.jump{width:100%;justify-content:space-between;border-radius:8px;padding:10px 12px;text-align:left}
+.go{background:#08786f;color:white;font-weight:600;margin:19px 0 0}.go:hover{background:#00675e}
+.jump{margin:5px 0;background:#f5f8fa;font-size:13px}.jump small{color:var(--soft)}
+.block{border-top:1px solid #e7edf2;padding-top:15px;margin-top:20px}.label{font-size:12px;font-weight:600;color:var(--soft);margin-bottom:8px;letter-spacing:1px}
+.source{font:12.5px/1.5 var(--mono);gap:8px;padding:5px 0}.source .i{width:15px;height:15px}.source span{min-width:0}
+.info{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
+@media(max-width:1120px){.legend{gap:9px}.hint{display:none}nav{gap:16px}.row{padding:0 13px}aside{width:295px}#detail{padding:18px}header{padding:0 16px}.legend span:nth-last-child(2){display:none}}
+@media(max-width:930px){.legend{display:none}.brand{display:none}}
+@media(max-width:790px){
+header{min-height:56px;gap:8px;padding:0 11px}h1{font-size:17px}.logo{width:30px;height:30px}.search{width:min(42vw,240px)}.search input{padding-right:8px}.search kbd{display:none}
+#matches{position:fixed;top:51px;right:3vw}nav{padding:0 12px;min-height:43px}nav button{height:42px}main{flex-direction:column}
+aside{height:35%;width:100%;border-left:0;border-top:1px solid var(--line)}aside .row{min-height:40px;padding:0 10px 0 15px}
+#detail{padding:11px 16px 22px}h3{font-size:18px;display:inline;margin:0 0 0 9px}.sub{margin:6px 0}footer{padding:6px 12px;justify-content:center;gap:0}
+.row{min-height:38px}h2{font-size:14px}.tool{height:34px}.controls .tool{width:40px}#zoom{width:55px}
+}
+@media(max-width:485px){#full{display:none}.search{flex:1}.search input{font-size:12px}.logo{display:none}header .spacer{display:none}.search input{padding-left:31px}footer .spacer{display:none}}
+@media(max-height:520px){header{min-height:44px}nav,nav button{height:36px;min-height:36px}.row{min-height:37px}footer{padding:2px 11px}.controls .tool{height:28px}main{flex-direction:row}aside{width:38%;height:100%}.legend,.hint{display:none}}
+.touchHint{display:none}
+@media(max-width:790px){.touchHint{display:inline;margin-left:12px;font-size:11px}}
+@media(max-width:340px){.touchHint{display:none}}
+.compact .node{padding:3px 6px;gap:4px;align-items:center;text-align:center}
+.compact .node strong{flex-direction:column;gap:4px;font-size:17px;line-height:1.26;letter-spacing:0;white-space:normal;text-wrap:balance}
+.compact .node small{max-width:100%;overflow-wrap:anywhere;white-space:normal;line-height:1.18}
+.compact .node .more{top:7px;right:7px}
+.compact .sign{width:25px;height:25px}
+[hidden]{display:none!important}
+#directory{background:#f1f7f7;border:1px solid #d8e7e6;border-radius:8px;max-width:200px;padding:7px 9px;color:#096861;font:inherit;font-size:13px;cursor:pointer}
+.endpoint{padding:5px 0;color:#1f5764;font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+@media(max-width:790px){#directory{max-width:125px}.logo{display:none}h1{font-size:15px}}
+@media(max-width:650px){header{flex-wrap:wrap;gap:6px;padding:7px 12px}header .spacer{display:none}#directory{margin-left:auto;max-width:48vw}#full{display:none}.search{width:100%;flex:auto}#matches{top:85px}input{height:32px}.search input{font-size:13px}}
+@media(max-width:375px){#directory{max-width:40vw}}
+</style>
+</head>
+<body>
+<header>
+<div class="logo" data-icon="flow"></div><h1>账号与会话 流程图</h1><select id="directory" aria-label="全部 28 张流程图" title="跳转到任意模块或流程"></select>
+<div class="spacer"></div>
+<div class="search"><span data-icon="search" style="position:absolute;left:11px;pointer-events:none"></span><input id="query" type="search" aria-label="搜索接口、节点、错误码或类名" placeholder="搜索全项目接口或本图内容" autocomplete="off"><kbd>/</kbd><div id="matches" hidden></div></div>
+<button class="tool" id="full" title="切换全屏" aria-label="切换全屏" data-icon="full"></button>
+</header>
+<nav aria-label="选择流程"></nav>
+<main>
+<section aria-label="流程画布">
+<div class="row"><h2 id="heading"></h2><div class="spacer"></div><div class="legend"></div>
+<button id="toggle" class="tool" aria-label="显示或隐藏详情" title="显示或隐藏详情" data-icon="panel" aria-pressed="true"></button></div>
+<div id="stage" aria-label="滚轮缩放，拖动画布，点击节点查看说明"><div id="world"></div></div>
+<footer><div class="controls">
+<button class="tool" id="minus" aria-label="缩小" title="缩小 (-)" data-icon="minus"></button><button id="zoom" class="tool" aria-label="恢复原始比例" title="恢复 100%">100%</button>
+<button class="tool" id="plus" aria-label="放大" title="放大 (+)" data-icon="plus"></button>
+<div class="sep"></div><button class="tool" id="fit" aria-label="适应画布" title="适应画布 (0)" data-icon="fit"></button>
+</div><span class="spacer"></span><span class="hint">滚轮缩放　·　拖动画布　·　点击节点查看详情</span><span class="touchHint">双指缩放 · 拖动平移</span></footer>
+</section>
+<aside><div class="row"><span data-icon="panel"></span>节点详情<div class="spacer"></div><button class="tool" id="close" aria-label="收起详情" title="收起详情" data-icon="close"></button></div><div id="detail" aria-live="polite"></div></aside>
+</main>
+<script>
+'use strict';
+const paths = {
+  "AuthController": "src/main/java/com/orange/controller/user/AuthController.java",
+  "AuthServiceImpl": "src/main/java/com/orange/service/impl/AuthServiceImpl.java",
+  "EmailCodeServiceImpl": "src/main/java/com/orange/service/impl/EmailCodeServiceImpl.java",
+  "MailServiceImpl": "src/main/java/com/orange/service/impl/MailServiceImpl.java",
+  "LoginRateLimits": "src/main/java/com/orange/service/impl/LoginRateLimits.java",
+  "UserController": "src/main/java/com/orange/controller/user/UserController.java",
+  "UserServiceImpl": "src/main/java/com/orange/service/impl/UserServiceImpl.java",
+  "UserContext": "src/main/java/com/orange/common/context/UserContext.java",
+  "OAuthProfileController": "src/main/java/com/orange/controller/oauth/OAuthProfileController.java",
+  "OAuthController": "src/main/java/com/orange/controller/oauth/OAuthController.java",
+  "OAuthTokenServiceImpl": "src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java",
+  "AccountDeletionServiceImpl": "src/main/java/com/orange/service/impl/AccountDeletionServiceImpl.java",
+  "AccountDeletionMapper": "src/main/java/com/orange/mapper/user/AccountDeletionMapper.java",
+  "RevokeServiceImpl": "src/main/java/com/orange/service/impl/RevokeServiceImpl.java",
+  "AccountLifecycleWebConfig": "src/main/java/com/orange/interceptor/AccountLifecycleWebConfig.java"
+};
+const raw = `@login|注册与登录|凭证验证与会话建立|login10
+login10|10|in|选择认证方式|/auth|注册和登录需要 TCL-Client-Id，兼容旧请求头 UC-Client-Id。|服务检查来源客户端标识非空且长度不超过 64，成功后会话保留来源。|AuthController AuthServiceImpl.requireClientId|
+login00|00|step|申请邮箱验证码|POST /auth/send-code|按用途申请验证码。注册用途先检查邮箱占用。|检查 IP 分钟与小时窗口及邮箱发送间隔，验证码按用途保存在 Redis，校验成功后消费。|AuthController.sendCode EmailCodeServiceImpl MailServiceImpl|
+login01|01|check|创建注册用户|POST /auth/register|按 IP 和邮箱限流，先验证邮箱验证码，再核对邮箱及用户名的唯一性。|昵称最多 36 个字符，缺省取用户名。密码经编码后保存到用户记录，注册成功即建立会话。|AuthController.register AuthServiceImpl.createRegisteredUser|
+login11|11|check|验证登录凭证|POST /auth/login|支持密码或邮箱验证码。密码路径可用用户名或邮箱，验证码路径使用已注册邮箱。|入口按 IP 限流，主站与直连共用账号失败计数和锁定。成功前还要检查账号状态。|AuthController.login AuthServiceImpl.authenticateLogin LoginRateLimits|
+login21|21|stop|拒绝登录|凭证错误 · 锁定 · 封禁|凭证不正确、登录被锁定或账号被封禁时不创建会话。|账号或密码错误统一返回 20002，登录锁定对应 30004。|AuthServiceImpl.checkUserStatus LoginRateLimits|
+login12|12|db|创建 Redis 会话|会话记录 + 用户索引|为当前设备生成登录凭证，保留用户及来源应用信息，并维护用户会话索引。|登录还会更新最后登录时间和登录日志。多个设备可以同时在线。|AuthServiceImpl.createSession|
+login13|13|ok|返回登录结果|LoginVO|客户端取得会话后，可调用用户资料、设备管理、应用授权及 PAT 管理接口。|普通会话与 OAuth 访问令牌分开校验。临时 OAuth 会话仅用于授权过程，不能调用普通用户资源。|AuthServiceImpl.buildLoginVO|profile10
+login20|20|in|找回密码|发送重设验证码|按用户名或邮箱定位账号，向绑定邮箱发送重设验证码。|提交重设请求时仍需验证对应邮箱凭证。|AuthController.resetCode AuthServiceImpl.sendResetCode|
+login22|22|step|更新密码|重设 / 本人修改|忘记密码走验证码重设。已登录用户修改密码时校验旧密码。|两条路径更新密码后均调用 kickAllSessions。|AuthController.resetPassword UserController.updatePassword AuthServiceImpl.resetPassword UserServiceImpl.updatePassword|
+login23|23|ok|清理会话|重新登录|用户主动退出会删除当前会话并移除索引成员。|修改或重设密码则会清理本人全部登录会话。这些操作不删除 PAT。|AuthController.logout AuthServiceImpl.logout|
+>login10 login00 邮箱,login00 login01 注册,login10 login11 登录,login11 login21 失败,login11 login12 成功,login01 login12,login12 login13,login10 login20 找回,login20 login22 重设,login22 login23 全部,login13 login23 退出
+@profile|资料与设备|资料、邮箱和设备管理|profile10
+profile10|10|in|识别当前用户|登录会话 / OAuth|用户接口从会话取得 uid。第三方读取资料需要 user.read，修改头像或昵称需要 user.profile。|邮箱换绑、设备管理和管理员身份检查走用户会话。|UserContext OAuthProfileController|
+profile01|01|step|查询资料|个人资料 · 管理员检查|用户可查看自己的资料，另有接口核对平台管理员身份。|OAuth 用户信息接口仅在授权范围覆盖时返回资料。|UserController.getProfile UserController.checkAdmin OAuthController.userinfo UserServiceImpl.getProfile|
+profile02|02|ok|更新个人资料|昵称 · 头像|会话入口统一保存，OAuth 按昵称和头像拆成两个端点。|允许保留历史昵称，单独修改头像不会截断原昵称。|UserController.updateProfile OAuthProfileController.updateNickname OAuthProfileController.updateAvatar UserServiceImpl.updateProfile|
+profile11|11|check|是否已绑定邮箱？|首次绑定 / 更换|首次绑定面向无邮箱账号，检查新地址未被占用并验证验证码。|换绑从数据库获取旧地址，先向旧邮箱发送验证码。|UserController.bindEmail UserController.sendChangeEmailCode UserServiceImpl.bindEmail|
+profile12|12|step|验证双邮箱|旧地址 → 新地址|新邮箱发码与换绑提交均按完整地址忽略大小写比对，拒绝与旧地址相同的邮箱。提交时先验证旧地址所有权，再查新地址占用并验证新地址验证码。|通过后才写入新的绑定邮箱。客户端无需提供原始旧邮箱。|UserController.sendNewEmailCode UserController.changeEmail UserServiceImpl.sendNewEmailCode UserServiceImpl.changeEmail|
+profile13|13|ok|保存邮箱|用户记录|绑定或换绑成功后，后续重设密码和注销邮件会发往新绑定地址。|未通过校验时保持原绑定。|UserServiceImpl|
+profile21|21|db|设备列表|GET /user/sessions|分批读取会话记录，核对实际归属，标记当前设备。|设备操作使用 sessionId，避免把完整会话值作为列表操作标识。|UserController.listSessions UserServiceImpl.listSessions|
+profile22|22|check|指定设备可下线？|sessionId + 本人归属|验证 sessionId，定位仍有效的会话并比对用户。|不能用踢设备接口移除当前会话，当前设备应调用退出登录。|UserController.kickSession UserServiceImpl.kickSession|
+profile23|23|ok|移除登录设备|删除记录及索引|删除目标会话并移除用户索引成员。|其他设备仍保持登录，失效会话不能继续访问用户接口。|UserServiceImpl.kickSession|
+>profile10 profile01 资料,profile10 profile11 邮箱,profile10 profile21 设备,profile01 profile02 修改,profile11 profile12 已绑定,profile11 profile13 首次,profile12 profile13,profile21 profile22,profile22 profile23 通过
+@erase|账户注销|邮箱确认、审计与数据保留|erase10
+erase00|00|in|会话申请|/user/account|当前会话提供 uid 与客户端标识。|向当前绑定邮箱申请专用注销验证码。|UserController.sendAccountDeletionCode UserController.deleteAccount|
+erase20|20|in|刷新令牌申请|/oauth2/account|解析 refresh_token 取得用户和客户端标识。|发送验证码与注销各自重新解析凭证。|OAuthController.sendAccountDeletionCode OAuthController.deleteAccount OAuthTokenServiceImpl.resolveRefreshToken|
+erase10|10|step|发送注销验证码|绑定邮箱 · 专用用途|根据当前用户查询邮箱并发送注销验证码，验证码校验关联用户、邮箱和客户端。|没有绑定邮箱时无法发送。|AccountDeletionServiceImpl.sendCode EmailCodeServiceImpl|
+erase11|11|check|确认永久注销|加锁后再核对|提交删除请求时，事务内锁定 user_info 行，使同一用户的注销串行执行。|再次核对绑定邮箱和注销验证码，验证失败时不会开始清理。|AccountDeletionServiceImpl.deleteUser|
+erase01|01|stop|终止注销|校验失败|账户不存在、凭证无效、验证码不匹配等情况都会中止流程。|不会继续删除资料和绑定。|AccountDeletionServiceImpl|
+erase21|21|db|写注销审计|必须成功写入一条|先归档注销来源与必要用户信息，排除密码摘要及令牌。|审计写入行数异常时抛错，停止后续删除。|AccountDeletionMapper AccountDeletionServiceImpl|
+erase22|22|db|删除绑定与账户|同一数据库事务|清理方舟绑定、终末地资源任务和绑定，再删除用户记录。|注销保留游戏数据，不走逐个删除档案时的共享数据清理逻辑。|AccountDeletionMapper|
+erase12|12|step|清除 Redis 会话|kickAllSessions|按用户索引清理登录会话。此处不扫描所有 Redis 键，也不逐条删除 OAuth 或 PAT。|清理异常会使数据库事务回滚。|RevokeServiceImpl.kickAllSessions|
+erase13|13|ok|账户失效|请求时复核账户|注销成功后，已有凭证即使仍有记录，也受账户存在性检查约束。|账号注销与退出单台设备的影响范围不同。|AccountLifecycleWebConfig|gate12
+>erase00 erase10,erase20 erase10,erase10 erase11 提交,erase11 erase01 失败,erase11 erase21 通过,erase21 erase22,erase22 erase12,erase12 erase13`;
+const group=1, groups=["00-项目总览","01-账号与会话","02-OAuth授权","03-PAT","04-配置与排班","05-明日方舟","06-终末地"], labels=["项目总览","账号与会话","OAuth授权","PAT","配置与排班","明日方舟","终末地"];
+const directory=[[0,"map","项目总览","map10"],[0,"gate","请求分派","gate10"],[0,"ops","后台任务","ops10"],[1,"login","注册与登录","login10"],[1,"profile","资料与设备","profile10"],[1,"erase","账户注销","erase10"],[2,"client","客户端管理","client10"],[2,"authorize","授权码","authorize00"],[2,"exchange","换发与轮转","exchange00"],[2,"grants","授权管理","grants10"],[2,"directLogin","直连与迁移","directLogin00"],[3,"overview","全流程","issue"],[3,"create","签发","scope"],[3,"verify","请求鉴权","head"],[3,"target","档案判定","classify"],[3,"read","读取数据","read"],[3,"write","写入数据","upload"],[3,"manage","列表与重置","list"],[3,"revoke","撤销与失效","manual"],[4,"config","用户配置","config10"],[4,"schedule","个人排班","schedule10"],[5,"ak","档案管理","ak10"],[5,"sky","森空岛接入","sky10"],[5,"saveAk","干员上传","saveAk10"],[5,"stats","公开统计","stats10"],[6,"ef","角色与快照","ef10"],[6,"pool","寻访导入","pool00"],[6,"income","资源流水","income10"]], targets={"map00":[0,"公开与独立入口"],"gate12":[0,"复核用户存在"],"client00":[2,"选择权限"],"client10":[2,"注册客户端"],"client12":[2,"管理本人客户端"],"client02":[2,"更新配置或密钥"],"client22":[2,"启用或停用"],"client23":[2,"删除客户端"],"authorize00":[2,"发起授权"],"authorize20":[2,"跳转登录页"],"authorize01":[2,"写入确认单"],"authorize02":[2,"确认还是拒绝？"],"exchange00":[2,"请求令牌"],"grants10":[2,"查看本人授权"],"grants01":[2,"展示授权项"],"grants02":[2,"追加权限"],"grants12":[2,"取消部分权限"],"grants21":[2,"撤销整个应用"],"grants20":[2,"客户端撤销单枚"],"directLogin00":[2,"直连发起"],"directLogin01":[2,"前端提交凭证"],"directLogin03":[2,"兑换账户与令牌"],"directLogin20":[2,"服务端迁移兑换"],"personal":[3,"用户自助签发"],"refresh":[3,"应用代签"],"akRead":[3,"明日方舟返回"],"efRead":[3,"终末地返回"],"akSave":[3,"明日方舟上传"],"efSave":[3,"终末地上传"],"selfList":[3,"用户查看"],"clientList":[3,"直连应用查看"],"reset":[3,"用户申请重置"],"manual":[3,"用户主动撤销"],"clientDel":[3,"直连应用撤销"],"config00":[4,"查询列表与配额"],"config20":[4,"删除配置"],"config11":[4,"选择保存方式"],"schedule00":[4,"本人列表"],"schedule20":[4,"删除排班"],"schedule11":[4,"保存排班"],"schedule03":[4,"按编号公开查询"],"ak10":[5,"管理本人档案"],"ak20":[5,"创建个人存档"],"ak01":[5,"备注与默认"],"ak12":[5,"读取干员"],"ak02":[5,"物品与皮肤"],"ak21":[5,"删除或解绑"],"sky00":[5,"申请二维码"],"sky01":[5,"查询扫码结果"],"sky20":[5,"已有通行证"],"saveAk10":[5,"接收干员上传"],"stats03":[5,"干员结果"],"stats23":[5,"皮肤结果"],"ef00":[6,"账号列表与备注"],"ef01":[6,"读取玩家数据"],"ef11":[6,"校验上传参数"],"ef20":[6,"删除本人档案"],"pool00":[6,"创建寻访任务"],"pool01":[6,"轮询任务"],"pool02":[6,"查询寻访数据"],"income00":[6,"读取已有键"],"income02":[6,"用户主动保存"],"income13":[6,"读取本人流水"],"income23":[6,"查询任务状态"]};
+const routes=[["GET /","map00"],["POST /skland/hg/cred-token","sky20"],["POST /skland/hg/player-binding","sky20"],["POST /skland/qr/create","sky00"],["POST /skland/qr/check","sky01"],["GET /oauth2/ak-accounts","ak10"],["POST /oauth2/ak-accounts/note/update","ak01"],["GET /oauth2/ak-accounts/operators","ak12"],["POST /oauth2/ak-accounts/default/update","ak01"],["DELETE /oauth2/ak-accounts","ak21"],["GET /oauth2/ak-accounts/items","ak02"],["POST /oauth2/ak-accounts/operators/save","saveAk10"],["POST /oauth2/ak-accounts/profiles","ak20"],["DELETE /oauth2/ak-accounts/profiles","ak21"],["POST /oauth2/config/save","config11"],["POST /oauth2/config/save-if-match","config11"],["GET /oauth2/config/quota","config00"],["GET /oauth2/config/list","config00"],["POST /oauth2/config/delete","config20"],["POST /oauth2/account/send-delete-code","erase20"],["POST /oauth2/account/delete","erase20"],["GET /oauth2/authorize","authorize00"],["POST /oauth2/authorize","authorize00"],["POST /oauth2/ticket","authorize20"],["GET /oauth2/consent/info","authorize01"],["POST /oauth2/consent","authorize02"],["POST /oauth2/token","exchange00"],["POST /oauth2/revoke","grants20"],["GET /oauth2/userinfo","profile01"],["GET /oauth2/ef-accounts","ef00"],["POST /oauth2/ef-accounts/note/update","ef00"],["GET /oauth2/ef-accounts/player-data","ef01"],["POST /oauth2/ef-accounts/player-data/save","ef11"],["POST /oauth2/ef-pool-records/create-task","pool00"],["GET /oauth2/ef-pool-records/check-task","pool01"],["GET /oauth2/ef-pool-records/accounts","pool02"],["GET /oauth2/ef-pool-records/record","pool02"],["POST /oauth2/internal/migrate-token","directLogin20"],["POST /oauth2/direct-session","directLogin00"],["POST /oauth2/direct-login","directLogin01"],["POST /oauth2/direct-register","directLogin01"],["POST /oauth2/direct-user","directLogin03"],["POST /oauth2/pat","refresh"],["GET /oauth2/pat/list","clientList"],["POST /oauth2/pat/revoke","clientDel"],["POST /oauth2/pat/revoke-all","clientDel"],["POST /oauth2/profile/nickname","profile02"],["POST /oauth2/profile/avatar","profile02"],["GET /oauth2/schedule/list","schedule00"],["POST /oauth2/schedule/save","schedule11"],["POST /oauth2/schedule/delete","schedule20"],["GET /open/ak-operator-statistics/result","stats03"],["GET /open/ak-operator-statistics/v2/result","stats03"],["GET /open/ak-skin-statistics/result","stats23"],["GET /open/oauth/scopes","client00"],["GET /open/schedule/{id}","schedule03"],["GET /pat/ak-accounts","akRead"],["GET /pat/ak-accounts/operators","akRead"],["POST /pat/ak-accounts/operators/save","akSave"],["GET /pat/ef-accounts","efRead"],["GET /pat/ef-accounts/player-data","efRead"],["POST /pat/ef-accounts/player-data/save","efSave"],["GET /user/ak-accounts","ak10"],["POST /user/ak-accounts/note/update","ak01"],["GET /user/ak-accounts/operators","ak12"],["POST /user/ak-accounts/default/update","ak01"],["DELETE /user/ak-accounts","ak21"],["GET /user/ak-accounts/items","ak02"],["GET /user/ak-accounts/skins","ak02"],["POST /user/ak-accounts/operators/save","saveAk10"],["POST /user/ak-accounts/profiles","ak20"],["DELETE /user/ak-accounts/profiles","ak21"],["POST /auth/send-code","login00"],["POST /auth/register","login01"],["POST /auth/login","login11"],["POST /auth/reset-code","login20"],["POST /auth/reset-password","login22"],["POST /auth/logout","login23"],["GET /user/ef-gacha-income/status","income23"],["POST /user/ef-gacha-income/save","income02"],["GET /user/ef-gacha-income/keys","income00"],["GET /user/ef-gacha-income","income13"],["GET /user/ef-accounts","ef00"],["DELETE /user/ef-accounts/profiles","ef20"],["POST /user/ef-accounts/note/update","ef00"],["GET /user/ef-accounts/player-data","ef01"],["POST /user/ef-accounts/player-data/save","ef11"],["POST /user/ef-pool-records/create-task","pool00"],["GET /user/ef-pool-records/check-task","pool01"],["GET /user/ef-pool-records/accounts","pool02"],["GET /user/ef-pool-records/record","pool02"],["GET /user/oauth/client/scopes","client00"],["POST /user/oauth/client/register","client10"],["GET /user/oauth/client/list","client12"],["GET /user/oauth/client/{clientId}","client12"],["POST /user/oauth/client/{clientId}/update","client02"],["POST /user/oauth/client/{clientId}/rotate-secret","client02"],["POST /user/oauth/client/{clientId}/disable","client22"],["POST /user/oauth/client/{clientId}/enable","client22"],["POST /user/oauth/client/{clientId}/delete","client23"],["POST /user/config/save","config11"],["POST /user/config/save-if-match","config11"],["GET /user/config/quota","config00"],["GET /user/config/list","config00"],["POST /user/config/delete","config20"],["POST /user/account/send-delete-code","erase00"],["POST /user/account/delete","erase00"],["GET /user/profile","profile01"],["GET /user/admin/check","profile01"],["POST /user/profile/update","profile02"],["POST /user/password","login22"],["POST /user/email/bind","profile11"],["POST /user/email/send-change-code","profile11"],["POST /user/email/change","profile12"],["GET /user/sessions","profile21"],["GET /user/oauth/grants","grants10"],["POST /user/oauth/grants/revoke","grants21"],["GET /user/oauth/grants/scopes","grants01"],["POST /user/oauth/grants/scopes/grant","grants02"],["POST /user/oauth/grants/scopes/revoke","grants12"],["POST /user/sessions/{sessionId}/kick","profile22"],["POST /user/pat","personal"],["POST /user/pat/reset","reset"],["GET /user/pat/list","selfList"],["POST /user/pat/revoke","manual"],["POST /user/pat/revoke-all","manual"],["POST /user/schedule/save","schedule11"],["GET /user/schedule/list","schedule00"],["POST /user/schedule/delete","schedule20"],["POST /user/email/send-new-code","profile12"]];
+const $=s=>document.querySelector(s), stage=$('#stage'),world=$('#world'),aside=$('aside'),detail=$('#detail'),query=$('#query'),matches=$('#matches');
+const icons={
+flow:'M5 9V5h5v5H5Z M14 15h5v5h-5z M5 15h5v5H5z M10 7.5h5a2 2 0 0 1 2 2V15 M7.5 10v5',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+full:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+panel:'M3 5h18v14H3zM14 5v14',close:'M6 6l12 12M6 18 18 6',
+minus:'M5 12h14',plus:'M5 12h14M12 5v14',
+fit:'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M8 9h8v6H8z',
+in:'M13 4h6v16h-6M3 12h12M10 7l5 5-5 5',
+step:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h5',
+check:'M12 2 22 12 12 22 2 12ZM9 12l2 2 4-4',
+db:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0',
+ok:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
+stop:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 6l12 12',
+arrow:'M4 12h16M14 6l6 6-6 6',more:'M6 18 18 6M8 6h10v10',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16'
+};
+function icon(k,extra=''){return '<svg class="i '+extra+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>'}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+const types={in:'入口',step:'处理',check:'判断',db:'数据',ok:'结果',stop:'异常'};
+$('.legend').innerHTML=Object.keys(types).map(k=>'<span class="'+k+'">'+icon(k)+types[k]+'</span>').join('');
+const pages=[], index=new Map();
+let W,H,DX,DY,BW,BH,compact;
+function layout(){
+ compact=stage.clientWidth<610;
+ stage.classList.toggle('compact',compact);
+ [W,H,DX,DY]=compact?[138,116,190,178]:[224,88,306,150];
+ BW=2*DX+W;BH=3*DY+H;
+ for(const n of index.values()){
+  n.x=DX*Number(n.pos[0])+W/2;n.y=DY*Number(n.pos[1])+H/2;
+ }
+}
+let current,selected,scale=1,x=0,y=0,fitted=true;
+for(const line of raw.split('\n')){
+ if(line.startsWith('@')){
+  const [id,title,heading,start]=line.slice(1).split('|');
+  pages.push({id,title,heading,start,nodes:[],edges:[]});continue;
+ }
+ const page=pages.at(-1);
+ if(line.startsWith('>')){page.edges=line.slice(1).split(',').map(s=>s.trim().split(' '));continue}
+ const [id,pos,type,title,sub,body,notes,refs,jump]=line.split('|');
+ const node={id,page,type,title,sub,body,notes,refs,jump,pos};
+ index.set(id,node);page.nodes.push(node);
+}
+function button(parent,cls,label,action){
+ const b=document.createElement('button');b.className=cls;b.innerHTML=label;b.onclick=action;parent.append(b);return b;
+}
+for(const [i,page] of pages.entries()){
+ page.tab=button($('nav'),'','<b>0'+(i+1)+'</b>'+page.title,()=>openNode(page.start,true));
+}
+function edge([a,b,label],active){
+ const A=index.get(a),B=index.get(b),sx=Math.sign(B.x-A.x),sy=Math.sign(B.y-A.y);
+ const hue=B.type==='stop'?'red':active?'teal':'gray',color=colors[hue];
+ let x1=A.x,y1=A.y,x2=B.x,y2=B.y,d,tx=(x1+x2)/2,ty=(y1+y2)/2;
+ if(!sy){
+  x1+=sx*(W/2+4);x2-=sx*(W/2+6);d='M'+x1+' '+y1+'H'+x2;ty-=9;
+ }else{
+  y1+=sy*(H/2+4);y2-=sy*(H/2+6);
+  if(!sx&&current.nodes.some(n=>n.x===x1&&n.y>Math.min(A.y,B.y)&&n.y<Math.max(A.y,B.y))){
+   const side=A.x>BW/2?1:-1,via=side===1?BW+25:x1-DX/2;
+   x1+=side*(W/2+4);x2+=side*(W/2+6);
+   d='M'+x1+' '+A.y+'H'+via+'V'+B.y+'H'+x2;
+   tx=via;ty+=4;
+  }else if(!sx){d='M'+x1+' '+y1+'V'+y2;tx+=label?(label.length*7+9)*(compact&&A.x<W&&label.length>1?-1:1):0;ty+=4}
+  else{
+   const r=11,mid=ty;
+   // 斜向分支独立进出节点，避免与同列的箭头或标签相叠。
+   if(a!=='manual'&&a!=='clientDel'){const port=compact?49:69;x1+=sx*port;x2-=sx*port}
+   d='M'+x1+' '+y1+'V'+(mid-sy*r)+'Q'+x1+' '+mid+' '+(x1+sx*r)+' '+mid+'H'+(x2-sx*r)+'Q'+x2+' '+mid+' '+x2+' '+(mid+sy*r)+'V'+y2;
+   ty-=8;
+  }
+ }
+ return '<path class="edge" stroke="'+color+'" d="'+d+'" marker-end="url(#'+hue+')" '+(hue==='red'?'stroke-dasharray="5 4"':'')+'/>'+(label?'<text class="lbl" x="'+tx+'" y="'+ty+'">'+label+'</text>':'');
+}
+const colors={gray:'#8498ac',teal:'#068779',red:'#c35c69'};
+function wires(){
+ const markers=Object.entries(colors).map(([key,c])=>'<marker id="'+key+'" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1L7 4L1 7Z" fill="'+c+'"/></marker>').join('');
+ const edges=current.edges.slice().sort((a,b)=>Number(a.slice(0,2).includes(selected.id))-Number(b.slice(0,2).includes(selected.id)));
+ $('#lines').innerHTML='<defs>'+markers+'</defs>'+edges.map(e=>edge(e,e.slice(0,2).includes(selected.id))).join('');
+}
+function draw(){
+ $('#heading').textContent=current.heading;
+ for(const p of pages){if(p===current)p.tab.setAttribute('aria-current','page');else p.tab.removeAttribute('aria-current')}
+ current.tab.scrollIntoView({block:'nearest',inline:'nearest'});
+ world.innerHTML='<svg id="lines" aria-hidden="true" width="'+BW+'" height="'+BH+'"></svg>';
+ for(const n of current.nodes){
+  const b=button(world,'node '+n.type,'<strong><span class="sign">'+icon(n.type)+'</span>'+n.title+'</strong><small>'+n.sub+'</small>'+(n.jump?icon('more','more'):''),()=>openNode(n.id));
+  Object.assign(b.style,{left:n.x-W/2+'px',top:n.y-H/2+'px',width:W+'px',height:H+'px'});
+  b.dataset.id=n.id;b.setAttribute('aria-label',types[n.type]+'，'+n.title+'，'+n.sub);
+  b.onfocus=()=>{if(b.matches(':focus-visible'))showSelected(n)};n.el=b;
+ }
+}
+function renderDetail(n){
+ detail.className=n.type;
+ detail.innerHTML='<div class="tag">'+icon(n.type)+types[n.type]+'</div><h3>'+n.title+'</h3><div class="sub">'+n.sub+'</div><p>'+n.body+'</p><ul>'+n.notes.split('~').map(t=>'<li>'+t+'</li>').join('')+'</ul>';
+ if(n.jump){
+  const next=index.get(n.jump);
+  if(!next){
+   const [groupId,t]=targets[n.jump];
+   button(detail,'go','打开'+labels[groupId]+' · '+t+icon('arrow'),()=>visit(groupId,n.jump))
+  }else
+  button(detail,'go','查看'+(next.page===n.page?next.title:next.page.title)+'详情'+icon('arrow'),()=>openNode(next.id,true));
+ }
+ const nexts=current.edges.filter(e=>e[0]===n.id);
+ if(nexts.length){
+  const box=document.createElement('div');box.className='block';box.innerHTML='<div class="label">下一步</div>';detail.append(box);
+  for(const [,to,label] of nexts)button(box,'jump','<span>'+(label?'<small>'+label+'　</small>':'')+index.get(to).title+'</span>'+icon('arrow'),()=>openNode(to));
+ }
+ const api=routes.filter(r=>r[1]===n.id);
+ if(api.length)detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">关联接口</div>'+api.map(([path])=>'<div class="endpoint">'+path+'</div>').join('')+'</div>');
+ const refs=n.refs.split(' ').map(ref=>{
+  const key=ref.split('.')[0];return '<a class="source" href="../'+paths[key]+'" title="'+paths[key]+'" target="_blank" rel="noopener">'+icon('code')+'<span>'+ref+'</span></a>'
+ }).join('');
+ detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">实现与依据</div>'+refs+'</div><div class="block info"><a target="_blank" rel="noopener" href="../docs/API.md">接口文档 ↗</a><a target="_blank" rel="noopener" href="../docs/错误码参考.md">错误码参考 ↗</a></div>');
+ detail.scrollTop=0;
+}
+function openNode(id,reset=false){
+ const n=index.get(id);if(!n)return;
+ const changed=n.page!==current;current=n.page;selected=n;
+ if(changed)draw();
+ $('#directory').value=current.start;
+ if(location.hash!=='#'+id)history.replaceState(null,'','#'+id);
+ for(const item of current.nodes)item.el.setAttribute('aria-pressed',item===n?'true':'false');
+ wires();renderDetail(n);
+ if(aside.hidden&&!reset)toggleDetail();
+ if(changed||reset)fit();else showSelected(n);
+}
+function transform(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ x=Math.max(55-BW*scale,Math.min(w-55,x));y=Math.max(45-BH*scale,Math.min(h-45,y));
+ world.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+ $('#zoom').textContent=Math.round(scale*100)+'%';
+}
+function fit(){
+ const padding=['exchange','login','grants','ef'].includes(current.id)?45:0;
+ const w=stage.clientWidth-padding*.92,h=stage.clientHeight;
+ scale=Math.max(.16,Math.min((w-38)/BW,(h-34)/BH,1.65));
+ x=(w+padding-BW*scale-padding*scale*.7)/2;y=(h-BH*scale)/2;fitted=true;transform();
+}
+function showSelected(n){
+ const cx=x+n.x*scale,cy=y+n.y*scale,w=stage.clientWidth,h=stage.clientHeight;
+ if(cx<W*scale/2||cy<H*scale/2||cx>w-W*scale/2||cy>h-H*scale/2){
+  x=w/2-n.x*scale;y=h/2-n.y*scale;fitted=false;transform()
+ }
+}
+function zoom(k,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+ const s=Math.max(.16,Math.min(3.5,k));x=cx-(cx-x)*s/scale;y=cy-(cy-y)*s/scale;scale=s;fitted=false;transform()
+}
+function toggleDetail(){
+ aside.hidden=!aside.hidden;$('#toggle').setAttribute('aria-pressed',String(!aside.hidden));
+ if(fitted)fit();else showSelected(selected);
+}
+$('#toggle').onclick=$('#close').onclick=toggleDetail;
+$('#plus').onclick=()=>zoom(scale*1.24);$('#minus').onclick=()=>zoom(scale/1.24);$('#zoom').onclick=()=>zoom(1);$('#fit').onclick=fit;
+$('#full').hidden=!document.fullscreenEnabled;
+$('#full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()};
+new ResizeObserver(()=>{
+ if(compact!==(stage.clientWidth<610)){layout();draw();openNode(selected.id,true)}
+ else if(fitted)fit();else transform()
+}).observe(stage);
+stage.ondblclick=e=>{const pos=point(e);if(!fitted)fit();else zoom(Math.max(1.15,scale*1.55),pos.x,pos.y)};
+stage.addEventListener('wheel',e=>{
+ e.preventDefault();const r=stage.getBoundingClientRect();zoom(scale*Math.exp(-Math.sign(e.deltaY)*.135),e.clientX-r.left,e.clientY-r.top)
+},{passive:false});
+const touches=new Map();let moved=false;
+function point(e){const r=stage.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+function gesture(){
+ const [a,b]=touches.values();
+ if(!b)return a;
+ return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}
+}
+stage.onpointerdown=e=>{
+ if(e.button!==0)return;
+ if(!touches.size)moved=false;else moved=true;
+ touches.set(e.pointerId,point(e));e.target.setPointerCapture(e.pointerId);
+};
+stage.onpointermove=e=>{
+ if(!touches.has(e.pointerId))return;
+ const a=gesture(),p=point(e);
+ if(!moved&&Math.hypot(p.x-a.x,p.y-a.y)<4)return;
+ moved=true;stage.classList.add('drag');touches.set(e.pointerId,p);
+ const b=gesture();
+ if(a.d&&b.d)zoom(scale*b.d/a.d,a.x,a.y);
+ x+=b.x-a.x;y+=b.y-a.y;fitted=false;transform();
+};
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
+ touches.delete(e.pointerId);if(!touches.size)stage.classList.remove('drag')
+};
+stage.addEventListener('click',e=>{if(moved&&e.detail){e.preventDefault();e.stopPropagation()}},true);
+function visit(g,id){
+  if(g!==group)location.href=groups[g]+'流程图.html#'+id;
+  else{if(aside.hidden)toggleDetail();openNode(id,true)}
+ }
+ for(const [g,name] of labels.entries()){
+  const set=document.createElement('optgroup');set.label=name;
+  for(const [,p,title,start] of directory.filter(r=>r[0]===g))set.append(new Option(title===name?'全部流程 · 28 张':name+' · '+title,start));
+  $('#directory').append(set);
+ }
+ $('#directory').onchange=e=>{const id=e.target.value;visit(directory.find(r=>r[3]===id)[0],id)};
+ function results(){
+ const q=query.value.trim().toLowerCase();matches.innerHTML='';matches.hidden=!q;
+ if(!q)return;
+ for(const [path,id] of routes.filter(([path])=>path.toLowerCase().includes(q))){
+  const g=index.has(id)?group:targets[id][0];
+  button(matches,'result','<span>'+labels[g]+'</span><span style="overflow-wrap:anywhere">'+path+'</span>',()=>{
+   matches.hidden=true;query.value='';query.blur();visit(g,id)
+  });
+ }
+ const found=[...index.values()].filter(n=>[n.page.title,n.title,n.sub,n.body,n.notes,n.refs].join(' ').toLowerCase().includes(q));
+ for(const n of found){
+  const b=button(matches,'result','<span>'+n.page.title+'</span><span>'+n.title+'<small>'+n.sub+'</small></span>',()=>{
+   matches.hidden=true;query.value='';query.blur();if(aside.hidden)toggleDetail();openNode(n.id);showSelected(n)
+  });
+  b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();(e.key==='ArrowDown'?b.nextElementSibling:b.previousElementSibling||query)?.focus()}}
+ }
+ if(!matches.children.length)matches.innerHTML='<div style="padding:12px">没有匹配的节点</div>';
+}
+matches.onkeydown=e=>{if(e.target.classList.contains('result')&&!e.target.onkeydown&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();(e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||query)?.focus()}};
+query.oninput=query.onfocus=results;
+query.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing)matches.querySelector('button')?.click();
+ if(e.key==='ArrowDown'){e.preventDefault();matches.querySelector('button')?.focus()}
+};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))matches.hidden=true});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){matches.hidden=true;query.blur();return}
+ if(e.ctrlKey||e.metaKey||e.altKey||e.target===query)return;
+ if(e.key==='/'){e.preventDefault();query.focus()}
+ if(e.key==='0')fit();
+ if(e.key==='+'||e.key==='=')zoom(scale*1.24);
+ if(e.key==='-')zoom(scale/1.24);
+});
+layout();const first=location.hash.slice(1);openNode(index.has(first)?first:'login10');
+ window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(index.has(id))openNode(id,true)});
+</script>
+</body>
+</html>

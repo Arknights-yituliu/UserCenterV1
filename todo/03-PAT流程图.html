@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PAT 流程图 · UserCenterV1</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142b3e;--soft:#596d80;--line:#dce4eb;--teal:#00796e;--paper:#f7f9fc;--mono:Consolas,"Microsoft YaHei",monospace}
+body{margin:0;background:white;color:var(--ink);font:14px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}button,a{touch-action:manipulation}button{background:none;border:none;padding:0;cursor:pointer}a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #249acf;outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:.4px}svg{display:block}.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,nav,.row,.tool,.controls,.legend,.source,.go,.jump,.tag,.result{display:flex;align-items:center}
+header{padding:0 24px;gap:13px;min-height:68px;border-bottom:1px solid #edf1f5}
+.logo{background:#086d67;border-radius:11px;color:white;display:grid;place-items:center;width:36px;height:36px}.logo .i{width:24px;height:24px}
+.brand{font-size:13px;color:var(--soft);border-left:1px solid var(--line);padding-left:14px}.spacer{flex:1}
+.tool{justify-content:center;width:36px;height:36px;border-radius:7px;color:var(--soft);flex:none}.tool:hover,.tool[aria-pressed=true],.jump:hover,.result:hover,.result:focus{background:#eaf4f4;color:#006c64}
+.search{position:relative;display:flex;align-items:center;width:min(300px,32vw);color:var(--soft)}
+.search>.i{position:absolute;left:11px;pointer-events:none}.search kbd{position:absolute;right:10px;border:1px solid var(--line);border-radius:4px;padding:0 6px;background:white;font:12px/19px var(--mono)}
+input{border:1px solid var(--line);background:#f7f9fb;border-radius:9px;padding:8px 34px 8px 37px;font-size:13px;width:100%;height:37px}
+#matches{position:absolute;z-index:9;right:0;top:44px;background:white;border-radius:12px;box-shadow:0 9px 30px #182a4126;max-height:min(460px,65vh);overflow:auto;width:min(440px,94vw);border:1px solid var(--line);padding:6px}
+.result{text-align:left;padding:9px;gap:12px;border-radius:6px;width:100%}.result small{display:block;color:var(--soft);overflow-wrap:anywhere}.result>span:first-child{font-size:12px;color:var(--teal);width:75px;flex:none}
+nav{gap:clamp(12px,2vw,34px);padding:0 24px;min-height:49px;overflow:auto;flex:none;scrollbar-width:thin;border-bottom:1px solid var(--line)}
+nav button{height:48px;flex:none;border-bottom:3px solid transparent;padding:3px 1px 0;display:flex;align-items:center;gap:7px;color:var(--soft);font-weight:500}
+nav button:hover,nav button[aria-current]{color:var(--teal)}nav button[aria-current]{font-weight:700;border-color:currentColor}
+nav b{font:12px var(--mono);color:#778a99}nav button[aria-current] b{color:inherit}
+main{flex:1;min-height:0;display:flex}
+section{flex:1;min-width:0;min-height:0;background:var(--paper);display:flex;flex-direction:column}
+.row{min-height:54px;padding:0 20px;gap:10px;flex-wrap:wrap}h2{font-size:16px;font-weight:650}
+.legend{font-size:12px;gap:14px;color:var(--soft)}.legend span{display:flex;align-items:center;gap:5px}.legend .i{color:var(--tone);width:15px;height:15px}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(#cfd9e4 .95px,transparent 1px);background-size:19px 19px;user-select:none;min-height:0}
+#stage.drag{cursor:grabbing}#world{position:absolute;transform-origin:0 0}
+#world>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.in{--tone:#2659ae;--tint:#e9f1ff}.step{--tone:#08766d;--tint:#dff6f0}.check{--tone:#995509;--tint:#fff2d8}.db{--tone:#7148af;--tint:#f2ebff}.ok{--tone:#107350;--tint:#e0f6ed}.stop{--tone:#b0394b;--tint:#ffeaeb}
+.node{position:absolute;background:#fff;border:1.5px solid #cad6df;border-radius:13px;box-shadow:0 3px 6px #23365109;display:flex;flex-direction:column;justify-content:center;text-align:left;padding:0 15px;gap:6px}
+.node.stop{border-color:#ebc7cc;background:#fffafb}.node.ok{border-color:#a9dacf;background:#f7fffb}.node.check{border-color:#e5cea8;background:#fffdf8}
+.node:hover{border-color:var(--tone);box-shadow:0 3px 12px #244b6417}
+.node[aria-pressed=true]{border-color:var(--tone);box-shadow:0 0 0 1.5px var(--tone),0 0 0 6px var(--tint);z-index:1}
+.node strong{display:flex;gap:9px;align-items:center;font-size:16px;white-space:nowrap;letter-spacing:.2px}
+.sign{color:var(--tone);background:var(--tint);border-radius:8px;width:29px;height:29px;display:grid;place-items:center;flex:none}
+.node small{font:13px/1.5 var(--mono);color:#506478;white-space:nowrap}.node .more{position:absolute;right:11px;top:16px;width:14px;height:14px;color:#79909c}
+.edge{fill:none;stroke-width:1.85;stroke-linecap:round}.lbl{font-size:13px;fill:#516679;text-anchor:middle;paint-order:stroke;stroke:var(--paper);stroke-width:7;stroke-linejoin:round}
+footer{display:flex;align-items:center;padding:12px 20px 17px;gap:12px;font-size:12px;color:var(--soft)}
+.controls{padding:3px;background:white;box-shadow:0 2px 6px #22395009;border:1px solid var(--line);border-radius:10px;gap:1px}
+#zoom{font:14px var(--mono);width:59px;justify-content:center}
+.sep{margin:0 4px;border-left:1px solid var(--line);height:21px}
+aside{width:clamp(305px,26vw,398px);border-left:1px solid var(--line);display:flex;flex-direction:column}
+aside[hidden]{display:none}
+aside .row{border-bottom:1px solid #edf1f5;min-height:54px;color:var(--soft);font-size:13px;padding:0 14px 0 22px}
+#detail{overflow:auto;padding:22px 23px 30px;overflow-wrap:anywhere;scrollbar-width:thin}
+.tag{display:inline-flex;background:var(--tint);color:var(--tone);gap:5px;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600}.tag .i{width:15px;height:15px}
+h3{font-size:21px;margin:9px 0 1px}.sub{font:13px/1.6 var(--mono);color:var(--soft);margin-bottom:15px}
+p,li{line-height:1.85;color:#344b5f}ul{margin:12px 0 0;padding-left:18px}li+li{margin-top:7px}li::marker{color:#5b9d97}
+.go,.jump{width:100%;justify-content:space-between;border-radius:8px;padding:10px 12px;text-align:left}
+.go{background:#08786f;color:white;font-weight:600;margin:19px 0 0}.go:hover{background:#00675e}
+.jump{margin:5px 0;background:#f5f8fa;font-size:13px}.jump small{color:var(--soft)}
+.block{border-top:1px solid #e7edf2;padding-top:15px;margin-top:20px}.label{font-size:12px;font-weight:600;color:var(--soft);margin-bottom:8px;letter-spacing:1px}
+.source{font:12.5px/1.5 var(--mono);gap:8px;padding:5px 0}.source .i{width:15px;height:15px}.source span{min-width:0}
+.info{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
+@media(max-width:1120px){.legend{gap:9px}.hint{display:none}nav{gap:16px}.row{padding:0 13px}aside{width:295px}#detail{padding:18px}header{padding:0 16px}.legend span:nth-last-child(2){display:none}}
+@media(max-width:930px){.legend{display:none}.brand{display:none}}
+@media(max-width:790px){
+header{min-height:56px;gap:8px;padding:0 11px}h1{font-size:17px}.logo{width:30px;height:30px}.search{width:min(42vw,240px)}.search input{padding-right:8px}.search kbd{display:none}
+#matches{position:fixed;top:51px;right:3vw}nav{padding:0 12px;min-height:43px}nav button{height:42px}main{flex-direction:column}
+aside{height:35%;width:100%;border-left:0;border-top:1px solid var(--line)}aside .row{min-height:40px;padding:0 10px 0 15px}
+#detail{padding:11px 16px 22px}h3{font-size:18px;display:inline;margin:0 0 0 9px}.sub{margin:6px 0}footer{padding:6px 12px;justify-content:center;gap:0}
+.row{min-height:38px}h2{font-size:14px}.tool{height:34px}.controls .tool{width:40px}#zoom{width:55px}
+}
+@media(max-width:485px){#full{display:none}.search{flex:1}.search input{font-size:12px}.logo{display:none}header .spacer{display:none}.search input{padding-left:31px}footer .spacer{display:none}}
+@media(max-height:520px){header{min-height:44px}nav,nav button{height:36px;min-height:36px}.row{min-height:37px}footer{padding:2px 11px}.controls .tool{height:28px}main{flex-direction:row}aside{width:38%;height:100%}.legend,.hint{display:none}}
+.touchHint{display:none}
+@media(max-width:790px){.touchHint{display:inline;margin-left:12px;font-size:11px}}
+@media(max-width:340px){.touchHint{display:none}}
+.compact .node{padding:3px 6px;gap:4px;align-items:center;text-align:center}
+.compact .node strong{flex-direction:column;gap:4px;font-size:17px;line-height:1.26;letter-spacing:0;white-space:normal;text-wrap:balance}
+.compact .node small{max-width:100%;overflow-wrap:anywhere;white-space:normal;line-height:1.18}
+.compact .node .more{top:7px;right:7px}
+.compact .sign{width:25px;height:25px}
+[hidden]{display:none!important}
+#directory{background:#f1f7f7;border:1px solid #d8e7e6;border-radius:8px;max-width:200px;padding:7px 9px;color:#096861;font:inherit;font-size:13px;cursor:pointer}
+.endpoint{padding:5px 0;color:#1f5764;font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+@media(max-width:790px){#directory{max-width:125px}.logo{display:none}h1{font-size:15px}}
+@media(max-width:650px){header{flex-wrap:wrap;gap:6px;padding:7px 12px}header .spacer{display:none}#directory{margin-left:auto;max-width:48vw}#full{display:none}.search{width:100%;flex:auto}#matches{top:85px}input{height:32px}.search input{font-size:13px}}
+@media(max-width:375px){#directory{max-width:40vw}}
+</style>
+</head>
+<body>
+<header>
+<div class="logo" data-icon="flow"></div><h1>PAT 流程图</h1><select id="directory" aria-label="全部 28 张流程图" title="跳转到任意模块或流程"></select>
+<div class="spacer"></div>
+<div class="search"><span data-icon="search" style="position:absolute;left:11px;pointer-events:none"></span><input id="query" type="search" aria-label="搜索接口、节点、错误码或类名" placeholder="搜索全项目接口或本图内容" autocomplete="off"><kbd>/</kbd><div id="matches" hidden></div></div>
+<button class="tool" id="full" title="切换全屏" aria-label="切换全屏" data-icon="full"></button>
+</header>
+<nav aria-label="选择流程"></nav>
+<main>
+<section aria-label="流程画布">
+<div class="row"><h2 id="heading"></h2><div class="spacer"></div><div class="legend"></div>
+<button id="toggle" class="tool" aria-label="显示或隐藏详情" title="显示或隐藏详情" data-icon="panel" aria-pressed="true"></button></div>
+<div id="stage" aria-label="滚轮缩放，拖动画布，点击节点查看说明"><div id="world"></div></div>
+<footer><div class="controls">
+<button class="tool" id="minus" aria-label="缩小" title="缩小 (-)" data-icon="minus"></button><button id="zoom" class="tool" aria-label="恢复原始比例" title="恢复 100%">100%</button>
+<button class="tool" id="plus" aria-label="放大" title="放大 (+)" data-icon="plus"></button>
+<div class="sep"></div><button class="tool" id="fit" aria-label="适应画布" title="适应画布 (0)" data-icon="fit"></button>
+</div><span class="spacer"></span><span class="hint">滚轮缩放　·　拖动画布　·　点击节点查看详情</span><span class="touchHint">双指缩放 · 拖动平移</span></footer>
+</section>
+<aside><div class="row"><span data-icon="panel"></span>节点详情<div class="spacer"></div><button class="tool" id="close" aria-label="收起详情" title="收起详情" data-icon="close"></button></div><div id="detail" aria-live="polite"></div></aside>
+</main>
+<script>
+'use strict';
+const paths = {
+  "UserPatController": "src/main/java/com/orange/controller/user/UserPatController.java",
+  "OAuthPatController": "src/main/java/com/orange/controller/oauth/OAuthPatController.java",
+  "PatServiceImpl": "src/main/java/com/orange/service/impl/PatServiceImpl.java",
+  "PatAuthInterceptor": "src/main/java/com/orange/interceptor/PatAuthInterceptor.java",
+  "PatGameTarget": "src/main/java/com/orange/common/util/PatGameTarget.java",
+  "PatAkAccountController": "src/main/java/com/orange/controller/pat/PatAkAccountController.java",
+  "PatEfPlayerDataController": "src/main/java/com/orange/controller/pat/PatEfPlayerDataController.java",
+  "OAuthTokenServiceImpl": "src/main/java/com/orange/service/impl/OAuthTokenServiceImpl.java",
+  "OAuthClientPolicy": "src/main/java/com/orange/service/impl/OAuthClientPolicy.java",
+  "PatIssueRequest": "src/main/java/com/orange/entity/dto/pat/PatIssueRequest.java",
+  "PatIssueByRefreshRequest": "src/main/java/com/orange/entity/dto/pat/PatIssueByRefreshRequest.java",
+  "OAuthScopes": "src/main/java/com/orange/service/impl/OAuthScopes.java",
+  "PatLifecycleDatabaseTest": "src/test/java/com/orange/service/impl/PatLifecycleDatabaseTest.java",
+  "PatProfileVerifier": "src/main/java/com/orange/service/impl/PatProfileVerifier.java",
+  "TlcPatMapper": "src/main/java/com/orange/mapper/pat/TlcPatMapper.java",
+  "PatUtil": "src/main/java/com/orange/common/util/PatUtil.java",
+  "PatIssueVO": "src/main/java/com/orange/entity/vo/pat/PatIssueVO.java",
+  "WebConfig": "src/main/java/com/orange/interceptor/WebConfig.java",
+  "RequestUtil": "src/main/java/com/orange/common/util/RequestUtil.java",
+  "AccountLifecycleWebConfig": "src/main/java/com/orange/interceptor/AccountLifecycleWebConfig.java",
+  "UserContext": "src/main/java/com/orange/common/context/UserContext.java",
+  "OAuthScope": "src/main/java/com/orange/common/enums/OAuthScope.java",
+  "PatContext": "src/main/java/com/orange/common/context/PatContext.java",
+  "AkAccountServiceImpl": "src/main/java/com/orange/service/impl/AkAccountServiceImpl.java",
+  "EfAccountBindingMapper": "src/main/java/com/orange/mapper/ef/EfAccountBindingMapper.java",
+  "EfPlayerDataServiceImpl": "src/main/java/com/orange/service/impl/EfPlayerDataServiceImpl.java",
+  "OperatorSaveRequest": "src/main/java/com/orange/entity/dto/akoperator/OperatorSaveRequest.java",
+  "AkOperatorSaveExecutor": "src/main/java/com/orange/service/impl/AkOperatorSaveExecutor.java",
+  "AkOperatorStateCustomSaveExecutor": "src/main/java/com/orange/service/impl/AkOperatorStateCustomSaveExecutor.java",
+  "EfPlayerDataSaveRequest": "src/main/java/com/orange/entity/dto/efplayer/EfPlayerDataSaveRequest.java",
+  "PatVO": "src/main/java/com/orange/entity/vo/pat/PatVO.java",
+  "PatResetRequest": "src/main/java/com/orange/entity/dto/pat/PatResetRequest.java",
+  "PatClientRevokeRequest": "src/main/java/com/orange/entity/dto/pat/PatClientRevokeRequest.java",
+  "AkAccountUnbindExecutor": "src/main/java/com/orange/service/impl/AkAccountUnbindExecutor.java",
+  "AkOperatorStateCustomServiceImpl": "src/main/java/com/orange/service/impl/AkOperatorStateCustomServiceImpl.java"
+};
+const raw = `@overview|全流程|从签发到失效|issue
+user|00|in|用户自助|POST /user/pat|登录会话确认用户身份。个人入口的 client_id 固定为 this_land_cloud。|同一用户可为不同工具分别创建令牌，便于独立撤销。|UserPatController.issue|personal
+app|20|in|直连应用|POST /oauth2/pat|请求体用 refresh_token 确定用户和应用。列表、撤销则使用 access_token。|四个入口均要求应用已启用、已审批并开通直连认证。|OAuthPatController.issue|refresh
+issue|10|step|签发个人令牌|游戏权限 + 本人档案|两条签发路径共用同一套校验。每枚新 PAT 只绑定一个游戏档案。|只读、只写或读写组合均可。相同档案和权限允许多枚独立令牌。~管理接口用会话或 OAuth 凭证。工具访问 /pat/** 时才携带 PAT。|PatServiceImpl.issueToken|scope
+db|11|db|保存令牌|tlc_pat · MySQL|每次签发插入新行，保存完整明文、用户、应用、权限、档案和到期时间。|签发结果和两个管理列表均返回完整令牌。避免将响应写入 URL、日志或监控。~消费时查库，不用 OAuth 访问令牌缓存验证 PAT。|PatServiceImpl.insertToken|insert
+manage|01|step|查看与重置|列表 · 复制 · 替换|两个管理列表都按用户查询，包含已过期记录。只有用户会话入口提供重置。|重置成功会替换所选记录，新令牌按原签发时长重新计时。~查看和复制不会更新最近验证时间。|PatServiceImpl.list|list
+end|21|stop|撤销或到期|手动撤销 · 档案解绑|撤销会删除记录。到期会使凭证失效，过期记录仍可在列表中看到。|删除或解绑档案会联动撤销精确匹配的游戏令牌。~OAuth 授权变化不会自动改写 PAT 的权限快照。|PatServiceImpl.revokeProfile|manual
+auth|12|check|验证 PAT|/pat/** · 拦截器|工具在请求头携带 PAT。入口核对格式、库中记录、有效期及档案字段，再注入当前请求的身份。|新旧格式共用一条消费链路。身份验证通过后仍须检查接口权限和目标档案。|PatAuthInterceptor.preHandle|head
+invalid|02|stop|身份验证失败|80001 · 凭证无效|凭证缺失、格式错误、数据库无匹配或已经过期时，不能进入游戏服务。|格式不合法时不会按令牌查库。~已撤销或被重置的旧值再次使用也会查不到。|PatServiceImpl.resolve|format
+deny|22|stop|拒绝访问|80008 / 90020|身份有效仍可能缺少操作权限，或没有访问目标档案的权利。|80008 对应读写权限不足。90020 常见于档案损坏、跨游戏、目标不符或事务复核失败。|PatGameTarget.require|damage
+access|13|check|判定档案范围|固定 / 最新 / 不可用|先按接口检查读写权限，再根据 payload 和请求参数确定实际目标。|列表里的 gameAccess 描述档案规则。有效期、绑定是否仍存在、当前操作是否获准需另行判断。|PatGameTarget.forRead|classify
+reader|03|ok|读取游戏数据|账号列表 · 游戏详情|工具可以读取指定档案。没有指定档案的历史 PAT 若有读权限，可在允许的游戏内读取最新档案。|列表最多一条。详情可以省略目标，传入目标须与本次确定的档案完全一致。|PatAkAccountController.listOperators PatEfPlayerDataController.getPlayerData|read
+writer|23|ok|写入游戏数据|干员数据 · 玩家快照|写入要求游戏写权限、完整固定档案及实际上传目标一致。|保存事务先锁定本人已有绑定，再复核令牌仍然有效。动态最新档案不支持上传。|PatAkAccountController.saveOperators PatEfPlayerDataController.savePlayerData|upload
+>user issue 会话,app issue 直连,issue db 通过,db manage 管理,db end 失效,db auth 工具调用,auth invalid 无效,auth access 通过,access deny 越权,access reader 读,access writer 写
+@create|签发|两种入口与签发事务|scope
+personal|00|in|用户自助签发|POST /user/pat|UserAuthInterceptor 验证登录会话。UserContext.requireUid 获取当前用户，客户端不能指定其他用户。|client_id 可省略或传 this_land_cloud。其他值由服务层拒绝，业务码 10001。|UserPatController.issue PatServiceImpl.issue|
+refresh|21|in|应用代签|POST /oauth2/pat|只有此根路径排除 OAuthAuthInterceptor。请求体必须携带 refresh_token，服务从 OAuth 存储读取原记录。|核对 uid、clientId、存储的权限和用户是否存在。凭证无效或过期返回 90009。~此次读取不消费、不轮转刷新令牌，签发归属取自凭证。|OAuthPatController.issue OAuthTokenServiceImpl.resolveRefreshToken|
+direct|20|check|检查直连资格|direct_auth_enabled = 1|应用必须存在、由所有者启用、通过管理员审核且允许直连。|不存在或停用对应 90001，未通过审批对应 90013，未开通直连对应 90014。~该校验也适用于应用列表及两种撤销操作。|OAuthClientPolicy.requireDirectClient PatServiceImpl.requireDirectAuthUser|
+params|10|step|校验签发参数|name · expires_in|两个入口都先经过请求体校验。服务再检查名称和有效期。|name 非空白且最多 50 个字符。expires_in 为 1 至 318038400 秒。scope 最长 256 字符。~支持 expiresIn 等 DTO 别名。请求校验或业务参数错误可见 10002、10001。|PatIssueRequest PatIssueByRefreshRequest PatServiceImpl.validateExpiresIn|
+scope|11|check|只申请游戏权限？|只读 / 只写 / 读写|按英文逗号拆分、去重并检查可选权限，再以 PAT 白名单过滤整个申请。|只接受 gama-data.read、gama-data.write 或二者组合，读写互不包含。~应用代签也用相同规则，申请范围不按 refresh_token 自身权限取交集。|OAuthScopes.resolveSelfIssuedScope PatServiceImpl.requireGameScopes|
+scopeErr|01|stop|拒绝签发|90003 · 权限无效|权限为空、未知、含 all 或混入资料与配置权限时整单失败。|不会静默删除多余权限，也不会创建部分成功的记录。|PatServiceImpl.requireGameScopes PatLifecycleDatabaseTest.bothIssueEndpointsAcceptOnlyGameScopes|
+bound|12|check|档案完整且归本人？|payload · 锁定绑定|game_code 只支持 Arknights 与 Arknights:Endfield。game_uid 去首尾空白。game_name 仅供展示。|明日方舟按 UID 与 source 核对森空岛或个人存档。个人存档另核对已有来源。~终末地按角色 ID、去空白的 server_id 和用户锁定绑定。|PatGameTarget.complete PatProfileVerifier.requireOwned|
+bindErr|02|stop|拒绝签发|10002 · 档案无效|游戏标识错误、缺少必填定位字段、目标不属于本人或未找到有效绑定，均拒签。|新签发不使用动态最新档案。先从本人档案列表确定准确的 UID 与来源或服务器。|PatProfileVerifier.requireOwned PatServiceImpl.issueToken|
+lock|22|db|锁用户并序列化|user_info · FOR UPDATE|在 READ_COMMITTED 事务中，先校验并锁定档案，再锁用户行，协调签发、重置与删档。|payload 按 DTO 序列化，未知字段忽略。UTF-8 最多 4096 字节，超过限制或序列化失败返回 10001。~用户行不存在时返回 20001。|TlcPatMapper.lockOwner PatServiceImpl.normalizePayload|
+insert|23|db|插入独立记录|tlc_pat · INSERT|生成 32 个随机字节，编码为 64 位小写十六进制，添加 tlc_pat_ 前缀。tokenPrefix 取前 12 位供辨认。|记录 uid、client_id、name、scope、payload、token 及时间字段。expireTime 由签发时间加 expiresIn 得到。~插入行数异常时抛出 40001，事务失败回滚。|PatUtil.generate PatServiceImpl.insertToken|
+issued|13|ok|返回新凭证|PatIssueVO|响应有新 id、完整 token、tokenPrefix、name、clientId、scope、expiresIn、expireTime、payload 和 createdAt。|相同权限可重复创建。提交超时先刷新列表核实结果，避免重复发放。~新增令牌不会导致已有令牌失效。|PatIssueVO PatLifecycleDatabaseTest.sameProfileAndScopeCanHaveIndependentTokens|head
+>personal params,refresh direct,direct params,params scope,scope scopeErr 否,scope bound 是,bound bindErr 否,bound lock 是,lock insert,insert issued 成功
+@verify|请求鉴权|从请求头到业务权限|head
+head|00|in|接收游戏请求|/pat/**|WebConfig 为 /pat/** 单独挂载 PatAuthInterceptor。CORS 预检直接放行，正常请求解析令牌。|优先采用 Authorization 的 Bearer 值并去首尾空白。否则读取 TCL-Token，兼容 UC-Token。~兼容头同时存在且非空值不同，返回 10001。|WebConfig.addInterceptors RequestUtil.resolveToken|
+format|10|check|凭证格式正确？|新 72 位 · 旧 64 位|新格式是 tlc_pat_ 加 64 位小写十六进制。已迁入的旧格式只含 64 位小写十六进制。|仅允许数字和小写 a 至 f。格式检查通过后还要查库。~前缀只反映令牌格式，不能用来推测是否绑定档案。|PatUtil.isPat PatUtil.isLegacyToken|
+noauth|20|stop|终止请求|80001 · 未登录|缺少 PAT、格式不符、未命中、已撤销或已过期，无法建立身份。|失效的旧记录不会回退到会话或 OAuth 校验。|PatAuthInterceptor.preHandle|
+lookup|11|db|匹配有效记录|token + expire_time|PatServiceImpl.resolve 按明文精确匹配 tlc_pat.token，要求 expire_time 严格晚于当前时间。|数据库比较区分大小写。消费请求不从 Redis 读取 PAT。~后续业务事务会按用户与原记录 ID 再次锁定有效令牌。|PatServiceImpl.resolve TlcPatMapper.lockActive|
+parse|01|check|解析档案信息|parsePayload|读取 PatPayload，忽略未知字段，拒绝多余的尾随 JSON。区分数据库 NULL、空对象和损坏的内容。|有游戏权限且定位残缺或损坏，直接返回 90020，不记录验证时间。~未指定目标可继续进入业务判断。|PatServiceImpl.parsePayload PatGameTarget.unassigned|classify
+badData|02|stop|档案信息异常|90020 · 拒绝访问|含游戏权限的令牌只要档案信息已损坏或残缺，就不能改读当前游戏的其他档案。|列表仍能看到该记录，按 gameAccess 判断展示状态。|PatServiceImpl.resolve|damage
+stamp|12|db|记录最近验证|last_used_at · 5 分钟|按秒取验证时间。若距上次记录不足 5 分钟，跳过更新。|更新条件同时核对 uid、id、未过期和上次时间，避免并发重复写入。统计异常不阻断请求。~此时尚未验证业务权限，时间仅代表身份验证通过。|PatServiceImpl.recordVerification TlcPatMapper.recordVerification|
+context|22|step|建立请求上下文|UserContext · PatContext|PatPrincipal 带 uid、clientId、scope、payload、格式标记及稍后锁定原令牌的回调。|UserContext 供公共身份与权限校验，PatContext 供档案判断和事务复核。~AccountLifecycleWebConfig 在身份建立后检查用户仍存在，否则返回 80001。|PatAuthInterceptor.preHandle AccountLifecycleWebConfig.addInterceptors|
+allowed|13|check|拥有接口权限？|UserContext.requireScope|列表与详情要求 gama-data.read，保存要求 gama-data.write。历史 all 可覆盖两种权限。|权限不足返回 80008。上传名额和请求体校验先于控制器内的权限检查。~请求处理完成后，afterCompletion 清理两个线程上下文。|UserContext.requireScope OAuthScope.covers PatAuthInterceptor.afterCompletion|
+okAuth|03|ok|进入档案判定|按请求游戏和操作分流|控制器取出当前 PAT 的 payload。读操作调用 forRead，写操作直接要求完整目标。|同一用户的其他档案不会因身份相同而自动开放。|PatGameTarget.forRead PatGameTarget.require|classify
+forbidden|23|stop|缺少读写权限|80008 · 权限不足|只读 PAT 不能上传，只写 PAT 不能获取账号列表或详情。|最近验证时间可能已经更新。令牌身份有效并不代表本次操作获准。|UserContext.requireScope|
+>head format,format noauth 否,format lookup 是,lookup noauth 未命中,lookup parse 命中,parse badData 损坏,parse stamp 通过,stamp context,context allowed,allowed okAuth 是,allowed forbidden 否
+@target|档案判定|管理列表中的 gameAccess|classify
+classify|10|check|有游戏权限？|scope · gameAccess|管理列表复用鉴权的解析规则，用 gameAccess 说明一枚令牌能定位哪类档案。实际调用还要通过有效期、接口权限和绑定检查。|gama-data.read、gama-data.write 或历史 all 进入游戏档案判定。~这个字段不检查实时绑定，也不能用来判断令牌是否已过期。|PatServiceImpl.toVOList PatServiceImpl.gameAccess|
+empty|00|step|无游戏权限|空值或省略|历史记录可能只有用户资料、配置等权限。管理页仍可列出和撤销。|游戏接口的权限检查返回 80008。此类记录无法按现行规则重置。|PatServiceImpl.gameAccess UserContext.requireScope|
+shape|11|check|档案信息可用？|JSON · 定位字段|数据库 NULL、空对象、仅有 game_name 或仅指定有效游戏且没有定位字段，属于未指定档案。|完整目标要求受支持的游戏、非空 game_uid 和对应的 source 或 server_id。~空字符串定位字段与完全没有该字段的处理不同。|PatGameTarget.complete PatGameTarget.unassigned PatServiceImpl.parsePayload|
+damage|01|stop|损坏或残缺|UNAVAILABLE|JSON 损坏、内容为 JSON null、游戏标识非法、只留部分必需定位信息等，均不能访问游戏档案。|例如只有角色 ID 却缺少服务器。鉴权返回 90020。~列表中 payload 为空也可能源于解析失败，不能仅凭空值推断可读最新档案。|PatServiceImpl.invalidTarget PatLifecycleDatabaseTest.listDistinguishesDamagedAndUnsetPayloadWithoutChangingStoredData|
+fixed|21|ok|指定档案|FIXED|只在对应游戏访问指定档案。明日方舟用 game_uid + source，终末地用 game_uid + server_id。|仍须具备对应读或写权限。只写的固定令牌也会标为 FIXED。~如果指定绑定消失，拒绝访问，不寻找替代档案。|PatGameTarget.require PatContext.verifyBinding|fixedRead
+readable|12|check|有读取权限？|未指定具体档案|新签发必须指定档案，此分支处理历史记录。检查是否有 gama-data.read 或历史 all。|只指定有效 game_code 时仍限制在该游戏。没有游戏限制时，由调用的接口决定游戏。|PatServiceImpl.gameAccess OAuthScope.covers|
+writeOnly|02|stop|只写但无目标|UNAVAILABLE|旧记录只有写权限且未指定目标，既无法读取也不能写入。|读操作缺少权限会返回 80008。写操作因缺少固定档案返回 90020。~仍可查看或撤销，重置因档案不完整返回 90019。|PatGameTarget.require PatLifecycleDatabaseTest.unassignedAccessDependsOnReadPermissionForBothLists|
+latest|13|ok|只读最新档案|LATEST|每次读请求都按当前游戏重新选择本人最近更新的可用档案，不回填 payload。|即使旧令牌同时有读写权限，也不能向动态档案写入。~列表与详情是两次独立请求，两次请求之间最新档案可能变化。|PatGameTarget.forRead PatContext.readsLatest|dynamic
+example|23|step|示例 · 档案切换|今天 A → 明天 B|今天 A 的更新时间较晚，明天 B 更新。动态令牌明天将读到 B，绑定 A 的固定令牌仍然只允许 A。|若工具在明天显式传入 A，而本次最新是 B，动态令牌会收到 90020。~需要稳定读取 A 时，应选择本人档案 A 重新签发。|PatGameTarget.checkRequest|read
+>classify empty 否,classify shape 是,shape damage 异常,shape fixed 完整,shape readable 未指定,readable writeOnly 否,readable latest 是,latest example 举例
+@read|读取数据|列表与详情如何选择目标|read
+read|10|in|请求列表或详情|GET · gama-data.read|明日方舟和终末地各有列表与详情入口。控制器先检查读权限，再调用 forRead 判定目标。|列表无需参数。详情可省略目标参数，显式提供时必须成对且完全一致。~明日方舟用 akUid 和 source，终末地用 roleId 和 serverId。|PatAkAccountController.listAccounts PatEfPlayerDataController.listAccounts|
+fixedRead|00|step|使用授权档案|FIXED|forRead 核对游戏，读取固定目标。详情请求先核对显式参数，再将实际查询参数设为授权目标。|列表先在服务层核验绑定，控制器再精确过滤返回值。~相同 UID 的其他来源或相同角色的其他服务器都不能替代授权目标。|PatGameTarget.checkRequest PatGameTarget.require|
+dynamic|20|check|动态选择档案|LATEST|当 forRead 返回空目标时，PatContext.readsLatest 进入动态分支。若 payload 指定了游戏，须先通过游戏匹配。|同一请求只选一次。列表和详情共用选档规则。显式请求参数不能覆盖服务选出的最新目标。|PatGameTarget.forRead PatContext.readsLatest|
+akLatest|11|db|明日方舟选档|森空岛 + 个人存档|合并本人森空岛绑定和个人存档，忽略 UID 或来源缺失的条目。|按更新时间降序，空时间排末尾。同一时间按 akUid、source 升序。~用户的默认档案不会被优先选中。|AkAccountServiceImpl.latestPatAccount|
+efLatest|21|db|终末地选角|绑定表 + 玩家数据表|按角色及服务器关联 ef_account_binding 与 ef_player_data，只选本人已导入玩家数据且角色与服务器非空的记录。|按玩家数据更新时间降序，再按角色 ID、服务器 ID 升序。仅有寻访记录的角色被排除。|EfAccountBindingMapper.selectLatestPatBinding EfPlayerDataServiceImpl.latestPatBinding|
+chosen|22|check|找到可用目标？|当次选档结果|只有动态读取才有无候选档案分支。固定档案失效不进入这里。|动态分支锁定后比对绑定 ID 并复核 PAT，再执行详情参数匹配。|PatContext.verifySelectedBinding|
+none|23|stop|没有可用档案|列表 [] · 详情 10002|动态读取时没有候选档案，账号列表返回空数组，详情返回参数校验失败。|不会改查其他游戏。固定档案仍有绑定但玩家数据行缺失时，终末地详情可以成功返回空数据。|AkAccountServiceImpl.listOperators EfPlayerDataServiceImpl.getPlayerData|
+guard|02|check|事务内复核|绑定 → 有效 PAT|固定档案按用户与具体定位字段锁绑定。动态档案还须确保选中的绑定 ID 与锁定结果一致。|再次按 uid、原 id 和未过期条件锁定 tlc_pat。等待期间若撤销或重置已生效，则返回 90020。~详情参数不一致也会拒绝本次请求。|PatContext.verifyBinding PatContext.verifySelectedBinding TlcPatMapper.lockActive|
+akRead|03|ok|明日方舟返回|账号或已持有干员|GET /pat/ak-accounts 返回至多一条账号记录。GET /pat/ak-accounts/operators 按本次档案读取干员。|森空岛与个人存档分别读取，只返回 owned=1 的干员。没有已持有干员时 items 为空。~详情响应使用 Cache-Control 的 private, no-cache。|PatAkAccountController.listOperators AkAccountServiceImpl.listOperators|
+efRead|13|ok|终末地返回|角色或玩家快照|GET /pat/ef-accounts 返回至多一个角色。GET /pat/ef-accounts/player-data 返回玩家数据。|详情含 roleId、serverId、playerData、updateTime。固定角色绑定存在且数据行缺失时可返回 data=null。~详情缓存策略同明日方舟。|PatEfPlayerDataController.getPlayerData EfPlayerDataServiceImpl.getPlayerData|
+>read fixedRead 固定,read dynamic 未指定,dynamic akLatest 方舟,dynamic efLatest 终末地,akLatest chosen,efLatest chosen,chosen none 否,chosen guard 是,fixedRead guard,guard akRead 方舟,guard efRead 终末地
+@write|写入数据|上传校验与保存事务|upload
+upload|00|in|上传游戏数据|POST · /pat/**|通过 PAT 和账号检查后，GameUploadLimiter 在读取请求体前控制两款游戏共享的上传名额。|会话、OAuth 和 PAT 的六个保存入口共享单实例名额。排队已满或等待超时返回 30008。~请求体大小及 DTO 校验先于控制器方法内的权限检查。|WebConfig.addInterceptors|
+match|10|check|可写且目标一致？|gama-data.write|控制器先检查写权限，通过 PatGameTarget.require 要求完整且同游戏的授权目标，再核对实际上传标识。|明日方舟核对实际 UID 与 source。终末地核对 roleId 与 serverId。~调用者身份始终取自 PAT，不从上传内容指定。|PatAkAccountController.saveOperators PatEfPlayerDataController.savePlayerData|
+reject|20|stop|阻止写入|80008 / 90020|无写权限返回 80008。目标未指定、跨游戏或身份字段与授权目标不一致返回 90020。|缺少请求体必填字段等参数问题可先返回 10002。~有读写权限的 LATEST 记录也不能上传。|UserContext.requireScope PatGameTarget.requireMatch|
+akSave|01|step|明日方舟上传|operators/save|POST /pat/ak-accounts/operators/save 使用 OperatorSaveRequest。source 与非空 operators 必填。|完整请求体最多 10 MiB。干员最多 1000 条，物品 3000 条，皮肤 2000 条。~按 source 选择森空岛或个人存档分支。|OperatorSaveRequest AkAccountServiceImpl.saveOperators|
+skland|02|step|森空岛同步|playerInfo.akUid|source 精确为 skland。用 playerInfo.akUid 核对已绑定账号。|支持干员、物品、皮肤和玩家数据。皮肤按完整集合对齐。~干员按 ID 增量保存，owned 缺省按 1 处理。|AkOperatorSaveExecutor.save|
+custom|12|step|个人存档|subaccountInfo|使用 subaccountInfo.subaccountUid 的完整存档 UID 和本人档案来源。|只能保存干员。非空物品、皮肤或玩家数据会触发 10002。~owned 缺省按 0 处理。保存时再次核对存储中的来源。|AkOperatorStateCustomSaveExecutor.save|
+efSave|21|step|终末地上传|player-data/save|POST /pat/ef-accounts/player-data/save 要求 roleId、serverId、playerData。|角色与服务器分别最多 32 和 16 个可见 ASCII 字符。缺少服务器时不会从 payload 或快照补齐。~完整请求体上限为 2101248 字节。|EfPlayerDataSaveRequest PatEfPlayerDataController.savePlayerData|
+snapshot|22|check|验证玩家快照|playerData ≤ 2 MiB|playerData 必须为 JSON 对象，序列化后按 UTF-8 计不超过 2097152 字节。|若快照顶层或 base 内提供角色或服务器，须与请求顶层相同。冲突返回 10002。~通过校验后按角色和服务器整份覆盖。|EfPlayerDataServiceImpl.serializePlayerData|
+writeLock|13|db|锁定绑定和 PAT|已有绑定 · FOR UPDATE|三个保存分支均在事务内调用 verifyBinding。先锁本人已有绑定，再按原令牌 ID 和用户条件复核有效性。|目标绑定消失或原令牌已失效，拒绝本次写入。不能凭 PAT 自动创建绑定。~失败时不会改写其他档案。|PatContext.verifyBinding TlcPatMapper.lockActive|
+akDone|03|ok|保存干员数据|OperatorSaveResultVO|按所选来源写入。干员信赖 favorPercent 的取值为 0 至 255。|更新时省略、null 或空串会保留原值，新增默认 0。显式传入 0 可清零。~森空岛上传另有账号限流，过于频繁时返回 30006。|AkOperatorSaveExecutor.save AkOperatorStateCustomSaveExecutor.save|
+efDone|23|ok|保存玩家数据|EfPlayerDataSaveResultVO|复核后按 roleId 与 serverId 申请上传配额，同一组合 2 秒内最多一次。|频率超限返回 30006，限流设施异常返回 40003。~更新绑定展示信息和玩家快照，返回角色、服务器及保存时间。|EfPlayerDataServiceImpl.savePlayerData|
+>upload match,match reject 否,match akSave 方舟,match efSave 终末地,akSave skland 同步,akSave custom 手动,efSave snapshot,skland writeLock,custom writeLock,snapshot writeLock,writeLock akDone 方舟,writeLock efDone 终末地
+@manage|列表与重置|查看、复制与原子替换|list
+selfList|00|in|用户查看|GET /user/pat/list|登录会话确定用户，可以查看本人名下不同应用签发的记录。|无须提交 PAT。列表返回数组，若无记录则为空数组。|UserPatController.list|
+clientList|20|in|直连应用查看|GET /oauth2/pat/list|OAuthAuthInterceptor 用 access_token 解析用户和调用应用。服务再要求应用有直连资格。|按当前用户跨应用返回全部 PAT，包含其他应用签发的完整凭证。|OAuthPatController.list PatServiceImpl.listByClient|
+list|10|db|查询用户全部记录|uid · 含已过期记录|按 create_time 倒序，再按 id 倒序。每行包含完整 token、tokenPrefix、应用、权限、名称、创建和过期信息。|expiresIn 表示签发时长，expiresInSeconds 表示剩余秒数。~lastUsedAt 为最近记录的验证时间，查看和复制不刷新它。|PatServiceImpl.list PatServiceImpl.toVOList|
+copy|01|step|快捷复制建议|匹配本人固定档案|快捷复制建议只选本应用、有效、档案完整匹配且恰好拥有所选单项权限的令牌。|0 枚时引导创建，1 枚直接复制，多枚由用户点选。加载失败先重试。~读写组合不能当作只读或只写令牌复制。|PatServiceImpl.toVOList|
+view|11|step|识别访问范围|payload · gameAccess|用 gameAccess 区分 FIXED、LATEST、UNAVAILABLE 和无游戏权限的空值。|解析失败和未指定档案都可能返回空 payload。列表不会查询实时绑定，实际请求仍会校验。|PatServiceImpl.gameAccess PatVO|classify
+reset|21|in|用户申请重置|POST /user/pat/reset|使用登录会话和正数 id。允许重置本人名下由直连应用签发的有效 PAT。|应用管理接口未提供重置。重置操作会使共用原凭证的全部工具失效。|UserPatController.reset PatResetRequest|
+checkReset|22|check|原记录可重置？|锁用户 → 锁原记录|先锁 user_info，再按 uid 与 id 锁原令牌，依次检查记录、有效期、权限和 payload 的完整性。|重置检查保存的档案字段是否完整，不重新执行新签发的 requireOwned。访问时仍要校验实时绑定。|PatServiceImpl.reset TlcPatMapper.lockForReset|
+cannot|12|stop|拒绝重置|90019 / 90003|记录不属于本人、已过期、已撤销或已被重置，返回 90019。对有效记录，先检查权限，再检查档案。|混入其他权限或 all 返回 90003。游戏档案缺失或不完整返回 90019。~校验在删除前执行。原记录仍在时，可以继续查看和撤销。|PatServiceImpl.reset PatLifecycleDatabaseTest.unsupportedHistoricalScopesCannotBeRenewedAndOriginalCanStillBeRevoked|
+replace|13|db|事务内删旧建新|DELETE → INSERT|删除原行必须影响一条记录，再清空原 id 并重新生成令牌、前缀、签发和过期时间。|保留应用、用户、名称、权限、原签发时长与存储的原始 payload，包含历史扩展字段。~同一旧 ID 并发重置只会成功一次。|PatServiceImpl.reset PatServiceImpl.insertToken|
+rollback|03|stop|回滚替换|保留原记录|删除或插入过程中发生异常，事务回滚，避免只删不建。|响应丢失不能推断事务失败。重新查询列表核对新 id，再决定如何处理。|PatLifecycleDatabaseTest.replacementInsertFailureRestoresOriginal|
+changed|23|ok|返回新的 PAT|新 id · 新 token|替换成功后原值失效。从新签发时刻开始计算完整的原始时长，其他记录保持不变。|先更新所有共用这枚凭证的工具。重复用旧 id 重置会收到 90019。|PatLifecycleDatabaseTest.concurrentIssuesAreIndependentButOnlyOneResetCanSucceed|head
+>selfList list,clientList list,list view,view copy 复制,view reset 重置,reset checkReset,checkReset cannot 否,checkReset replace 是,replace rollback 失败,replace changed 成功
+@revoke|撤销与失效|撤销、删档与过期的区别|manual
+manual|00|in|用户主动撤销|登录会话|用户可以选择单条或撤销本人全部。POST /user/pat/revoke 接收记录 id。|POST /user/pat/revoke-all 删除本人所有 PAT，包含其他应用签发及已过期的记录。|UserPatController.revoke UserPatController.revokeAll|
+clientDel|10|in|直连应用撤销|access_token|POST /oauth2/pat/revoke 要求 id 与 token 二选一。POST /oauth2/pat/revoke-all 撤销全部。|调用应用须有直连资格。两个入口都按当前用户跨应用处理。~token 非空白且最多 128 字符，入口去首尾空白后精确匹配。|OAuthPatController.revoke OAuthPatController.revokeAll PatClientRevokeRequest|
+deleteProfile|20|in|删除或解绑档案|明日方舟 / 终末地|森空岛解绑、个人存档删除、终末地角色档案删除均可触发关联撤销。|明日方舟传入 UID 与来源，终末地传角色 ID 与服务器。只处理当前所有者。|AkAccountUnbindExecutor.unbind AkOperatorStateCustomServiceImpl.deleteProfile EfPlayerDataServiceImpl.deleteProfile|
+single|01|step|按单条定位|uid + id / token|用户侧按 id 定位。直连应用可按 id 或完整明文定位。所有删除条件都限定 uid。|删除幂等。未命中本人记录也返回成功，不会删除其他用户的令牌。|PatServiceImpl.revoke PatServiceImpl.revokeByClient|
+all|11|step|按用户全撤销|uid · 跨应用|用户入口与直连入口最终都会调用 revokeAllByUid。|删除该用户所有 PAT，不按应用、游戏、档案或到期时间过滤。此操作不负责撤销普通 OAuth 凭证。|PatServiceImpl.revokeAllByUid PatServiceImpl.revokeAllByClient|
+linked|21|check|关联目标匹配？|游戏 + UID + 来源或服务器|锁定用户行，筛选本人 payload 非空的记录。只考虑含游戏权限、目标完整且同游戏的记录。|再精确比较 UID 与来源或服务器，匹配的多枚令牌一并撤销，含读写组合。|PatServiceImpl.revokeProfile|
+kept|22|step|跳过其他记录|不匹配或未指定|删除一个档案不会批量删除其他档案、未指定目标或无法匹配的历史记录。|未指定目标的历史令牌若有读权限，下次读取仍会按可用档案重新选择。|PatServiceImpl.revokeProfile|latest
+deleted|12|db|物理删除|tlc_pat · DELETE|删除提交后，后续消费请求按原值无法查到记录。管理列表也不再显示已删除的行。|重新建立同 UID 的档案不会恢复已被撤销的 PAT。~已通过初次鉴权的请求仍需在业务事务内确认原记录有效。|TlcPatMapper.lockActive PatContext.verifyBinding|
+expired|02|check|自然到期|expire_time ≤ 当前时间|独立的时间条件会使凭证失效。到期本身不执行物理删除，列表仍能看到过期记录。|不能继续使用或重置，可以撤销。OAuth 令牌到期不会改变 PAT 自己的 expire_time。|PatServiceImpl.resolve PatServiceImpl.toVOList|
+lost|13|stop|再次调用被拒|80001 / 90020|请求开始时已经撤销或过期，入口查不到有效记录，返回 80001。|初次验证后若在事务复核时发现原令牌已经失效，则返回 90020，阻止继续读写。|PatServiceImpl.resolve PatContext.verifyBinding|head
+>manual single,manual all,clientDel single,clientDel all,deleteProfile linked,linked kept 否,linked deleted 是,single deleted,all deleted,expired lost,deleted lost`;
+const group=3, groups=["00-项目总览","01-账号与会话","02-OAuth授权","03-PAT","04-配置与排班","05-明日方舟","06-终末地"], labels=["项目总览","账号与会话","OAuth授权","PAT","配置与排班","明日方舟","终末地"];
+const directory=[[0,"map","项目总览","map10"],[0,"gate","请求分派","gate10"],[0,"ops","后台任务","ops10"],[1,"login","注册与登录","login10"],[1,"profile","资料与设备","profile10"],[1,"erase","账户注销","erase10"],[2,"client","客户端管理","client10"],[2,"authorize","授权码","authorize00"],[2,"exchange","换发与轮转","exchange00"],[2,"grants","授权管理","grants10"],[2,"directLogin","直连与迁移","directLogin00"],[3,"overview","全流程","issue"],[3,"create","签发","scope"],[3,"verify","请求鉴权","head"],[3,"target","档案判定","classify"],[3,"read","读取数据","read"],[3,"write","写入数据","upload"],[3,"manage","列表与重置","list"],[3,"revoke","撤销与失效","manual"],[4,"config","用户配置","config10"],[4,"schedule","个人排班","schedule10"],[5,"ak","档案管理","ak10"],[5,"sky","森空岛接入","sky10"],[5,"saveAk","干员上传","saveAk10"],[5,"stats","公开统计","stats10"],[6,"ef","角色与快照","ef10"],[6,"pool","寻访导入","pool00"],[6,"income","资源流水","income10"]], targets={"map00":[0,"公开与独立入口"],"login00":[1,"申请邮箱验证码"],"login01":[1,"创建注册用户"],"login11":[1,"验证登录凭证"],"login20":[1,"找回密码"],"login22":[1,"更新密码"],"login23":[1,"清理会话"],"profile01":[1,"查询资料"],"profile02":[1,"更新个人资料"],"profile11":[1,"是否已绑定邮箱？"],"profile12":[1,"验证双邮箱"],"profile21":[1,"设备列表"],"profile22":[1,"指定设备可下线？"],"erase00":[1,"会话申请"],"erase20":[1,"刷新令牌申请"],"client00":[2,"选择权限"],"client10":[2,"注册客户端"],"client12":[2,"管理本人客户端"],"client02":[2,"更新配置或密钥"],"client22":[2,"启用或停用"],"client23":[2,"删除客户端"],"authorize00":[2,"发起授权"],"authorize20":[2,"跳转登录页"],"authorize01":[2,"写入确认单"],"authorize02":[2,"确认还是拒绝？"],"exchange00":[2,"请求令牌"],"grants10":[2,"查看本人授权"],"grants01":[2,"展示授权项"],"grants02":[2,"追加权限"],"grants12":[2,"取消部分权限"],"grants21":[2,"撤销整个应用"],"grants20":[2,"客户端撤销单枚"],"directLogin00":[2,"直连发起"],"directLogin01":[2,"前端提交凭证"],"directLogin03":[2,"兑换账户与令牌"],"directLogin20":[2,"服务端迁移兑换"],"config00":[4,"查询列表与配额"],"config20":[4,"删除配置"],"config11":[4,"选择保存方式"],"schedule00":[4,"本人列表"],"schedule20":[4,"删除排班"],"schedule11":[4,"保存排班"],"schedule03":[4,"按编号公开查询"],"ak10":[5,"管理本人档案"],"ak20":[5,"创建个人存档"],"ak01":[5,"备注与默认"],"ak12":[5,"读取干员"],"ak02":[5,"物品与皮肤"],"ak21":[5,"删除或解绑"],"sky00":[5,"申请二维码"],"sky01":[5,"查询扫码结果"],"sky20":[5,"已有通行证"],"saveAk10":[5,"接收干员上传"],"stats03":[5,"干员结果"],"stats23":[5,"皮肤结果"],"ef00":[6,"账号列表与备注"],"ef01":[6,"读取玩家数据"],"ef11":[6,"校验上传参数"],"ef20":[6,"删除本人档案"],"pool00":[6,"创建寻访任务"],"pool01":[6,"轮询任务"],"pool02":[6,"查询寻访数据"],"income00":[6,"读取已有键"],"income02":[6,"用户主动保存"],"income13":[6,"读取本人流水"],"income23":[6,"查询任务状态"]};
+const routes=[["GET /","map00"],["POST /skland/hg/cred-token","sky20"],["POST /skland/hg/player-binding","sky20"],["POST /skland/qr/create","sky00"],["POST /skland/qr/check","sky01"],["GET /oauth2/ak-accounts","ak10"],["POST /oauth2/ak-accounts/note/update","ak01"],["GET /oauth2/ak-accounts/operators","ak12"],["POST /oauth2/ak-accounts/default/update","ak01"],["DELETE /oauth2/ak-accounts","ak21"],["GET /oauth2/ak-accounts/items","ak02"],["POST /oauth2/ak-accounts/operators/save","saveAk10"],["POST /oauth2/ak-accounts/profiles","ak20"],["DELETE /oauth2/ak-accounts/profiles","ak21"],["POST /oauth2/config/save","config11"],["POST /oauth2/config/save-if-match","config11"],["GET /oauth2/config/quota","config00"],["GET /oauth2/config/list","config00"],["POST /oauth2/config/delete","config20"],["POST /oauth2/account/send-delete-code","erase20"],["POST /oauth2/account/delete","erase20"],["GET /oauth2/authorize","authorize00"],["POST /oauth2/authorize","authorize00"],["POST /oauth2/ticket","authorize20"],["GET /oauth2/consent/info","authorize01"],["POST /oauth2/consent","authorize02"],["POST /oauth2/token","exchange00"],["POST /oauth2/revoke","grants20"],["GET /oauth2/userinfo","profile01"],["GET /oauth2/ef-accounts","ef00"],["POST /oauth2/ef-accounts/note/update","ef00"],["GET /oauth2/ef-accounts/player-data","ef01"],["POST /oauth2/ef-accounts/player-data/save","ef11"],["POST /oauth2/ef-pool-records/create-task","pool00"],["GET /oauth2/ef-pool-records/check-task","pool01"],["GET /oauth2/ef-pool-records/accounts","pool02"],["GET /oauth2/ef-pool-records/record","pool02"],["POST /oauth2/internal/migrate-token","directLogin20"],["POST /oauth2/direct-session","directLogin00"],["POST /oauth2/direct-login","directLogin01"],["POST /oauth2/direct-register","directLogin01"],["POST /oauth2/direct-user","directLogin03"],["POST /oauth2/pat","refresh"],["GET /oauth2/pat/list","clientList"],["POST /oauth2/pat/revoke","clientDel"],["POST /oauth2/pat/revoke-all","clientDel"],["POST /oauth2/profile/nickname","profile02"],["POST /oauth2/profile/avatar","profile02"],["GET /oauth2/schedule/list","schedule00"],["POST /oauth2/schedule/save","schedule11"],["POST /oauth2/schedule/delete","schedule20"],["GET /open/ak-operator-statistics/result","stats03"],["GET /open/ak-operator-statistics/v2/result","stats03"],["GET /open/ak-skin-statistics/result","stats23"],["GET /open/oauth/scopes","client00"],["GET /open/schedule/{id}","schedule03"],["GET /pat/ak-accounts","akRead"],["GET /pat/ak-accounts/operators","akRead"],["POST /pat/ak-accounts/operators/save","akSave"],["GET /pat/ef-accounts","efRead"],["GET /pat/ef-accounts/player-data","efRead"],["POST /pat/ef-accounts/player-data/save","efSave"],["GET /user/ak-accounts","ak10"],["POST /user/ak-accounts/note/update","ak01"],["GET /user/ak-accounts/operators","ak12"],["POST /user/ak-accounts/default/update","ak01"],["DELETE /user/ak-accounts","ak21"],["GET /user/ak-accounts/items","ak02"],["GET /user/ak-accounts/skins","ak02"],["POST /user/ak-accounts/operators/save","saveAk10"],["POST /user/ak-accounts/profiles","ak20"],["DELETE /user/ak-accounts/profiles","ak21"],["POST /auth/send-code","login00"],["POST /auth/register","login01"],["POST /auth/login","login11"],["POST /auth/reset-code","login20"],["POST /auth/reset-password","login22"],["POST /auth/logout","login23"],["GET /user/ef-gacha-income/status","income23"],["POST /user/ef-gacha-income/save","income02"],["GET /user/ef-gacha-income/keys","income00"],["GET /user/ef-gacha-income","income13"],["GET /user/ef-accounts","ef00"],["DELETE /user/ef-accounts/profiles","ef20"],["POST /user/ef-accounts/note/update","ef00"],["GET /user/ef-accounts/player-data","ef01"],["POST /user/ef-accounts/player-data/save","ef11"],["POST /user/ef-pool-records/create-task","pool00"],["GET /user/ef-pool-records/check-task","pool01"],["GET /user/ef-pool-records/accounts","pool02"],["GET /user/ef-pool-records/record","pool02"],["GET /user/oauth/client/scopes","client00"],["POST /user/oauth/client/register","client10"],["GET /user/oauth/client/list","client12"],["GET /user/oauth/client/{clientId}","client12"],["POST /user/oauth/client/{clientId}/update","client02"],["POST /user/oauth/client/{clientId}/rotate-secret","client02"],["POST /user/oauth/client/{clientId}/disable","client22"],["POST /user/oauth/client/{clientId}/enable","client22"],["POST /user/oauth/client/{clientId}/delete","client23"],["POST /user/config/save","config11"],["POST /user/config/save-if-match","config11"],["GET /user/config/quota","config00"],["GET /user/config/list","config00"],["POST /user/config/delete","config20"],["POST /user/account/send-delete-code","erase00"],["POST /user/account/delete","erase00"],["GET /user/profile","profile01"],["GET /user/admin/check","profile01"],["POST /user/profile/update","profile02"],["POST /user/password","login22"],["POST /user/email/bind","profile11"],["POST /user/email/send-change-code","profile11"],["POST /user/email/change","profile12"],["GET /user/sessions","profile21"],["GET /user/oauth/grants","grants10"],["POST /user/oauth/grants/revoke","grants21"],["GET /user/oauth/grants/scopes","grants01"],["POST /user/oauth/grants/scopes/grant","grants02"],["POST /user/oauth/grants/scopes/revoke","grants12"],["POST /user/sessions/{sessionId}/kick","profile22"],["POST /user/pat","personal"],["POST /user/pat/reset","reset"],["GET /user/pat/list","selfList"],["POST /user/pat/revoke","manual"],["POST /user/pat/revoke-all","manual"],["POST /user/schedule/save","schedule11"],["GET /user/schedule/list","schedule00"],["POST /user/schedule/delete","schedule20"],["POST /user/email/send-new-code","profile12"]];
+const $=s=>document.querySelector(s), stage=$('#stage'),world=$('#world'),aside=$('aside'),detail=$('#detail'),query=$('#query'),matches=$('#matches');
+const icons={
+flow:'M5 9V5h5v5H5Z M14 15h5v5h-5z M5 15h5v5H5z M10 7.5h5a2 2 0 0 1 2 2V15 M7.5 10v5',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+full:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+panel:'M3 5h18v14H3zM14 5v14',close:'M6 6l12 12M6 18 18 6',
+minus:'M5 12h14',plus:'M5 12h14M12 5v14',
+fit:'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M8 9h8v6H8z',
+in:'M13 4h6v16h-6M3 12h12M10 7l5 5-5 5',
+step:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h5',
+check:'M12 2 22 12 12 22 2 12ZM9 12l2 2 4-4',
+db:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0',
+ok:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
+stop:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 6l12 12',
+arrow:'M4 12h16M14 6l6 6-6 6',more:'M6 18 18 6M8 6h10v10',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16'
+};
+function icon(k,extra=''){return '<svg class="i '+extra+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>'}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+const types={in:'入口',step:'处理',check:'判断',db:'数据',ok:'结果',stop:'异常'};
+$('.legend').innerHTML=Object.keys(types).map(k=>'<span class="'+k+'">'+icon(k)+types[k]+'</span>').join('');
+const pages=[], index=new Map();
+let W,H,DX,DY,BW,BH,compact;
+function layout(){
+ compact=stage.clientWidth<610;
+ stage.classList.toggle('compact',compact);
+ [W,H,DX,DY]=compact?[138,116,190,178]:[224,88,306,150];
+ BW=2*DX+W;BH=3*DY+H;
+ for(const n of index.values()){
+  n.x=DX*Number(n.pos[0])+W/2;n.y=DY*Number(n.pos[1])+H/2;
+ }
+}
+let current,selected,scale=1,x=0,y=0,fitted=true;
+for(const line of raw.split('\n')){
+ if(line.startsWith('@')){
+  const [id,title,heading,start]=line.slice(1).split('|');
+  pages.push({id,title,heading,start,nodes:[],edges:[]});continue;
+ }
+ const page=pages.at(-1);
+ if(line.startsWith('>')){page.edges=line.slice(1).split(',').map(s=>s.trim().split(' '));continue}
+ const [id,pos,type,title,sub,body,notes,refs,jump]=line.split('|');
+ const node={id,page,type,title,sub,body,notes,refs,jump,pos};
+ index.set(id,node);page.nodes.push(node);
+}
+function button(parent,cls,label,action){
+ const b=document.createElement('button');b.className=cls;b.innerHTML=label;b.onclick=action;parent.append(b);return b;
+}
+for(const [i,page] of pages.entries()){
+ page.tab=button($('nav'),'','<b>0'+(i+1)+'</b>'+page.title,()=>openNode(page.start,true));
+}
+function edge([a,b,label],active){
+ const A=index.get(a),B=index.get(b),sx=Math.sign(B.x-A.x),sy=Math.sign(B.y-A.y);
+ const hue=B.type==='stop'?'red':active?'teal':'gray',color=colors[hue];
+ let x1=A.x,y1=A.y,x2=B.x,y2=B.y,d,tx=(x1+x2)/2,ty=(y1+y2)/2;
+ if(!sy){
+  x1+=sx*(W/2+4);x2-=sx*(W/2+6);d='M'+x1+' '+y1+'H'+x2;ty-=9;
+ }else{
+  y1+=sy*(H/2+4);y2-=sy*(H/2+6);
+  if(!sx&&current.nodes.some(n=>n.x===x1&&n.y>Math.min(A.y,B.y)&&n.y<Math.max(A.y,B.y))){
+   const side=A.x>BW/2?1:-1,via=side===1?BW+25:x1-DX/2;
+   x1+=side*(W/2+4);x2+=side*(W/2+6);
+   d='M'+x1+' '+A.y+'H'+via+'V'+B.y+'H'+x2;
+   tx=via;ty+=4;
+  }else if(!sx){d='M'+x1+' '+y1+'V'+y2;tx+=label?(label.length*7+9)*(compact&&A.x<W&&label.length>1?-1:1):0;ty+=4}
+  else{
+   const r=11,mid=ty;
+   // 斜向分支独立进出节点，避免与同列的箭头或标签相叠。
+   if(a!=='manual'&&a!=='clientDel'){const port=compact?49:69;x1+=sx*port;x2-=sx*port}
+   d='M'+x1+' '+y1+'V'+(mid-sy*r)+'Q'+x1+' '+mid+' '+(x1+sx*r)+' '+mid+'H'+(x2-sx*r)+'Q'+x2+' '+mid+' '+x2+' '+(mid+sy*r)+'V'+y2;
+   ty-=8;
+  }
+ }
+ return '<path class="edge" stroke="'+color+'" d="'+d+'" marker-end="url(#'+hue+')" '+(hue==='red'?'stroke-dasharray="5 4"':'')+'/>'+(label?'<text class="lbl" x="'+tx+'" y="'+ty+'">'+label+'</text>':'');
+}
+const colors={gray:'#8498ac',teal:'#068779',red:'#c35c69'};
+function wires(){
+ const markers=Object.entries(colors).map(([key,c])=>'<marker id="'+key+'" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1L7 4L1 7Z" fill="'+c+'"/></marker>').join('');
+ const edges=current.edges.slice().sort((a,b)=>Number(a.slice(0,2).includes(selected.id))-Number(b.slice(0,2).includes(selected.id)));
+ $('#lines').innerHTML='<defs>'+markers+'</defs>'+edges.map(e=>edge(e,e.slice(0,2).includes(selected.id))).join('');
+}
+function draw(){
+ $('#heading').textContent=current.heading;
+ for(const p of pages){if(p===current)p.tab.setAttribute('aria-current','page');else p.tab.removeAttribute('aria-current')}
+ current.tab.scrollIntoView({block:'nearest',inline:'nearest'});
+ world.innerHTML='<svg id="lines" aria-hidden="true" width="'+BW+'" height="'+BH+'"></svg>';
+ for(const n of current.nodes){
+  const b=button(world,'node '+n.type,'<strong><span class="sign">'+icon(n.type)+'</span>'+n.title+'</strong><small>'+n.sub+'</small>'+(n.jump?icon('more','more'):''),()=>openNode(n.id));
+  Object.assign(b.style,{left:n.x-W/2+'px',top:n.y-H/2+'px',width:W+'px',height:H+'px'});
+  b.dataset.id=n.id;b.setAttribute('aria-label',types[n.type]+'，'+n.title+'，'+n.sub);
+  b.onfocus=()=>{if(b.matches(':focus-visible'))showSelected(n)};n.el=b;
+ }
+}
+function renderDetail(n){
+ detail.className=n.type;
+ detail.innerHTML='<div class="tag">'+icon(n.type)+types[n.type]+'</div><h3>'+n.title+'</h3><div class="sub">'+n.sub+'</div><p>'+n.body+'</p><ul>'+n.notes.split('~').map(t=>'<li>'+t+'</li>').join('')+'</ul>';
+ if(n.jump){
+  const next=index.get(n.jump);
+  if(!next){
+   const [groupId,t]=targets[n.jump];
+   button(detail,'go','打开'+labels[groupId]+' · '+t+icon('arrow'),()=>visit(groupId,n.jump))
+  }else
+  button(detail,'go','查看'+(next.page===n.page?next.title:next.page.title)+'详情'+icon('arrow'),()=>openNode(next.id,true));
+ }
+ const nexts=current.edges.filter(e=>e[0]===n.id);
+ if(nexts.length){
+  const box=document.createElement('div');box.className='block';box.innerHTML='<div class="label">下一步</div>';detail.append(box);
+  for(const [,to,label] of nexts)button(box,'jump','<span>'+(label?'<small>'+label+'　</small>':'')+index.get(to).title+'</span>'+icon('arrow'),()=>openNode(to));
+ }
+ const api=routes.filter(r=>r[1]===n.id);
+ if(api.length)detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">关联接口</div>'+api.map(([path])=>'<div class="endpoint">'+path+'</div>').join('')+'</div>');
+ const refs=n.refs.split(' ').map(ref=>{
+  const key=ref.split('.')[0];return '<a class="source" href="../'+paths[key]+'" title="'+paths[key]+'" target="_blank" rel="noopener">'+icon('code')+'<span>'+ref+'</span></a>'
+ }).join('');
+ detail.insertAdjacentHTML('beforeend','<div class="block"><div class="label">实现与依据</div>'+refs+'</div><div class="block info"><a target="_blank" rel="noopener" href="../docs/pat/PAT接口文档.md">接口文档 ↗</a><a target="_blank" rel="noopener" href="../docs/pat/PAT整体架构.md">整体架构 ↗</a></div>');
+ detail.scrollTop=0;
+}
+function openNode(id,reset=false){
+ const n=index.get(id);if(!n)return;
+ const changed=n.page!==current;current=n.page;selected=n;
+ if(changed)draw();
+ $('#directory').value=current.start;
+ if(location.hash!=='#'+id)history.replaceState(null,'','#'+id);
+ for(const item of current.nodes)item.el.setAttribute('aria-pressed',item===n?'true':'false');
+ wires();renderDetail(n);
+ if(aside.hidden&&!reset)toggleDetail();
+ if(changed||reset)fit();else showSelected(n);
+}
+function transform(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ x=Math.max(55-BW*scale,Math.min(w-55,x));y=Math.max(45-BH*scale,Math.min(h-45,y));
+ world.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+ $('#zoom').textContent=Math.round(scale*100)+'%';
+}
+function fit(){
+ const padding=['exchange','login','grants','ef'].includes(current.id)?45:0;
+ const w=stage.clientWidth-padding*.92,h=stage.clientHeight;
+ scale=Math.max(.16,Math.min((w-38)/BW,(h-34)/BH,1.65));
+ x=(w+padding-BW*scale-padding*scale*.7)/2;y=(h-BH*scale)/2;fitted=true;transform();
+}
+function showSelected(n){
+ const cx=x+n.x*scale,cy=y+n.y*scale,w=stage.clientWidth,h=stage.clientHeight;
+ if(cx<W*scale/2||cy<H*scale/2||cx>w-W*scale/2||cy>h-H*scale/2){
+  x=w/2-n.x*scale;y=h/2-n.y*scale;fitted=false;transform()
+ }
+}
+function zoom(k,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+ const s=Math.max(.16,Math.min(3.5,k));x=cx-(cx-x)*s/scale;y=cy-(cy-y)*s/scale;scale=s;fitted=false;transform()
+}
+function toggleDetail(){
+ aside.hidden=!aside.hidden;$('#toggle').setAttribute('aria-pressed',String(!aside.hidden));
+ if(fitted)fit();else showSelected(selected);
+}
+$('#toggle').onclick=$('#close').onclick=toggleDetail;
+$('#plus').onclick=()=>zoom(scale*1.24);$('#minus').onclick=()=>zoom(scale/1.24);$('#zoom').onclick=()=>zoom(1);$('#fit').onclick=fit;
+$('#full').hidden=!document.fullscreenEnabled;
+$('#full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()};
+new ResizeObserver(()=>{
+ if(compact!==(stage.clientWidth<610)){layout();draw();openNode(selected.id,true)}
+ else if(fitted)fit();else transform()
+}).observe(stage);
+stage.ondblclick=e=>{const pos=point(e);if(!fitted)fit();else zoom(Math.max(1.15,scale*1.55),pos.x,pos.y)};
+stage.addEventListener('wheel',e=>{
+ e.preventDefault();const r=stage.getBoundingClientRect();zoom(scale*Math.exp(-Math.sign(e.deltaY)*.135),e.clientX-r.left,e.clientY-r.top)
+},{passive:false});
+const touches=new Map();let moved=false;
+function point(e){const r=stage.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+function gesture(){
+ const [a,b]=touches.values();
+ if(!b)return a;
+ return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}
+}
+stage.onpointerdown=e=>{
+ if(e.button!==0)return;
+ if(!touches.size)moved=false;else moved=true;
+ touches.set(e.pointerId,point(e));e.target.setPointerCapture(e.pointerId);
+};
+stage.onpointermove=e=>{
+ if(!touches.has(e.pointerId))return;
+ const a=gesture(),p=point(e);
+ if(!moved&&Math.hypot(p.x-a.x,p.y-a.y)<4)return;
+ moved=true;stage.classList.add('drag');touches.set(e.pointerId,p);
+ const b=gesture();
+ if(a.d&&b.d)zoom(scale*b.d/a.d,a.x,a.y);
+ x+=b.x-a.x;y+=b.y-a.y;fitted=false;transform();
+};
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
+ touches.delete(e.pointerId);if(!touches.size)stage.classList.remove('drag')
+};
+stage.addEventListener('click',e=>{if(moved&&e.detail){e.preventDefault();e.stopPropagation()}},true);
+function visit(g,id){
+  if(g!==group)location.href=groups[g]+'流程图.html#'+id;
+  else{if(aside.hidden)toggleDetail();openNode(id,true)}
+ }
+ for(const [g,name] of labels.entries()){
+  const set=document.createElement('optgroup');set.label=name;
+  for(const [,p,title,start] of directory.filter(r=>r[0]===g))set.append(new Option(title===name?'全部流程 · 28 张':name+' · '+title,start));
+  $('#directory').append(set);
+ }
+ $('#directory').onchange=e=>{const id=e.target.value;visit(directory.find(r=>r[3]===id)[0],id)};
+ function results(){
+ const q=query.value.trim().toLowerCase();matches.innerHTML='';matches.hidden=!q;
+ if(!q)return;
+ for(const [path,id] of routes.filter(([path])=>path.toLowerCase().includes(q))){
+  const g=index.has(id)?group:targets[id][0];
+  button(matches,'result','<span>'+labels[g]+'</span><span style="overflow-wrap:anywhere">'+path+'</span>',()=>{
+   matches.hidden=true;query.value='';query.blur();visit(g,id)
+  });
+ }
+ const found=[...index.values()].filter(n=>[n.page.title,n.title,n.sub,n.body,n.notes,n.refs].join(' ').toLowerCase().includes(q));
+ for(const n of found){
+  const b=button(matches,'result','<span>'+n.page.title+'</span><span>'+n.title+'<small>'+n.sub+'</small></span>',()=>{
+   matches.hidden=true;query.value='';query.blur();if(aside.hidden)toggleDetail();openNode(n.id);showSelected(n)
+  });
+  b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();(e.key==='ArrowDown'?b.nextElementSibling:b.previousElementSibling||query)?.focus()}}
+ }
+ if(!matches.children.length)matches.innerHTML='<div style="padding:12px">没有匹配的节点</div>';
+}
+matches.onkeydown=e=>{if(e.target.classList.contains('result')&&!e.target.onkeydown&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();(e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||query)?.focus()}};
+query.oninput=query.onfocus=results;
+query.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing)matches.querySelector('button')?.click();
+ if(e.key==='ArrowDown'){e.preventDefault();matches.querySelector('button')?.focus()}
+};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))matches.hidden=true});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){matches.hidden=true;query.blur();return}
+ if(e.ctrlKey||e.metaKey||e.altKey||e.target===query)return;
+ if(e.key==='/'){e.preventDefault();query.focus()}
+ if(e.key==='0')fit();
+ if(e.key==='+'||e.key==='=')zoom(scale*1.24);
+ if(e.key==='-')zoom(scale/1.24);
+});
+layout();const first=location.hash.slice(1);openNode(index.has(first)?first:'issue');
+ window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(index.has(id))openNode(id,true)});
+</script>
+</body>
+</html>
