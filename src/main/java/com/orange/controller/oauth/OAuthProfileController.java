@@ -44,7 +44,7 @@ public class OAuthProfileController {
     /**
      * 修改当前令牌用户的昵称
      *
-     * <p>昵称支持中文，不做字符集限制；仅校验非空与长度上限 64 字符。</p>
+     * <p>昵称支持中文，不做字符集限制；仅校验非空与长度上限 36 位。</p>
      *
      * @param request 昵称修改参数
      * @return 统一返回结果

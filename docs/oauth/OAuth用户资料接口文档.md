@@ -108,7 +108,7 @@ Authorization: Bearer <access_token>
 
 | 字段 | 类型 | 必填 | 约束 |
 | --- | --- | --- | --- |
-| `nickname` | string | 是 | 非空；支持中文；最长 64 字符 |
+| `nickname` | string | 是 | 不能为空或纯空白，最多 36 位，按 UTF-16 代码单元计数 |
 
 成功响应：
 
@@ -119,6 +119,7 @@ Authorization: Bearer <access_token>
 说明：
 
 - 昵称不限制字符集，中文、英文、数字及其他字符均可提交。
+- 已有超过 36 位的昵称仍完整返回。仅修改头像时，请调用头像接口。用户侧 `POST /user/profile/update` 可省略昵称或回传未改动的原昵称，只有修改昵称时才校验 36 位上限。
 - 修改昵称**不会**同步修改用户名或登录账号。
 - 写入后立即生效，再次调用 `GET /oauth2/userinfo` 可读到新昵称。
 

@@ -45,7 +45,7 @@
 | `/user/admin/check` | GET | 是 | 用户会话 | 校验当前用户是否为平台管理员。只从会话取 UID。成功时 `code=200`，`data` 为布尔值。会话缺失、失效或账户已注销时返回 `80001`。 |
 | `/user/account/send-delete-code` | POST | 是 | 用户会话 | 给当前绑定邮箱发送注销专用验证码，不接受指定收件地址。 |
 | `/user/account/delete` | POST | 是 | 用户会话 + 邮箱验证码 | 请求体 code 为 6 位数字；校验后保存注销审计，删除用户主记录、游戏绑定并清理登录会话；其他业务记录和游戏数据保留。详见 [账户注销接口文档](user/账户注销接口文档.md)。 |
-| `/user/profile/update` | POST | 是 | 用户会话 | 修改个人资料（昵称/头像）。 |
+| `/user/profile/update` | POST | 是 | 用户会话 | 修改昵称或头像。新昵称最多 36 位，原有超长昵称可以保留。只改头像时可省略昵称。 |
 | `/user/password` | POST | 是 | 用户会话 | 提交 `oldPassword` 和 `newPassword`（6～32 位），成功后重新登录。无密码账号使用邮箱验证码重置。 |
 | `/user/email/bind` | POST | 是 | 用户会话 | 为无邮箱账号绑定新邮箱，需验证新邮箱所有权（验证码）。 |
 | `/user/email/send-change-code` | POST | 是 | 用户会话 | 发送换绑邮箱验证码，发到当前绑定邮箱，按 IP 限流，前端无需传邮箱。 |

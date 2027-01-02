@@ -9,8 +9,10 @@ import jakarta.validation.constraints.Size;
  */
 public class UpdateProfileRequest {
 
-    /** 全局昵称 */
-    @Size(max = 64, message = "昵称长度不能超过 64")
+    /** 注册和修改账号昵称的共同上限，按 String.length() 计。 */
+    public static final int NICKNAME_MAX_LENGTH = 36;
+
+    /** 旧客户端可能在修改头像时回传原昵称。仅变更昵称时由用户服务校验新上限。 */
     private String nickname;
 
     /** 头像地址 */

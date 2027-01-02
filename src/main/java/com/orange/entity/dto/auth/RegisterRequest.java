@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import static com.orange.entity.dto.user.UpdateProfileRequest.NICKNAME_MAX_LENGTH;
+
 /**
  * 注册请求参数
  *
@@ -45,8 +47,8 @@ public class RegisterRequest {
     @NotBlank(message = "邮箱验证码不能为空")
     private String verificationCode;
 
-    /** 昵称（可选，业务上限 24 字符；仅允许中文、英文、数字；表字段 VARCHAR(64) 富余，无需同步改表） */
-    @Size(max = 24, message = "昵称长度不能超过 24 位")
+    /** 昵称可选，仅允许中文、英文、数字。 */
+    @Size(max = NICKNAME_MAX_LENGTH, message = "昵称长度不能超过 {max} 位")
     @Pattern(regexp = "^[\\u4e00-\\u9fa5A-Za-z0-9]+$", message = "昵称仅支持中文、英文、数字")
     private String nickname;
 

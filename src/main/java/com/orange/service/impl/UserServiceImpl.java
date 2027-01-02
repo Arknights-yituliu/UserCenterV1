@@ -3,6 +3,7 @@ package com.orange.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.common.enums.ResultCode;
+import com.orange.common.exception.BadRequestException;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.DesensitizeUtil;
 import com.orange.common.util.LogUtil;
@@ -94,8 +95,13 @@ public class UserServiceImpl implements UserService {
     @Override
     public void updateProfile(Long uid, UpdateProfileRequest request) {
         UserInfo user = getByUid(uid);
-        if (request.getNickname() != null && !request.getNickname().isBlank()) {
-            user.setNickname(request.getNickname());
+        String nickname = request.getNickname();
+        // 旧账号可保留原昵称，修改头像时即使同时提交了原昵称也不截断。
+        if (nickname != null && !nickname.isBlank() && !nickname.equals(user.getNickname())) {
+            if (nickname.length() > UpdateProfileRequest.NICKNAME_MAX_LENGTH) {
+                throw new BadRequestException("昵称长度不能超过 " + UpdateProfileRequest.NICKNAME_MAX_LENGTH + " 位");
+            }
+            user.setNickname(nickname);
         }
         if (request.getAvatar() != null) {
             user.setAvatar(request.getAvatar());
