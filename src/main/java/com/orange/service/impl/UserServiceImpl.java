@@ -159,12 +159,27 @@ public class UserServiceImpl implements UserService {
      */
     @Override
     public void sendChangeEmailCode(Long uid, String ip) {
-        UserInfo user = getByUid(uid);
+        emailCodeService.sendCode(requireBoundEmail(getByUid(uid)), "email", ip);
+    }
+
+    @Override
+    public void sendNewEmailCode(Long uid, String newEmail, String ip) {
+        requireDifferentEmail(requireBoundEmail(getByUid(uid)), newEmail);
+        emailCodeService.sendCode(newEmail, "email", ip);
+    }
+
+    private static String requireBoundEmail(UserInfo user) {
         String currentEmail = user.getEmail();
         if (currentEmail == null || currentEmail.isBlank()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "该账号未绑定邮箱，请先绑定邮箱");
         }
-        emailCodeService.sendCode(currentEmail, "email", ip);
+        return currentEmail;
+    }
+
+    private static void requireDifferentEmail(String currentEmail, String newEmail) {
+        if (currentEmail.equalsIgnoreCase(newEmail)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "新邮箱与当前邮箱相同");
+        }
     }
 
     /**
@@ -176,14 +191,8 @@ public class UserServiceImpl implements UserService {
     @Override
     public void changeEmail(Long uid, ChangeEmailRequest request) {
         UserInfo user = getByUid(uid);
-        // 旧邮箱以服务端当前绑定为准（前端只回传脱敏值无法比对），仅校验旧邮箱验证码
-        String currentEmail = user.getEmail();
-        if (currentEmail == null || currentEmail.isBlank()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "该账号未绑定邮箱，请先绑定邮箱");
-        }
-        if (currentEmail.equals(request.getNewEmail())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "新邮箱与当前邮箱相同");
-        }
+        String currentEmail = requireBoundEmail(user);
+        requireDifferentEmail(currentEmail, request.getNewEmail());
         // 先验证旧邮箱所有权，再校验新邮箱未被占用，最后验证新邮箱所有权
         emailCodeService.verifyCode(currentEmail, "email", request.getOldCode());
         checkEmailAvailable(request.getNewEmail());

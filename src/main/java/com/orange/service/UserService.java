@@ -68,6 +68,9 @@ public interface UserService {
      */
     void sendChangeEmailCode(Long uid, String ip);
 
+    /** 换绑时确认新旧邮箱不同，再向新邮箱发送验证码。 */
+    void sendNewEmailCode(Long uid, String newEmail, String ip);
+
     /**
      * 换绑邮箱（旧邮箱以服务端当前绑定为准，仅校验旧/新邮箱验证码）
      *

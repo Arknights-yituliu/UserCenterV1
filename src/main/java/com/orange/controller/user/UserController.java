@@ -7,6 +7,7 @@ import com.orange.entity.dto.user.BindEmailRequest;
 import com.orange.entity.dto.user.ChangeEmailRequest;
 import com.orange.entity.dto.user.ClientAuthorizationRevokeRequest;
 import com.orange.entity.dto.user.DeleteAccountRequest;
+import com.orange.entity.dto.user.SendNewEmailCodeRequest;
 import com.orange.entity.dto.user.UpdatePasswordRequest;
 import com.orange.entity.dto.user.UpdateProfileRequest;
 import com.orange.entity.dto.user.UserScopeRequest;
@@ -145,6 +146,14 @@ public class UserController {
     @PostMapping("/email/send-change-code")
     public Result<Void> sendChangeEmailCode(HttpServletRequest httpRequest) {
         userService.sendChangeEmailCode(UserContext.requireUid(), RequestUtil.getIp(httpRequest));
+        return Result.success();
+    }
+
+    @Operation(summary = "换绑时向新邮箱发送验证码")
+    @PostMapping("/email/send-new-code")
+    public Result<Void> sendNewEmailCode(@Valid @RequestBody SendNewEmailCodeRequest request,
+                                         HttpServletRequest httpRequest) {
+        userService.sendNewEmailCode(UserContext.requireUid(), request.email(), RequestUtil.getIp(httpRequest));
         return Result.success();
     }
 

@@ -49,6 +49,7 @@
 | `/user/password` | POST | 是 | 用户会话 | 提交 `oldPassword` 和 `newPassword`（6～32 位），成功后重新登录。无密码账号使用邮箱验证码重置。 |
 | `/user/email/bind` | POST | 是 | 用户会话 | 为无邮箱账号绑定新邮箱，需验证新邮箱所有权（验证码）。 |
 | `/user/email/send-change-code` | POST | 是 | 用户会话 | 发送换绑邮箱验证码，发到当前绑定邮箱，按 IP 限流，前端无需传邮箱。 |
+| `/user/email/send-new-code` | POST | 是 | 用户会话 | 换绑时提交 `{"email":"new@example.com"}`，服务端确认已绑定邮箱且新旧地址不同（忽略大小写）后按 `email` 用途限流发码。 |
 | `/user/email/change` | POST | 是 | 用户会话 | 换绑邮箱，需同时验证旧邮箱与新邮箱的验证码。 |
 | `/user/sessions` | GET | 是 | 用户会话 | 查看本人的登录设备，返回 `sessionId`、`current`、`clientId`、`loginTime`。不返回登录凭证。 |
 | `/user/sessions/{sessionId}/kick` | POST | 是 | 用户会话 | 传入列表中的会话标识，仅可退出本人的其他设备。当前设备使用普通退出。旧客户端需同步更新，不再接受登录凭证作为路径参数。 |
