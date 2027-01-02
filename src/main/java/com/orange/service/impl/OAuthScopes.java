@@ -91,7 +91,10 @@ final class OAuthScopes {
                 uid, clientId, String.join(",", remaining));
     }
 
-    void populateConsent(ConsentInfoVO vo, String displayedScope) {
+    void populateConsent(ConsentInfoVO vo, String displayedScope, String requestedScope) {
+        if (requestedScope != null) {
+            vo.setRequestedScopes(toScopeItems(splitScopes(requestedScope)));
+        }
         vo.setScopes(toScopeItems(splitScopes(displayedScope)));
         vo.setGrantedScopes(toScopeItems(loadCustomScopes(vo.getUid(), vo.getClientId())));
         vo.setSelectableScopes(toScopeItems(SELECTABLE));
@@ -103,13 +106,12 @@ final class OAuthScopes {
     ConsentGrant resolveConsent(OAuthClient client, Long uid, String requestedScope, String initialScope,
                                 List<String> scopes) {
         Set<String> initial = splitScopes(initialScope);
+        Set<String> selected = null;
         if (scopes != null) {
-            Set<String> selected = normalizeRequestedScopes(scopes);
+            selected = normalizeRequestedScopes(scopes);
             requireSelectableScopes(selected);
-            if (!selected.equals(initial)) {
-                return new ConsentGrant(String.join(",", selected), selected);
-            }
         }
+        // 用户调整勾选时也须核对快照，避免旧确认单覆盖其他设备刚保存的偏好。
         String defaultScope = requestedScope == null ? null : normalizeScope(client, null);
         String granted = applyCustomGrantScope(client.getId(), uid, defaultScope);
         if (granted == null) {
@@ -118,6 +120,9 @@ final class OAuthScopes {
         }
         if (!initial.equals(splitScopes(granted))) {
             throw new BusinessException(ResultCode.OAUTH_CONSENT_INVALID);
+        }
+        if (selected != null && !selected.equals(initial)) {
+            return new ConsentGrant(String.join(",", selected), selected);
         }
         return new ConsentGrant(granted, null);
     }

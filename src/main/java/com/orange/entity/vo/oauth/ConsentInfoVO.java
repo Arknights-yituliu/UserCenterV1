@@ -28,6 +28,9 @@ public class ConsentInfoVO {
     /** 授权回调地址 */
     private String redirectUri;
 
+    /** 本次申请范围，应用省略 scope 时取登记范围。旧确认单缺少该信息时为空。 */
+    private List<ScopeItemVO> requestedScopes;
+
     /** 确认页初始勾选的权限列表。优先沿用用户自定义权限，首次授权使用应用登记范围。 */
     private List<ScopeItemVO> scopes;
 
@@ -71,6 +74,14 @@ public class ConsentInfoVO {
 
     public List<ScopeItemVO> getScopes() {
         return scopes;
+    }
+
+    public List<ScopeItemVO> getRequestedScopes() {
+        return requestedScopes;
+    }
+
+    public void setRequestedScopes(List<ScopeItemVO> requestedScopes) {
+        this.requestedScopes = requestedScopes;
     }
 
     public void setScopes(List<ScopeItemVO> scopes) {

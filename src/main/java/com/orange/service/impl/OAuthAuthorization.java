@@ -239,7 +239,7 @@ final class OAuthAuthorization {
         vo.setClientId(client.getId());
         vo.setClientName(client.getClientName());
         vo.setRedirectUri((String) record.get("redirectUri"));
-        permissions.populateConsent(vo, (String) record.get("scope"));
+        permissions.populateConsent(vo, (String) record.get("scope"), (String) record.get("requestedScope"));
         return vo;
     }
 
