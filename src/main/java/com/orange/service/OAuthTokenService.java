@@ -233,13 +233,12 @@ public interface OAuthTokenService {
     /**
      * 查询指定用户名下仍有效的第三方应用授权，按应用（OAuth 客户端）分组返回。
      *
-     * <p>一组对应一个授权过的应用：组头携带应用 ID 与名称，组内条目为逐次授权
-     * （一条 = 一个有效 refresh_token）。组与组之间按该应用最近一次授权时间倒序。</p>
+     * <p>包含仅签发访问令牌的授权。组与组之间按最近一次授权时间倒序。</p>
      *
      * @param uid 用户 uid
      * @return 按应用分组的授权列表
      */
-    List<OAuthClientGrantGroupVO> listUserRefreshTokens(Long uid);
+    List<OAuthClientGrantGroupVO> listUserGrants(Long uid);
 
     /**
      * 撤销指定用户对某应用（OAuth 客户端）的授权（用户自助，按应用整体撤销）。

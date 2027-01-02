@@ -1,11 +1,15 @@
 package com.orange.service.impl;
 
+import com.orange.common.exception.BusinessException;
 import com.orange.common.util.LogUtil;
 import com.orange.common.util.OAuthScopeMigrationUtil;
 import com.orange.common.util.RedisKeyUtil;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -39,7 +43,7 @@ final class OAuthTokenIndex {
 
     void revokeClient(Long uid, String clientId) {
         String indexKey = RedisKeyUtil.uidOauth(uid);
-        forEachClientToken(indexKey, clientId, token -> {
+        forEachClientToken(uid, clientId, token -> {
             redis.delete(token.key());
             redis.opsForSet().remove(indexKey, token.member());
         });
@@ -47,7 +51,7 @@ final class OAuthTokenIndex {
 
     /** 只更新仍在有效期内的令牌，保留原有剩余 TTL。 */
     void syncScopes(Long uid, String clientId, String scope) {
-        forEachClientToken(RedisKeyUtil.uidOauth(uid), clientId, token -> {
+        forEachClientToken(uid, clientId, token -> {
             // 重新授权可能同步用户选择，不能将已判失效的旧凭证重新激活。
             if (OAuthScopeMigrationUtil.containsLegacyScope((String) token.record().get("scope"))) {
                 return;
@@ -62,7 +66,8 @@ final class OAuthTokenIndex {
 
     private record IndexedToken(String member, String key, Map<String, Object> record) {}
 
-    private void forEachClientToken(String indexKey, String clientId, Consumer<IndexedToken> action) {
+    private void forEachClientToken(Long uid, String clientId, Consumer<IndexedToken> action) {
+        String indexKey = RedisKeyUtil.uidOauth(uid);
         Set<String> members = redis.opsForSet().members(indexKey);
         if (members == null) {
             return;
@@ -77,9 +82,48 @@ final class OAuthTokenIndex {
                 redis.opsForSet().remove(indexKey, member);
                 continue;
             }
-            Map<String, Object> record = records.decode(raw);
-            if (Objects.equals(clientId, record.get("clientId"))) {
+            Map<String, Object> record = ownedRecord(uid, raw);
+            if (record != null && Objects.equals(clientId, record.get("clientId"))) {
                 action.accept(new IndexedToken(member, key, record));
+            }
+        }
+    }
+
+    private Map<String, Object> ownedRecord(Long uid, String raw) {
+        try {
+            Map<String, Object> record = records.decode(raw);
+            if (record != null && record.get("uid") instanceof Number owner && uid.toString().equals(owner.toString())) {
+                return record;
+            }
+        } catch (BusinessException ignored) {
+            // 单条记录损坏不能阻止用户查看或撤销其他授权。
+        }
+        return null;
+    }
+
+    record ActiveToken(String member, Map<String, Object> record, long seconds) {}
+
+    /** 只查本人的索引。按批读取令牌和实际 TTL，避免逐条往返 Redis。 */
+    void forEachActiveToken(Long uid, Consumer<ActiveToken> action) {
+        Set<String> members = redis.opsForSet().members(RedisKeyUtil.uidOauth(uid));
+        if (members == null || members.isEmpty()) return;
+        List<String> indexed = members.stream().filter(member -> tokenKey(member) != null).toList();
+        final int batchSize = 200;
+        for (int start = 0; start < indexed.size(); start += batchSize) {
+            List<String> batch = indexed.subList(start, Math.min(start + batchSize, indexed.size()));
+            List<Object> values = redis.executePipelined((RedisCallback<Object>) connection -> {
+                for (String member : batch) {
+                    byte[] key = tokenKey(member).getBytes(StandardCharsets.UTF_8);
+                    connection.stringCommands().get(key);
+                    connection.keyCommands().pTtl(key);
+                }
+                return null;
+            });
+            for (int i = 0; i < batch.size(); i++) {
+                if (!(values.get(i * 2) instanceof String raw)
+                        || !(values.get(i * 2 + 1) instanceof Long ttl) || ttl <= 0) continue;
+                Map<String, Object> record = ownedRecord(uid, raw);
+                if (record != null) action.accept(new ActiveToken(batch.get(i), record, (ttl - 1) / 1000 + 1));
             }
         }
     }

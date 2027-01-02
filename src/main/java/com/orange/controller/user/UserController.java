@@ -189,8 +189,8 @@ public class UserController {
      */
     @Operation(summary = "查看我的第三方应用授权列表")
     @GetMapping("/oauth/grants")
-    public Result<List<OAuthClientGrantGroupVO>> listRefreshTokens() {
-        return Result.success(oauthTokenService.listUserRefreshTokens(UserContext.requireUid()));
+    public Result<List<OAuthClientGrantGroupVO>> listGrants() {
+        return Result.success(oauthTokenService.listUserGrants(UserContext.requireUid()));
     }
 
     /**

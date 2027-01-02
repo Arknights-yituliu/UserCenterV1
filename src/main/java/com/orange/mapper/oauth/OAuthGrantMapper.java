@@ -25,7 +25,7 @@ public interface OAuthGrantMapper extends BaseMapper<OAuthGrant> {
      * @return 授权记录列表（已吊销/已过期的不返回）
      */
     @Select("SELECT g.client_id AS clientId, c.client_name AS clientName, g.scope, "
-            + "g.issue_time AS createdAt, "
+            + "g.issue_time AS createdAt, g.token_hash AS tokenHash, "
             + "TIMESTAMPDIFF(SECOND, NOW(), g.expire_time) AS expiresInSeconds "
             + "FROM oauth_grant g "
             + "LEFT JOIN oauth_client c ON c.id = g.client_id "

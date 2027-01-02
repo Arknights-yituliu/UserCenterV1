@@ -17,10 +17,8 @@ import com.orange.entity.po.UserInfo;
 import com.orange.entity.vo.oauth.ConsentInfoVO;
 import com.orange.entity.vo.oauth.LoginTicketVO;
 import com.orange.entity.vo.oauth.OAuthClientGrantGroupVO;
-import com.orange.entity.vo.oauth.OAuthGrantItemVO;
 import com.orange.entity.vo.oauth.OAuthTokenVO;
 import com.orange.entity.vo.oauth.OAuthUserScopeVO;
-import com.orange.entity.vo.oauth.RefreshGrantVO;
 import com.orange.entity.vo.oauth.UserInfoVO;
 import com.orange.mapper.oauth.OAuthClientMapper;
 import com.orange.mapper.oauth.OAuthGrantMapper;
@@ -34,13 +32,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * OAuth2 授权服务器核心实现（自研授权码模式）
@@ -67,6 +64,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     private final OAuthScopes permissions;
     private final OAuthRecords records;
     private final OAuthTokenIndex index;
+    private final OAuthGrantListing grantListing;
     private final OAuthGrantMapper oauthGrantMapper;
     private final UserInfoMapper userInfoMapper;
     private final StringRedisTemplate stringRedisTemplate;
@@ -86,6 +84,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         this.clients = new OAuthClientPolicy(oauthClientMapper);
         this.records = new OAuthRecords(stringRedisTemplate, objectMapper);
         this.index = new OAuthTokenIndex(stringRedisTemplate, records);
+        this.grantListing = new OAuthGrantListing(index, oauthClientMapper, oauthGrantMapper, clients);
         this.permissions = new OAuthScopes(clients, oauthUserScopeMapper, oauthGrantMapper, index);
         this.authorization = new OAuthAuthorization(clients, permissions,
                 new UserSessionResolver(stringRedisTemplate, objectMapper), records,
@@ -270,7 +269,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         if (!isRefreshRotationEnabled(client)) {
             OAuthTokenStore.RefreshAccessRequest request = new OAuthTokenStore.RefreshAccessRequest(
                     refreshToken, rawRecord,
-                    newAccessToken, records.encode(createAccessRecord(client, uid, scope)), accessTtl,
+                    newAccessToken, records.encode(createAccessRecord(client, uid, scope, record)), accessTtl,
                     uid);
             if (!oauthTokenStore.issueAccessFromRefresh(request)) {
                 throw new BusinessException(ResultCode.OAUTH_TOKEN_INVALID, "刷新令牌已失效或已被吊销");
@@ -304,10 +303,12 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
                                             Long uid, String scope, long accessTtl, String newAccessToken) {
         String newRefreshToken = OAuthUtil.generateToken();
         // 家族标识沿轮转链继承；本次改造前签发的历史记录没有该字段，在此现场补一个
-        String familyId = resolveFamilyId(rawRecord);
+        Map<String, Object> previous = records.decode(rawRecord);
+        String familyId = resolveFamilyId(previous);
         long refreshTtl = resolveRefreshTokenTtl(client);
-        String accessJson = records.encode(createAccessRecord(client, uid, scope));
-        String refreshJson = records.encode(createRefreshRecord(client, uid, scope, familyId));
+        Map<String, Object> access = createAccessRecord(client, uid, scope, previous);
+        String accessJson = records.encode(access);
+        String refreshJson = records.encode(createRefreshRecord(access, familyId));
         String tombstoneJson = records.encode(createRotationTombstone(client.getId(), uid, familyId));
 
         String snapshot = rawRecord;
@@ -404,7 +405,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         long accessTtl = resolveAccessTokenTtl(client);
         String accessToken = OAuthUtil.generateToken();
         requireExistingUser(uid);
-        records.put(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
+        records.put(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope, record), accessTtl);
         stringRedisTemplate.opsForSet().add(
                 RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken);
         // 补签的 access 同属该家族，供后续整族吊销时一并作废
@@ -555,12 +556,13 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         // 2. 生成令牌并先序列化记录文本，交由 Lua 原子完成「撤旧 + 写新 + 写映射」
         String accessToken = OAuthUtil.generateToken();
         String refreshToken = OAuthUtil.generateToken();
+        Map<String, Object> access = createAccessRecord(client, uid, scope);
         // 开启轮转的客户端在签发时即确定家族标识，之后每次轮转都继承同一个家族
         String familyId = isRefreshRotationEnabled(client) ? OAuthUtil.generateToken() : null;
         OAuthTokenStore.MigrateIssueRequest request = new OAuthTokenStore.MigrateIssueRequest(
                 clientId, uid,
-                accessToken, records.encode(createAccessRecord(client, uid, scope)), accessTtl,
-                refreshToken, records.encode(createRefreshRecord(client, uid, scope, familyId)), refreshTtl);
+                accessToken, records.encode(access), accessTtl,
+                refreshToken, records.encode(createRefreshRecord(access, familyId)), refreshTtl);
         OAuthTokenStore.MigrateIssueResult result = oauthTokenStore.issueMigratedToken(request);
         if (!result.success()) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "迁移令牌签发失败");
@@ -707,38 +709,9 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
         return UserInfoVO.of(new OAuthTokenPrincipal(uid, clientId, scope), user);
     }
 
-    /**
-     * 查看当前用户名下全部仍有效的 refresh_token 授权记录（按授权时间倒序）。
-     *
-     * <p>直接查询授权台账表（LEFT JOIN oauth_client 补齐应用名），由数据库过滤
-     * 已吊销与已过期记录；令牌的签发/吊销状态由签发与吊销流程同步到台账，允许最终一致。</p>
-     *
-     * @param uid 用户 uid
-     * @return refresh_token 授权记录列表
-     */
     @Override
-    public List<OAuthClientGrantGroupVO> listUserRefreshTokens(Long uid) {
-        // 扁平查询结果已按授权时间倒序：分组后每组/组内条目天然保持该顺序
-        List<RefreshGrantVO> grants = oauthGrantMapper.selectValidGrants(uid);
-        // LinkedHashMap 保证应用分组顺序与查询结果一致（按最近一次授权时间倒序）
-        Map<String, OAuthClientGrantGroupVO> groups = new LinkedHashMap<>();
-        for (RefreshGrantVO grant : grants) {
-            OAuthClientGrantGroupVO group = groups.get(grant.getClientId());
-            if (group == null) {
-                // 首次遇到该客户端：新建分组，后续同客户端的授权记录直接追加
-                group = new OAuthClientGrantGroupVO();
-                group.setClientId(grant.getClientId());
-                group.setClientName(grant.getClientName());
-                groups.put(grant.getClientId(), group);
-            }
-            // 组内条目只暴露前端需要的字段（scope/授权时间/剩余有效期），不泄露令牌摘要
-            OAuthGrantItemVO item = new OAuthGrantItemVO();
-            item.setScope(grant.getScope());
-            item.setCreatedAt(grant.getCreatedAt());
-            item.setExpiresInSeconds(grant.getExpiresInSeconds());
-            group.getGrants().add(item);
-        }
-        return new ArrayList<>(groups.values());
+    public List<OAuthClientGrantGroupVO> listUserGrants(Long uid) {
+        return grantListing.list(uid);
     }
 
     /**
@@ -812,7 +785,8 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
 
         // 1. access_token：写令牌记录（uid/clientId/scope，TTL 由客户端或全局默认决定）
         String accessToken = OAuthUtil.generateToken();
-        records.put(RedisKeyUtil.oauthAccess(accessToken), createAccessRecord(client, uid, scope), accessTtl);
+        Map<String, Object> access = createAccessRecord(client, uid, scope);
+        records.put(RedisKeyUtil.oauthAccess(accessToken), access, accessTtl);
         // 同步登记 uid 反向索引，供“按用户整体撤销某应用”时定位令牌
         stringRedisTemplate.opsForSet().add(
                 RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.ACCESS_MEMBER_PREFIX + accessToken);
@@ -825,7 +799,7 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
             long refreshTtl = resolveRefreshTokenTtl(client);
             refreshToken = OAuthUtil.generateToken();
             records.put(RedisKeyUtil.oauthRefresh(refreshToken),
-                    createRefreshRecord(client, uid, scope, familyId), refreshTtl);
+                    createRefreshRecord(access, familyId), refreshTtl);
             stringRedisTemplate.opsForSet().add(
                     RedisKeyUtil.uidOauth(uid), OAuthTokenIndex.REFRESH_MEMBER_PREFIX + refreshToken);
             // 家族索引登记首发的 access 与 refresh，使重放判定后能整族吊销
@@ -851,15 +825,28 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     }
 
     private Map<String, Object> createAccessRecord(OAuthClient client, Long uid, String scope) {
+        return createAccessRecord(client, uid, scope, null);
+    }
+
+    private Map<String, Object> createAccessRecord(OAuthClient client, Long uid, String scope,
+                                                    Map<String, Object> refresh) {
         Map<String, Object> record = new HashMap<>();
         record.put("uid", uid);
         record.put("clientId", client.getId());
         record.put("scope", scope);
+        // 仅用于授权列表归并，同一授权的刷新和轮转均沿用该标识。
+        if (refresh == null) {
+            record.put("grantId", UUID.randomUUID().toString());
+            record.put("grantedAt", LocalDateTime.now().toString());
+        } else if (refresh.get("grantId") instanceof String id) {
+            record.put("grantId", id);
+            record.put("grantedAt", refresh.get("grantedAt"));
+        }
         return record;
     }
 
-    private Map<String, Object> createRefreshRecord(OAuthClient client, Long uid, String scope, String familyId) {
-        Map<String, Object> record = createAccessRecord(client, uid, scope);
+    private Map<String, Object> createRefreshRecord(Map<String, Object> access, String familyId) {
+        Map<String, Object> record = new HashMap<>(access);
         if (StringUtils.hasText(familyId)) {
             record.put("familyId", familyId);
         }
@@ -879,11 +866,11 @@ public class OAuthTokenServiceImpl implements OAuthTokenService {
     /**
      * 解析 refresh 记录中的令牌家族标识，历史记录（本次改造前签发）没有该字段时现场生成
      *
-     * @param rawRecord refresh 记录原始 JSON
+     * @param record 已解析的 refresh 记录
      * @return 令牌家族标识
      */
-    private String resolveFamilyId(String rawRecord) {
-        Object familyId = records.decode(rawRecord).get("familyId");
+    private String resolveFamilyId(Map<String, Object> record) {
+        Object familyId = record.get("familyId");
         if (familyId instanceof String value && StringUtils.hasText(value)) {
             return value;
         }

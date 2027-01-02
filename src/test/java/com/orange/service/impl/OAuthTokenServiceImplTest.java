@@ -11,6 +11,7 @@ import com.orange.common.enums.ResultCode;
 import com.orange.common.exception.BusinessException;
 import com.orange.common.util.OAuthUtil;
 import com.orange.common.util.RedisKeyUtil;
+import com.orange.common.util.SignUtil;
 import com.orange.entity.po.OAuthClient;
 import com.orange.entity.po.OAuthGrant;
 import com.orange.entity.po.OAuthUserScope;
@@ -37,6 +38,8 @@ import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.SetOperations;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -46,6 +49,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +58,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -63,6 +69,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -650,7 +658,26 @@ class OAuthTokenServiceImplTest {
 
         assertNotNull(token.getAccessToken());
         assertNull(token.getRefreshToken());
-        verify(valueOperations).set(anyString(), anyString(), eq(7200L), eq(java.util.concurrent.TimeUnit.SECONDS));
+        ArgumentCaptor<String> stored = ArgumentCaptor.forClass(String.class);
+        String key = RedisKeyUtil.oauthAccess(token.getAccessToken());
+        verify(valueOperations).set(eq(key), stored.capture(), eq(7200L), eq(TimeUnit.SECONDS));
+        String member = "access:" + token.getAccessToken();
+        verify(setOperations).add(RedisKeyUtil.uidOauth(9L), member);
+        mockIndex(member, stored.getValue(), 7200000L);
+        when(oauthClientMapper.selectBatchIds(Set.of("client-1"))).thenReturn(List.of(client));
+        var group = service.listUserGrants(9L).get(0);
+        assertEquals("client-1", group.getClientId());
+        OAuthGrantItemVO item = group.getGrants().get(0);
+        assertFalse(item.isRefreshable());
+        assertNull(item.getRefreshExpiresInSeconds());
+        assertEquals(7200L, item.getExpiresInSeconds());
+        assertNotNull(item.getCreatedAt());
+        when(valueOperations.get(key)).thenReturn(stored.getValue());
+        service.revokeClientAuthorization(9L, "client-1");
+        verify(redisTemplate).delete(key);
+        verify(setOperations).remove(RedisKeyUtil.uidOauth(9L), member);
+        when(setOperations.members(RedisKeyUtil.uidOauth(9L))).thenReturn(Set.of());
+        assertTrue(service.listUserGrants(9L).isEmpty());
     }
 
     @Test
@@ -889,18 +916,30 @@ class OAuthTokenServiceImplTest {
     }
 
     @Test
-    void listUserRefreshTokensGroupsByClient() {
+    void listUserGrantsGroupsByClient() throws Exception {
         RefreshGrantVO client1New = grant("client-1", "应用甲", "user.read,user.profile", 7200L);
         client1New.setCreatedAt(LocalDateTime.of(2026, 9, 2, 10, 0));
         RefreshGrantVO client1Old = grant("client-1", "应用甲", "user.read", 3600L);
         client1Old.setCreatedAt(LocalDateTime.of(2026, 9, 1, 10, 0));
         RefreshGrantVO client2 = grant("client-2", "应用乙", "user.read", 100L);
         client2.setCreatedAt(LocalDateTime.of(2026, 9, 3, 10, 0));
-        // Mapper 返回扁平记录已按授权时间倒序：client-2 最新在前
+        client1New.setTokenHash(SignUtil.sha256("new"));
+        client1Old.setTokenHash(SignUtil.sha256("old"));
+        client2.setTokenHash(SignUtil.sha256("two"));
+        mockIndex("refresh:old", refreshTokenJson("client-1"), 3600000L,
+                "refresh:new", refreshTokenJson("client-1").replace("user.read", "user.read,user.profile"), 7200000L,
+                "access:paired", accessTokenJson("client-1"), 50000L,
+                "refresh:two", refreshTokenJson("client-2"), 100000L);
+        OAuthClient a = client("none", "authorization_code,refresh_token", null, 1);
+        a.setClientName("应用甲");
+        OAuthClient b = client("none", "authorization_code", null, 1);
+        b.setId("client-2");
+        b.setClientName("应用乙");
+        when(oauthClientMapper.selectBatchIds(Set.of("client-1", "client-2"))).thenReturn(List.of(a, b));
         when(oauthGrantMapper.selectValidGrants(9L))
                 .thenReturn(List.of(client2, client1New, client1Old));
 
-        List<OAuthClientGrantGroupVO> groups = service.listUserRefreshTokens(9L);
+        List<OAuthClientGrantGroupVO> groups = service.listUserGrants(9L);
 
         assertEquals(2, groups.size());
         // 组序 = 该应用最近一次授权的时间倒序（client-2 在 client-1 之前）
@@ -908,6 +947,7 @@ class OAuthTokenServiceImplTest {
         assertEquals("client-2", firstGroup.getClientId());
         assertEquals("应用乙", firstGroup.getClientName());
         assertEquals(1, firstGroup.getGrants().size());
+        assertFalse(firstGroup.getGrants().get(0).isRefreshable());
 
         OAuthClientGrantGroupVO secondGroup = groups.get(1);
         assertEquals("client-1", secondGroup.getClientId());
@@ -915,12 +955,135 @@ class OAuthTokenServiceImplTest {
         assertEquals(2, secondGroup.getGrants().size());
         // 组内条目保持时间倒序，且不再重复携带 client 维度字段
         OAuthGrantItemVO newest = secondGroup.getGrants().get(0);
+        assertTrue(newest.isRefreshable());
         assertEquals("user.read,user.profile", newest.getScope());
         assertEquals(LocalDateTime.of(2026, 9, 2, 10, 0), newest.getCreatedAt());
         assertEquals(7200L, newest.getExpiresInSeconds());
         OAuthGrantItemVO oldest = secondGroup.getGrants().get(1);
         assertEquals("user.read", oldest.getScope());
         assertEquals(3600L, oldest.getExpiresInSeconds());
+    }
+
+    /** 每三项是反向索引成员、记录和毫秒 TTL。保留 Redis 管线内的空值位置。 */
+    private void mockIndex(Object... entries) {
+        Set<String> members = new LinkedHashSet<>();
+        List<Object> results = new ArrayList<>();
+        for (int i = 0; i < entries.length; i += 3) {
+            members.add((String) entries[i]);
+            results.add(entries[i + 1]);
+            results.add(entries[i + 2]);
+        }
+        when(setOperations.members(RedisKeyUtil.uidOauth(9L))).thenReturn(members);
+        when(redisTemplate.executePipelined(any(RedisCallback.class))).thenReturn(results);
+    }
+
+    @Test
+    void listReadsPairedRedisValuesAndTtlInBoundedBatches() throws Exception {
+        var members = new LinkedHashSet<String>();
+        members.add("unrelated");
+        for (int i = 0; i < 201; i++) members.add("access:sample-" + i);
+        when(setOperations.members(RedisKeyUtil.uidOauth(9L))).thenReturn(members);
+        RedisConnection connection = mock(RedisConnection.class, RETURNS_DEEP_STUBS);
+        List<Object> replies = new ArrayList<>();
+        String json = accessTokenJson("client-1");
+        when(connection.stringCommands().get(any(byte[].class))).thenAnswer(call -> {
+            byte[] key = call.getArgument(0);
+            replies.add(new String(key, StandardCharsets.UTF_8).equals(RedisKeyUtil.oauthAccess("sample-200"))
+                    ? json : null);
+            return null;
+        });
+        when(connection.keyCommands().pTtl(any(byte[].class))).thenAnswer(call -> {
+            replies.add(4500L);
+            return null;
+        });
+        when(redisTemplate.executePipelined(any(RedisCallback.class))).thenAnswer(call -> {
+            RedisCallback<?> callback = call.getArgument(0);
+            replies.clear();
+            callback.doInRedis(connection);
+            assertTrue(replies.size() <= 400);
+            return replies;
+        });
+        var items = service.listUserGrants(9L).get(0).getGrants();
+        assertEquals(1, items.size());
+        assertEquals(5L, items.get(0).getExpiresInSeconds());
+        assertNull(items.get(0).getCreatedAt());
+        verify(redisTemplate, times(2)).executePipelined(any(RedisCallback.class));
+    }
+
+    @Test
+    void repeatedConsentAndRefreshHaveDifferentCountingRules() throws Exception {
+        OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
+        when(oauthClientMapper.selectBatchIds(Set.of("client-1"))).thenReturn(List.of(client));
+        String original = grantRecord("one", "2026-09-01T12:00:00");
+        String second = grantRecord("two", "2026-09-03T12:00:00");
+        mockIndex("access:first", original, 12000L, "access:renewed", original, 80000L,
+                "refresh:live", original, 50000L, "access:second", second, 1001L);
+        var groups = service.listUserGrants(9L);
+        assertEquals(1, groups.size());
+        var items = groups.get(0).getGrants();
+        assertEquals(2, items.size());
+        assertFalse(items.get(0).isRefreshable());
+        assertEquals(2L, items.get(0).getExpiresInSeconds());
+        assertTrue(items.get(1).isRefreshable());
+        assertEquals(50L, items.get(1).getRefreshExpiresInSeconds());
+        assertEquals(80L, items.get(1).getExpiresInSeconds());
+        String response = objectMapper.copy().findAndRegisterModules().writeValueAsString(groups);
+        assertFalse(response.contains("grantId") || response.contains("tokenHash") || response.contains("access:"));
+        mockIndex("access:first", null, -2L, "refresh:live", null, -2L, "access:renewed", original, 3000L);
+        var remaining = service.listUserGrants(9L).get(0).getGrants();
+        assertEquals(1, remaining.size());
+        assertFalse(remaining.get(0).isRefreshable());
+        mockIndex("access:renewed", null, -2L);
+        assertTrue(service.listUserGrants(9L).isEmpty());
+    }
+
+    private String grantRecord(String id, String time) throws Exception {
+        return objectMapper.writeValueAsString(Map.of("uid", 9, "clientId", "client-1",
+                "scope", "user.read", "grantId", id, "grantedAt", time));
+    }
+
+    @Test
+    void emptyOrInvalidIndexCannotExposeOtherUsersOrReviveRevokedGrants() throws Exception {
+        String other = accessTokenJson("client-1").replace("\"uid\":9", "\"uid\":10");
+        String retired = accessTokenJson("client-1").replace("user.read", "arknights-data.read");
+        mockIndex("access:other", other, 3000L, "refresh:dead", null, -2L,
+                "access:bad", "{", 3000L, "access:old", retired, 3000L);
+        assertTrue(service.listUserGrants(9L).isEmpty());
+        verifyNoInteractions(oauthGrantMapper, oauthClientMapper);
+        when(valueOperations.get(RedisKeyUtil.oauthAccess("other"))).thenReturn(other);
+        service.revokeClientAuthorization(9L, "client-1");
+        verify(redisTemplate, never()).delete(RedisKeyUtil.oauthAccess("other"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void refreshKeepsGrantIdentityAndOriginalTime(int rotation) throws Exception {
+        OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
+        client.setRotateRefreshToken(rotation);
+        when(oauthClientMapper.selectById("client-1")).thenReturn(client);
+        String original = grantRecord("original", "2026-09-01T12:00:00");
+        when(oauthTokenStore.readRefreshToken("refresh-1")).thenReturn(original);
+        List<String> issued = new ArrayList<>();
+        if (rotation == 1) {
+            when(oauthTokenStore.rotateRefresh(any())).thenAnswer(call -> {
+                OAuthTokenStore.RotateRefreshRequest request = call.getArgument(0);
+                issued.add(request.newAccessJson());
+                issued.add(request.newRefreshJson());
+                return OAuthTokenStore.ROTATE_SUCCESS;
+            });
+        } else {
+            when(oauthTokenStore.issueAccessFromRefresh(any())).thenAnswer(call -> {
+                OAuthTokenStore.RefreshAccessRequest request = call.getArgument(0);
+                issued.add(request.newAccessJson());
+                return true;
+            });
+        }
+        service.refreshToken("client-1", null, "refresh-1");
+        assertEquals(1 + rotation, issued.size());
+        for (String json : issued) {
+            assertEquals("original", objectMapper.readTree(json).get("grantId").asText());
+            assertEquals("2026-09-01T12:00:00", objectMapper.readTree(json).get("grantedAt").asText());
+        }
     }
 
     /** 构造扁平授权记录测试数据 */
@@ -938,7 +1101,18 @@ class OAuthTokenServiceImplTest {
         OAuthClient client = client("none", "authorization_code,refresh_token", null, 1);
         prepareAuthorizationCode(client, "code-1", VERIFIER);
 
-        service.exchangeToken("client-1", null, "code-1", REDIRECT_URI, VERIFIER);
+        OAuthTokenVO token = service.exchangeToken("client-1", null, "code-1", REDIRECT_URI, VERIFIER);
+        ArgumentCaptor<String> access = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> refresh = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(RedisKeyUtil.oauthAccess(token.getAccessToken())),
+                access.capture(), anyLong(), eq(TimeUnit.SECONDS));
+        verify(valueOperations).set(eq(RedisKeyUtil.oauthRefresh(token.getRefreshToken())),
+                refresh.capture(), anyLong(), eq(TimeUnit.SECONDS));
+        for (String key : List.of("grantId", "grantedAt")) {
+            var field = objectMapper.readTree(access.getValue()).get(key);
+            assertNotNull(field);
+            assertEquals(field, objectMapper.readTree(refresh.getValue()).get(key));
+        }
 
         // 签发 refresh_token 时必须同步写入授权台账，且只存摘要不落明文
         ArgumentCaptor<OAuthGrant> captor = ArgumentCaptor.forClass(OAuthGrant.class);

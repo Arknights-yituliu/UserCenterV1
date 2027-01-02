@@ -1,5 +1,7 @@
 package com.orange.entity.vo.oauth;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.time.LocalDateTime;
 
 /**
@@ -8,6 +10,18 @@ import java.time.LocalDateTime;
  * @author UserCenter
  */
 public class RefreshGrantVO {
+
+    /** 仅用于核对历史授权的签发时间。 */
+    @JsonIgnore
+    private String tokenHash;
+
+    public String getTokenHash() {
+        return tokenHash;
+    }
+
+    public void setTokenHash(String tokenHash) {
+        this.tokenHash = tokenHash;
+    }
 
     /** 授权应用（OAuth 客户端）ID */
     private String clientId;

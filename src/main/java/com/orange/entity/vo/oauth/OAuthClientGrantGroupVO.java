@@ -18,7 +18,7 @@ public class OAuthClientGrantGroupVO {
     /** 应用名称；应用已被删除/停用时为空 */
     private String clientName;
 
-    /** 该应用下的授权条目列表（一条 = 一次授权，即一个有效 refresh_token） */
+    /** 该应用仍然有效的授权，历史无标识记录按权限合并。 */
     private List<OAuthGrantItemVO> grants;
 
     /**

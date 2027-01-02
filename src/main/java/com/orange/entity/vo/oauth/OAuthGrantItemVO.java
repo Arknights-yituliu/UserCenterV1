@@ -12,11 +12,33 @@ public class OAuthGrantItemVO {
     /** 授权范围（逗号分隔） */
     private String scope;
 
-    /** refresh_token 签发（授权）时间；本次升级前签发的存量令牌无该记录，返回 null */
+    /** 首次授权时间，缺少签发记录的历史授权返回 null。 */
     private LocalDateTime createdAt;
 
     /** 剩余有效期（秒，>0） */
     private Long expiresInSeconds;
+
+    /** 当前客户端是否可以用该授权刷新访问令牌。 */
+    private boolean refreshable;
+
+    /** 刷新令牌剩余秒数，无有效刷新令牌时为空。 */
+    private Long refreshExpiresInSeconds;
+
+    public boolean isRefreshable() {
+        return refreshable;
+    }
+
+    public void setRefreshable(boolean refreshable) {
+        this.refreshable = refreshable;
+    }
+
+    public Long getRefreshExpiresInSeconds() {
+        return refreshExpiresInSeconds;
+    }
+
+    public void setRefreshExpiresInSeconds(Long refreshExpiresInSeconds) {
+        this.refreshExpiresInSeconds = refreshExpiresInSeconds;
+    }
 
     public String getScope() {
         return scope;
