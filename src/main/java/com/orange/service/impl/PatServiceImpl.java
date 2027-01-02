@@ -149,7 +149,7 @@ public class PatServiceImpl implements PatService {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
         requireGameScopes(original.getScope());
-        PatPayload payload = parsePayload(original);
+        PatPayload payload = parsePayload(original).value();
         if (invalidProfile(original, payload)) {
             throw new BusinessException(ResultCode.PAT_RESET_INVALID);
         }
@@ -283,10 +283,11 @@ public class PatServiceImpl implements PatService {
         if (row == null) {
             return null;
         }
-        PatPayload payload = parsePayload(row, true);
-        if (invalidProfile(row, payload) && !PatGameTarget.unassigned(payload)) {
+        ParsedPayload parsed = parsePayload(row);
+        if (PatGameTarget.hasGameScope(row.getScope()) && parsed.invalidTarget()) {
             throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
         }
+        PatPayload payload = parsed.value();
         // 历史令牌区别未配置与已配置但没有已知字段两种状态。
         if (payload == null && row.getPayload() != null) payload = new PatPayload();
         recordVerification(row);
@@ -338,7 +339,7 @@ public class PatServiceImpl implements PatService {
                 .isNotNull(TlcPat::getPayload));
         for (TlcPat candidate : candidates) {
             if (!PatGameTarget.hasGameScope(candidate.getScope())) continue;
-            PatPayload payload = parsePayload(candidate);
+            PatPayload payload = parsePayload(candidate).value();
             if (!PatGameTarget.complete(payload) || !target.gameCode().equals(payload.getGameCode())) continue;
             if (target.equals(PatGameTarget.require(payload, target.gameCode()))) {
                 revoke(owner, candidate.getId());
@@ -426,7 +427,9 @@ public class PatServiceImpl implements PatService {
             vo.setScope(row.getScope());
             vo.setExpiresIn(row.getExpiresIn());
             vo.setExpireTime(row.getExpireTime());
-            vo.setPayload(parsePayload(row));
+            ParsedPayload parsed = parsePayload(row);
+            vo.setPayload(parsed.value());
+            vo.setGameAccess(parsed.gameAccess(row.getScope()));
             vo.setLastUsedAt(row.getLastUsedAt());
             vo.setCreatedAt(row.getCreateTime());
             vo.setExpiresInSeconds(row.getExpireTime() == null
@@ -466,25 +469,33 @@ public class PatServiceImpl implements PatService {
         return PatGameTarget.hasGameScope(row.getScope()) && !PatGameTarget.complete(payload);
     }
 
-    private PatPayload parsePayload(TlcPat row) {
-        return parsePayload(row, false);
+    /** 空对象和损坏的 JSON 在列表中都没有 payload，只有前者可按权限读取最新档案。 */
+    private record ParsedPayload(PatPayload value, boolean malformed) {
+        boolean invalidTarget() {
+            return malformed || (!PatGameTarget.complete(value) && !PatGameTarget.unassigned(value));
+        }
+
+        PatVO.GameAccess gameAccess(String scope) {
+            if (!PatGameTarget.hasGameScope(scope)) return null;
+            if (invalidTarget()) return PatVO.GameAccess.UNAVAILABLE;
+            if (PatGameTarget.complete(value)) return PatVO.GameAccess.FIXED;
+            boolean readable = Arrays.stream(scope.split(",")).map(String::trim)
+                    .anyMatch(code -> OAuthScope.covers(code, OAuthScope.GAMA_DATA_READ));
+            return readable ? PatVO.GameAccess.LATEST : PatVO.GameAccess.UNAVAILABLE;
+        }
     }
 
-    /** 管理页仍可列出并撤销损坏记录。鉴权时不能把损坏的 JSON 当成未指定档案。 */
-    private PatPayload parsePayload(TlcPat row, boolean authenticating) {
-        if (row.getPayload() == null) return null;
+    private ParsedPayload parsePayload(TlcPat row) {
+        if (row.getPayload() == null) return new ParsedPayload(null, false);
         try {
             PatPayload payload = objectMapper.readerFor(PatPayload.class)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readValue(row.getPayload());
-            if (payload != null) return payload.isEmpty() ? null : payload;
+            if (payload != null) return new ParsedPayload(payload.isEmpty() ? null : payload, false);
         } catch (JsonProcessingException e) {
             LogUtil.warn(PatServiceImpl.class, "[PAT] 无法解析档案信息");
         }
-        if (authenticating && PatGameTarget.hasGameScope(row.getScope())) {
-            throw new BusinessException(ResultCode.PAT_PROFILE_DENIED);
-        }
-        return null;
+        return new ParsedPayload(null, true);
     }
 
     /**

@@ -206,9 +206,14 @@ PAT **不做摘要**。`tlc_pat.token` 保存令牌明文本身，Redis 预留�
 | `id` / `name` / `clientId` / `scope` / `expiresIn` / `expireTime` / `createdAt` | 同签发响应 |
 | `token` | **完整令牌明文**（新令牌 72 字符 / 迁移旧令牌 64 位 hex） |
 | `tokenPrefix` | 前 12 位 |
-| `payload` | `PatPayload` 对象；只含已定义字段，未知键被忽略、缺失字段为 `null`；旧令牌为 `null` |
+| `payload` | 只返回 `PatPayload` 的已定义字段。未配置、空对象或解析失败时都可能为空。 |
+| `gameAccess` | 游戏档案访问规则，`FIXED` 仅限指定档案，`LATEST` 只读最新档案，`UNAVAILABLE` 无法读写。没有游戏权限时为空或省略。 |
 | `lastUsedAt` | 最近一次记录到的 PAT 身份验证通过时间，每枚令牌每 5 分钟最多更新一次。空值或缺失表示暂无记录。验证通过后仍可能因权限不足而调用失败。查看列表和复制不计入。 |
 | `expiresInSeconds` | 剩余有效期（秒），≤ 0 即已过期 |
+
+两个管理列表（`/user/pat/list`、`/oauth2/pat/list`）都根据已有的权限和档案信息计算 `gameAccess`。只有未指定具体档案且有读取权限的记录能返回 `LATEST`，若指定了游戏则限该游戏。损坏的 JSON、残缺的定位信息、无效游戏代码和未指定档案的只写令牌均返回 `UNAVAILABLE`，仍可撤销。旧服务未返回该字段时，不能仅凭空档案信息认定可读最新档案。
+
+该字段不写入数据库，不校验当前绑定、档案是否存在或令牌有效期。过期状态另看剩余时间，实际访问仍须通过业务接口校验。
 
 > 表中不设独立来源字段：新签发令牌固定带 `tlc_pat_` 前缀（用户自助签发 `clientId=this_land_cloud`，应用侧签发为应用 ID），迁移来的旧令牌是纯 64 位 hex 且 `payload=null`，据此即可区分两代。
 

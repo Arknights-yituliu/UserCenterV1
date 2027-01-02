@@ -15,6 +15,9 @@ import java.time.LocalDateTime;
  */
 public class PatVO {
 
+    /** 仅说明档案选择规则，不代表令牌未过期或档案仍存在。 */
+    public enum GameAccess { FIXED, LATEST, UNAVAILABLE }
+
     /** 记录主键（撤销按它定位） */
     private Long id;
 
@@ -41,6 +44,9 @@ public class PatVO {
 
     /** 自定义 payload 结构（DB 文本反序列化后的对象；未知键被忽略，缺失字段为 null） */
     private PatPayload payload;
+
+    /** 无游戏权限的历史记录留空。 */
+    private GameAccess gameAccess;
 
     /** 最近验证时间（每 5 分钟最多更新一次，空值表示暂无记录） */
     private LocalDateTime lastUsedAt;
@@ -121,6 +127,14 @@ public class PatVO {
 
     public void setPayload(PatPayload payload) {
         this.payload = payload;
+    }
+
+    public GameAccess getGameAccess() {
+        return gameAccess;
+    }
+
+    public void setGameAccess(GameAccess gameAccess) {
+        this.gameAccess = gameAccess;
     }
 
     public LocalDateTime getLastUsedAt() {

@@ -14,6 +14,7 @@ import com.orange.mapper.ak.AkAccountBindingCustomMapper;
 import com.orange.mapper.ak.AkAccountBindingMapper;
 import com.orange.mapper.ef.EfAccountBindingMapper;
 import com.orange.entity.vo.pat.PatIssueVO;
+import com.orange.entity.vo.pat.PatVO.GameAccess;
 import com.orange.mapper.pat.TlcPatMapper;
 import com.orange.service.OAuthTokenService;
 import com.orange.service.PatService;
@@ -319,6 +320,7 @@ class PatLifecycleDatabaseTest {
         for (String raw : new String[]{null, "{}", "{\"game_name\":\"展示名\"}", "{\"game_code\":\"Arknights\"}"}) {
             db.update("UPDATE tlc_pat SET payload=? WHERE id=?", raw, token.getId());
             var payload = service.resolve(token.getToken()).getPayload();
+            assertThat(service.list(1L).get(0).getGameAccess()).isEqualTo(GameAccess.LATEST);
             assertThat(com.orange.common.util.PatGameTarget.forRead(payload, "Arknights")).isNull();
             assertThatThrownBy(() -> com.orange.common.util.PatGameTarget.require(payload, "Arknights"))
                     .hasFieldOrPropertyWithValue("code", 90020);
@@ -341,7 +343,7 @@ class PatLifecycleDatabaseTest {
             db.update("UPDATE tlc_pat SET payload=? WHERE id=?", raw, token.getId());
             assertThatThrownBy(() -> service.resolve(token.getToken())).hasFieldOrPropertyWithValue("code", 90020);
             assertThatThrownBy(() -> service.reset(1L, token.getId())).hasFieldOrPropertyWithValue("code", 90019);
-            assertThat(service.list(1L)).hasSize(1);
+            assertThat(service.list(1L).get(0).getGameAccess()).isEqualTo(GameAccess.UNAVAILABLE);
         }
         service.revoke(1L, token.getId());
         assertThat(service.list(1L)).isEmpty();
@@ -417,15 +419,38 @@ class PatLifecycleDatabaseTest {
     }
 
     @Test
-    void listReturnsArrayWithOnlyExistingPayloadFields() throws Exception {
+    void unassignedAccessDependsOnReadPermissionForBothLists() {
+        var token = service.issue(1L, request(READ, "role", "1"));
+        for (String scope : new String[]{READ, "all", "user.read, " + READ, "gama-data.write", "user.read"}) {
+            db.update("UPDATE tlc_pat SET payload=NULL,scope=? WHERE id=?", scope, token.getId());
+            GameAccess expected = switch (scope) {
+                case "user.read" -> null;
+                case "gama-data.write" -> GameAccess.UNAVAILABLE;
+                default -> GameAccess.LATEST;
+            };
+            assertThat(service.list(1L).get(0).getGameAccess()).isEqualTo(expected);
+            assertThat(service.listByClient(1L, "this_land_cloud").get(0).getGameAccess()).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void listDistinguishesDamagedAndUnsetPayloadWithoutChangingStoredData() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new UserPatController(service)).build();
         try {
             UserContext.set(1L, "this_land_cloud", null);
             var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/user/pat/list");
             mvc.perform(get).andExpect(jsonPath("$.data").isArray());
-            service.issue(1L, request(READ, "role", "1"));
-            mvc.perform(get).andExpect(jsonPath("$.data[0].gameAccess").doesNotExist())
+            var token = service.issue(1L, request(READ, "role", "1"));
+            mvc.perform(get).andExpect(jsonPath("$.data[0].gameAccess").value("FIXED"))
                     .andExpect(jsonPath("$.data[0].payload.game_uid").value("role"));
+            db.update("UPDATE tlc_pat SET payload=NULL WHERE id=?", token.getId());
+            mvc.perform(get).andExpect(jsonPath("$.data[0].gameAccess").value("LATEST"))
+                    .andExpect(jsonPath("$.data[0].payload").doesNotExist());
+            db.update("UPDATE tlc_pat SET payload='bad' WHERE id=?", token.getId());
+            mvc.perform(get).andExpect(jsonPath("$.data[0].gameAccess").value("UNAVAILABLE"))
+                    .andExpect(jsonPath("$.data[0].payload").doesNotExist());
+            assertThat(db.queryForObject("SELECT payload FROM tlc_pat WHERE id=?", String.class, token.getId()))
+                    .isEqualTo("bad");
         } finally {
             UserContext.clear();
         }
