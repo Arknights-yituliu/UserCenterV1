@@ -32,13 +32,17 @@ public class OAuthClientUpdateRequest {
     @Size(max = 255, message = "网站域名长度不能超过 255")
     private String websiteOrigin;
 
-    /** access_token 有效期（秒），空用全局默认 */
+    /** access_token 有效期（秒），省略或 null 保持原值。 */
     @Min(value = 60, message = "access_token 有效期不能小于 60 秒")
     private Long accessTokenTtl;
 
-    /** refresh_token 有效期（秒），空用全局默认 */
+    /** refresh_token 有效期（秒），省略或 null 保持原值。 */
     @Min(value = 300, message = "refresh_token 有效期不能小于 300 秒")
     private Long refreshTokenTtl;
+
+    /** 仅显式 true 清除对应的自定义时长。 */
+    private Boolean resetAccessTokenTtl;
+    private Boolean resetRefreshTokenTtl;
 
     /** 是否开启 refresh_token 轮转：true=开启，null/false=关闭（固定凭证） */
     private Boolean rotateRefreshToken;
@@ -89,6 +93,22 @@ public class OAuthClientUpdateRequest {
 
     public void setRefreshTokenTtl(Long refreshTokenTtl) {
         this.refreshTokenTtl = refreshTokenTtl;
+    }
+
+    public Boolean getResetAccessTokenTtl() {
+        return resetAccessTokenTtl;
+    }
+
+    public void setResetAccessTokenTtl(Boolean resetAccessTokenTtl) {
+        this.resetAccessTokenTtl = resetAccessTokenTtl;
+    }
+
+    public Boolean getResetRefreshTokenTtl() {
+        return resetRefreshTokenTtl;
+    }
+
+    public void setResetRefreshTokenTtl(Boolean resetRefreshTokenTtl) {
+        this.resetRefreshTokenTtl = resetRefreshTokenTtl;
     }
 
     public Boolean getRotateRefreshToken() {

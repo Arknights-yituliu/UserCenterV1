@@ -1,5 +1,7 @@
 package com.orange.entity.vo.oauth;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -52,8 +54,48 @@ public class OAuthClientVO {
     /** 是否开启 refresh_token 轮转（刷新换发新 refresh_token 并检测重放）。 */
     private Boolean rotateRefreshToken;
 
+    /** 以秒为单位。显式返回 null 表示沿用默认值，区别于旧接口未返回该字段。 */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private Long accessTokenTtl;
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private Long refreshTokenTtl;
+    private long defaultAccessTokenTtl;
+    private long defaultRefreshTokenTtl;
+
     /** 创建时间 */
     private LocalDateTime createTime;
+
+    public Long getAccessTokenTtl() {
+        return accessTokenTtl;
+    }
+
+    public void setAccessTokenTtl(Long accessTokenTtl) {
+        this.accessTokenTtl = accessTokenTtl;
+    }
+
+    public Long getRefreshTokenTtl() {
+        return refreshTokenTtl;
+    }
+
+    public void setRefreshTokenTtl(Long refreshTokenTtl) {
+        this.refreshTokenTtl = refreshTokenTtl;
+    }
+
+    public long getDefaultAccessTokenTtl() {
+        return defaultAccessTokenTtl;
+    }
+
+    public void setDefaultAccessTokenTtl(long defaultAccessTokenTtl) {
+        this.defaultAccessTokenTtl = defaultAccessTokenTtl;
+    }
+
+    public long getDefaultRefreshTokenTtl() {
+        return defaultRefreshTokenTtl;
+    }
+
+    public void setDefaultRefreshTokenTtl(long defaultRefreshTokenTtl) {
+        this.defaultRefreshTokenTtl = defaultRefreshTokenTtl;
+    }
 
     public String getClientId() {
         return clientId;

@@ -323,6 +323,10 @@ Authorization: Bearer <TCL_SESSION_TOKEN>
       "scopes": ["user.read"],
       "requirePkce": true,
       "requireAuthConsent": true,
+      "accessTokenTtl": 7200,
+      "refreshTokenTtl": null,
+      "defaultAccessTokenTtl": 7200,
+      "defaultRefreshTokenTtl": 7776000,
       "websiteOrigin": "https://spa.example.com",
       "originApproved": false,
       "ownerEnabled": true,
@@ -335,6 +339,8 @@ Authorization: Bearer <TCL_SESSION_TOKEN>
 ```
 
 列表按创建时间倒序返回，不包含 `clientSecret`。
+
+列表和详情均返回两种令牌的自定义有效期和当前服务端默认值，单位为秒。`accessTokenTtl` 和 `refreshTokenTtl` 为 `null` 时使用对应的默认值。显式设置与默认值相等的秒数仍属于自定义设置。旧版接口缺少字段时，调用方应提示当前配置未知，暂不提供恢复默认操作。
 
 ## 7. 查询客户端详情
 
@@ -398,6 +404,16 @@ Content-Type: application/json
 - `directAuthEnabled`
 
 更新接口采用完整覆盖语义，`clientName`、`redirectUris` 和 `scopes` 必须全部提交，不能只提交单个变更字段。
+
+两个有效期独立更新。旧调用方省略时长或传入 `null` 均保持原值，只有明确传入恢复标志才清空自定义配置。
+
+| 操作 | Access Token | Refresh Token |
+| --- | --- | --- |
+| 保持不变 | 省略该项 | 省略该项 |
+| 恢复默认 | `"resetAccessTokenTtl": true` | `"resetRefreshTokenTtl": true` |
+| 自定义秒数 | `"accessTokenTtl": 120`，至少 60 秒 | `"refreshTokenTtl": 900`，至少 300 秒 |
+
+同一种令牌不能同时传入非空时长和为 `true` 的恢复标志，冲突返回 `10002`，本次更新不落库。保存设置不会改变已签发令牌的到期时间。新签发时按客户端配置或当时的服务端默认值计算。直连登录也会签发 Refresh Token，即使未登记 `refresh_token` 授权类型。
 
 ## 9. 轮换客户端密钥
 

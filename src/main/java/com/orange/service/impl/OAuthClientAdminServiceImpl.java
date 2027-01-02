@@ -205,16 +205,26 @@ public class OAuthClientAdminServiceImpl implements OAuthClientAdminService {
         List<String> scopes = normalizeScopes(request.getScopes());
         String websiteOrigin = normalizeWebsiteOrigin(request.getWebsiteOrigin());
         OAuthClient client = getOwnedClient(uid, clientId);
-        client.setClientName(request.getClientName());
-        client.setRedirectUris(join(redirectUris));
-        client.setScopes(join(scopes));
-        client.setAccessTokenTtl(request.getAccessTokenTtl());
-        client.setRefreshTokenTtl(request.getRefreshTokenTtl());
-        // 轮转开关可随时调整：关闭后已有家族仍按轮转语义生效至其自然过期，重新开启即恢复
-        if (request.getRotateRefreshToken() != null) {
-            client.setRotateRefreshToken(request.getRotateRefreshToken() ? 1 : 0);
+        boolean resetAccess = Boolean.TRUE.equals(request.getResetAccessTokenTtl());
+        boolean resetRefresh = Boolean.TRUE.equals(request.getResetRefreshTokenTtl());
+        Long access = request.getAccessTokenTtl();
+        Long refresh = request.getRefreshTokenTtl();
+        if ((resetAccess && access != null) || (resetRefresh && refresh != null)) {
+            throw new BusinessException(ResultCode.PARAM_VALID_ERROR, "同一种令牌不能同时设置自定义有效期和恢复默认值");
         }
-        oauthClientMapper.updateById(client);
+        // 只写入明确修改的列。恢复默认时直接 SET NULL，保持原值时不回写查询快照。
+        var update = Wrappers.<OAuthClient>update()
+                .eq("id", clientId).eq("owner_uid", uid)
+                .set("client_name", request.getClientName())
+                .set("redirect_uris", join(redirectUris))
+                .set("scopes", join(scopes))
+                .set(resetAccess || access != null, "access_token_ttl", access)
+                .set(resetRefresh || refresh != null, "refresh_token_ttl", refresh);
+        if (request.getRotateRefreshToken() != null) {
+            update.set("rotate_refresh_token", request.getRotateRefreshToken() ? 1 : 0);
+        }
+        oauthClientMapper.update(null, update);
+        client.setClientName(request.getClientName());
         if (syncOrigin(clientId, request.getClientName(), websiteOrigin,
                 client.getOwnerEnabled() != null && client.getOwnerEnabled() == 1)) {
             publishOriginChanged();
@@ -549,6 +559,10 @@ public class OAuthClientAdminServiceImpl implements OAuthClientAdminService {
         vo.setAdminApproved(client.getAdminApproved() != null && client.getAdminApproved() == 1);
         vo.setDirectAuthEnabled(client.getDirectAuthEnabled() != null && client.getDirectAuthEnabled() == 1);
         vo.setRotateRefreshToken(client.getRotateRefreshToken() != null && client.getRotateRefreshToken() == 1);
+        vo.setAccessTokenTtl(client.getAccessTokenTtl());
+        vo.setRefreshTokenTtl(client.getRefreshTokenTtl());
+        vo.setDefaultAccessTokenTtl(oauthProperties.getAccessTokenTtlSeconds());
+        vo.setDefaultRefreshTokenTtl(oauthProperties.getRefreshTokenTtlSeconds());
         vo.setCreateTime(client.getCreateTime());
         return vo;
     }
